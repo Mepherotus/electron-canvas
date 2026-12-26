@@ -17,7 +17,8 @@
  * - WHEN `rebuildEngines` is invoked, THE sessionController module SHALL await any active `pendingLessonPreparation`, dispose any active `gpuEngine`, rebuild `SimState` via `buildEngine()` and instantiate `WebGPUEngine`, synchronize electrode potentials, clear probe ring buffers, and reset `simTime = 0`.
  * - WHEN `flipPolarity` or `flipBatteryPolarity` is executed, THE sessionController module SHALL swap `ContactPlus` and `ContactMinus` material cells in-place, invert electrode DC voltages, advance AC phase by Math.PI, and refresh engine electrode boundaries without pausing or resetting the simulation.
  * - WHEN a material stroke, box, wire, loop, or stamp mutates cell materials, THE sessionController module SHALL set `sceneDirtyForRebuild = true`, increment `sceneVersion`, record undo snapshots, and pause simulation playback (`running = false`).
- * - WHEN `resizeSceneNonDestructive` or `resizeGrid` resizes the simulation grid, THE sessionController module SHALL shift `materials`, `electrodes`, and `probes` by even `y`-up offsets (`di = 0, dj = 2 * Math.trunc((newH - oldH) / 2)` for `'top-left'`; `di = 2 * Math.trunc((newW - oldW) / 4), dj = 2 * Math.trunc((newH - oldH) / 4)` for `'center'`) so `1:4` sublattice dopant parity is preserved, and record a reversible undo snapshot.
+ * - WHEN `resizeSceneNonDestructive` or `resizeGrid` resizes the simulation grid, THE sessionController module SHALL clamp dimensions to `MAX_SCENE_WIDTH` (140) x `MAX_SCENE_HEIGHT` (80), shift `materials`, `electrodes`, and `probes` by even `y`-up offsets (`di = 0, dj = 2 * Math.trunc((newH - oldH) / 2)` for `'top-left'`; `di = 2 * Math.trunc((newW - oldW) / 4), dj = 2 * Math.trunc((newH - oldH) / 4)` for `'center'`) so `1:4` sublattice dopant parity is preserved, and record a reversible undo snapshot.
+ * - WHEN `getEffectiveSteps` or `recordStepFromView` builds plain-text callout HTML, THE sessionController module SHALL wrap `getEffectiveGuidance()` in `escapeHtmlText` and sanitize copied `prevCallout.bodyHtml` with `sanitizeInlineHtml`.
  * - WHEN scalar material parameters (`bindingEnergy`, `bondStiffness`, `energyOffset`) are updated via `updateMaterialParameters`, THE sessionController module SHALL mutate `MATERIALS[code]` and `state.bonds` (`spotFreeingEnergy`, `spotStiffness`) in-place without rebuilding or resetting the simulation; ONLY integer structural changes (`valenceElectrons`, `bondSlots`) SHALL trigger `buildEngine()`.
  * - WHEN `SimulationSession` is constructed, `loadPreset` or `reset` is invoked, THE sessionController module SHALL call `resetMaterialsToDefault()` and reset `voltageMapMode = 'potential'`, `scopeAvgSteps = 512`, and `scopeTimePerDiv = 1.0` before `buildEngine()` so modified runtime material parameters, Charge rho rendering, and RC oscilloscope scope settings never leak across presets, resets, or steps.
  * - WHEN `applyLessonStep` transitions to a storyboard step, THE sessionController module SHALL set `voltageMapMode = step.voltageMapMode ?? 'potential'` and `scopeAvgSteps = step.scopeAvgSteps ?? 512` / `scopeTimePerDiv = step.scopeTimePerDiv ?? 1.0` after applying `step.layers` (so omitted fields reset to defaults), capture `scopeAvgSteps`/`scopeTimePerDiv` alongside `scopeMode`/`voltageMapMode` in `updateActiveStepFromView`/`recordStepFromView`, synchronize every `MaterialCode` to `DEFAULT_MATERIALS` plus that step's `materialOverrides` via `updateMaterialParameters` before `morphSceneCells`, restore electrode configs to the preset's before `setSourceVoltage` when `step.electrodeOverrides` is present, set `sceneDirtyForRebuild = true` while skipping subsequent `gpuEngine` calls (including warmup) when any material patch is structural or when `gpuEngine.syncMorphedState(state)` returns `true` (`needsRebuild`), and when `gpuEngine` and `gpuWarmupFrame` are provided on a warmup step, invoke `gpuWarmupStart` once and step `warmupSteps` in `stepsPerFrame` chunks via `gpuWarmupFrame` so GPU electrode pins, pump contacts, and clocks stay synchronized (skipping warmup when `gpuEngine` is absent).
@@ -125,7 +126,10 @@ import {
   saveLastPresetId,
   computePresetHash,
   sortKeysDeep,
+  MAX_SCENE_WIDTH,
+  MAX_SCENE_HEIGHT,
 } from './share.js';
+import { escapeHtmlText, sanitizeInlineHtml } from './sanitizeHtml.js';
 import { SceneHistoryStack, type CanvasSnapshot } from './history.js';
 import { morphSceneCells, applyPatchMaterials } from '../sim/morph.js';
 import type { ViewportCamera, ScreenRect, GridRect } from './camera.js';
@@ -180,8 +184,8 @@ export function resizeSceneNonDestructive(
   probes: Probe[] = [],
   steps: LessonStep[] = [],
 ): NonDestructiveResizeResult {
-  const w = Math.max(16, Math.min(200, Math.round(newW)));
-  const h = Math.max(12, Math.min(120, Math.round(newH)));
+  const w = Math.max(16, Math.min(MAX_SCENE_WIDTH, Math.round(newW)));
+  const h = Math.max(12, Math.min(MAX_SCENE_HEIGHT, Math.round(newH)));
   const oldW = scene.width;
   const oldH = scene.height;
 
@@ -1919,8 +1923,8 @@ export class SimulationSession {
     newH: number,
     anchor: GridAnchor = this.gridAnchor,
   ): { changed: boolean; di: number; dj: number } {
-    const w = Math.max(16, Math.min(200, Math.round(newW)));
-    const h = Math.max(12, Math.min(120, Math.round(newH)));
+    const w = Math.max(16, Math.min(MAX_SCENE_WIDTH, Math.round(newW)));
+    const h = Math.max(12, Math.min(MAX_SCENE_HEIGHT, Math.round(newH)));
     this.gridAnchor = anchor;
     if (w === this.scene.width && h === this.scene.height) {
       return { changed: false, di: 0, dj: 0 };
@@ -1970,7 +1974,7 @@ export class SimulationSession {
           {
             id: 'callout-0',
             title: this.getEffectiveTitle(),
-            bodyHtml: this.getEffectiveGuidance(),
+            bodyHtml: escapeHtmlText(this.getEffectiveGuidance()),
           },
         ],
         showPrediction: Boolean(this.getEffectivePrediction()),
@@ -2396,8 +2400,9 @@ export class SimulationSession {
           id: `callout-${newIndex + 1}-0`,
           title: `${newIndex + 1}. Step ${newIndex + 1}`,
           bodyHtml:
-            prevCallout?.bodyHtml ??
-            this.getEffectiveGuidance(),
+            prevCallout?.bodyHtml != null
+              ? sanitizeInlineHtml(prevCallout.bodyHtml)
+              : escapeHtmlText(this.getEffectiveGuidance()),
           targetCell: prevCallout?.targetCell
             ? { ...prevCallout.targetCell }
             : {

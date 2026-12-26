@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/modals.ts — Dialog handlers, form bindings, and live numerical stability telemetry for World Settings, Lesson Authoring, and WebGPU diagnostics.
- * @scope Owns `populateWorldSettingsModal`, `updateWorldSettingsLiveStatus`, `applyWorldSettingsModal`, `resetWorldSettingsModal`, `closeWorldSettingsModal`, `populateAuthoringModal`, `applyAuthoringModal`, `closeAuthoringModal`, `hideBootLoadingOverlay`, and `renderWebGpuDiagnostic`.
+ * @scope Owns `populateWorldSettingsModal`, `updateWorldSettingsLiveStatus`, `applyWorldSettingsModal`, `resetWorldSettingsModal`, `closeWorldSettingsModal`, `populateAuthoringModal`, `applyAuthoringModal`, `closeAuthoringModal`, `hideBootLoadingOverlay`, `renderWebGpuDiagnostic`, `GPU_RECOVERY_BANNER_ID`, `renderGpuRecoveryBanner`, and `hideGpuRecoveryBanner`.
  * @anti-scope Must never mutate physics state without stability validation (`checkStability`); must never bypass modal accessibility contracts (`aria-expanded`, `.showModal()`).
  * @invariants
  * - WHEN applying world settings, THE modals module SHALL reject numerical stability violations (`!report.ok`) before mutating `session.world`.
  * - WHEN `dx` changes in world settings, THE modals module SHALL trigger engine rebuilding rather than in-place uniform synchronization.
  * - WHEN `populateWorldSettingsModal` binds `#setting-dx` (`HTMLSelectElement`), THE modals module SHALL include `<option value="0.125">` iff `session.world.dx === 0.125`.
  * - WHEN `renderWebGpuDiagnostic` shows the WebGPU fallback, THE modals module SHALL call `hideBootLoadingOverlay(doc)` so the boot overlay never covers it.
+ * - WHEN `applyAuthoringModal` reads authored fields, THE modals module SHALL slice `title` to `MAX_LABEL_CHARS` and `guidance`, prediction `prompt`, `options`, and `explanation` to `MAX_TEXT_FIELD_CHARS`.
+ * - WHEN `renderGpuRecoveryBanner` renders `#gpu-recovery-banner`, THE modals module SHALL set `role="alert"`, `aria-live="assertive"`, reuse the banner DOM node with the latest callback stored per button in a `WeakMap`, and keep `#btn-rebuild-gpu-engine` at `minHeight`/`minWidth` `48px`.
  */
 
 import {
@@ -28,6 +30,7 @@ import type {
   ExperimentUIProfile,
 } from './experiments.js';
 import { UI_STRINGS } from './strings.js';
+import { MAX_LABEL_CHARS, MAX_TEXT_FIELD_CHARS } from './share.js';
 
 export interface WorldSettingsAppLike {
   session: SimulationSession;
@@ -463,21 +466,28 @@ export function applyAuthoringModal(
   const showSwitchInput = targetDoc.getElementById('author-show-switch') as HTMLInputElement | null;
   const showProbesInput = targetDoc.getElementById('author-show-probes') as HTMLInputElement | null;
 
-  const title = titleInput ? titleInput.value.trim() : undefined;
-  const guidance = guidanceInput ? guidanceInput.value.trim() : undefined;
+  const title = titleInput
+    ? titleInput.value.trim().slice(0, MAX_LABEL_CHARS)
+    : undefined;
+  const guidance = guidanceInput
+    ? guidanceInput.value.trim().slice(0, MAX_TEXT_FIELD_CHARS)
+    : undefined;
 
   let prediction: PredictionQuestion | null | undefined = undefined;
   if (predEnabledInput) {
     if (predEnabledInput.checked) {
-      const prompt = predPromptInput?.value.trim() || 'What do you predict will happen?';
-      const opt0 = opt0Input?.value.trim() || 'Option 1';
-      const opt1 = opt1Input?.value.trim() || 'Option 2';
-      const opt2 = opt2Input?.value.trim() || '';
+      const prompt = (predPromptInput?.value.trim() || 'What do you predict will happen?').slice(
+        0,
+        MAX_TEXT_FIELD_CHARS,
+      );
+      const opt0 = (opt0Input?.value.trim() || 'Option 1').slice(0, MAX_TEXT_FIELD_CHARS);
+      const opt1 = (opt1Input?.value.trim() || 'Option 2').slice(0, MAX_TEXT_FIELD_CHARS);
+      const opt2 = (opt2Input?.value.trim() || '').slice(0, MAX_TEXT_FIELD_CHARS);
       const options = opt2 ? [opt0, opt1, opt2] : [opt0, opt1];
       const rawIdx = correctIdxSelect ? parseInt(correctIdxSelect.value, 10) : 0;
       const correctIndex =
         Number.isFinite(rawIdx) && rawIdx >= 0 && rawIdx < options.length ? rawIdx : 0;
-      const explanation = explanationInput?.value.trim() || '';
+      const explanation = (explanationInput?.value.trim() || '').slice(0, MAX_TEXT_FIELD_CHARS);
       prediction = { prompt, options, correctIndex, explanation };
     } else {
       prediction = null;
@@ -506,6 +516,159 @@ export function applyAuthoringModal(
   const guidanceText = targetDoc.getElementById('guidance-text');
   if (guidanceText) {
     guidanceText.textContent = app.session.getEffectiveGuidance();
+  }
+}
+
+export const GPU_RECOVERY_BANNER_ID = 'gpu-recovery-banner';
+
+type RecoveryDocumentLike = {
+  getElementById(id: string): unknown;
+  createElement?(tag: string): unknown;
+};
+
+type RecoveryButton = {
+  id?: string;
+  type?: string;
+  textContent?: string | null;
+  style?: Record<string, string>;
+  hidden?: boolean;
+  addEventListener?: (event: string, fn: () => void) => void;
+};
+
+type RecoveryBannerPart = {
+  detail: { textContent?: string | null };
+  button: RecoveryButton;
+};
+
+const rebuildCallbackByButton = new WeakMap<object, () => Promise<void> | void>();
+const bannerPartByBanner = new WeakMap<object, RecoveryBannerPart>();
+const bannerByDoc = new WeakMap<object, HTMLElement>();
+
+/**
+ * Renders (or refreshes) the accessible `#gpu-recovery-banner` overlay inside `#canvas-container`.
+ * Reuses the existing banner DOM node and updates the latest retry callback via a WeakMap.
+ */
+export function renderGpuRecoveryBanner(
+  detailText: string,
+  onRebuild: () => Promise<void> | void,
+  doc?: Document | RecoveryDocumentLike | null,
+): HTMLElement | null {
+  const targetDoc =
+    (doc as RecoveryDocumentLike | null | undefined) ??
+    ((typeof document !== 'undefined' ? document : null) as Document | null);
+  if (!targetDoc || typeof targetDoc.createElement !== 'function') return null;
+  const docObj = targetDoc as unknown as object;
+
+  let banner =
+    (targetDoc.getElementById(GPU_RECOVERY_BANNER_ID) as HTMLElement | null) ??
+    (bannerByDoc.get(docObj) as HTMLElement | undefined) ??
+    null;
+  let parts = banner ? bannerPartByBanner.get(banner) : undefined;
+
+  if (!banner) {
+    const createdBanner = targetDoc.createElement('div') as HTMLElement;
+    createdBanner.id = GPU_RECOVERY_BANNER_ID;
+    if (typeof createdBanner.setAttribute === 'function') {
+      createdBanner.setAttribute('role', 'alert');
+      createdBanner.setAttribute('aria-live', 'assertive');
+    }
+    if (createdBanner.style) {
+      createdBanner.style.position = 'absolute';
+      createdBanner.style.left = '12px';
+      createdBanner.style.right = '12px';
+      createdBanner.style.top = '12px';
+      createdBanner.style.zIndex = '50';
+      createdBanner.style.padding = '12px 16px';
+      createdBanner.style.borderRadius = '8px';
+      createdBanner.style.background = '#3b1219';
+      createdBanner.style.border = '1px solid #f87171';
+      createdBanner.style.color = '#fee2e2';
+      createdBanner.style.display = 'flex';
+      createdBanner.style.flexWrap = 'wrap';
+      createdBanner.style.alignItems = 'center';
+      createdBanner.style.gap = '12px';
+    }
+
+    const title = targetDoc.createElement('div') as HTMLElement;
+    title.textContent = 'GPU device lost';
+
+    const detail = targetDoc.createElement('div') as HTMLElement;
+    detail.id = 'gpu-recovery-detail';
+    detail.textContent = detailText;
+
+    const button = targetDoc.createElement('button') as unknown as RecoveryButton;
+    button.id = 'btn-rebuild-gpu-engine';
+    button.type = 'button';
+    button.textContent = 'Rebuild GPU Engine';
+    if (!button.style) button.style = {};
+    button.style.minHeight = '48px';
+    button.style.minWidth = '48px';
+    button.style.padding = '0 16px';
+    button.style.borderRadius = '8px';
+    if (typeof button.addEventListener === 'function') {
+      button.addEventListener('click', () => {
+        const latest = rebuildCallbackByButton.get(button as unknown as object);
+        if (latest) void latest();
+      });
+    }
+
+    if (typeof createdBanner.appendChild === 'function') {
+      createdBanner.appendChild(title);
+      createdBanner.appendChild(detail);
+      createdBanner.appendChild(button as unknown as HTMLElement);
+    }
+
+    const container = targetDoc.getElementById('canvas-container') as HTMLElement | null;
+    if (container && typeof container.appendChild === 'function') {
+      container.appendChild(createdBanner);
+    }
+    banner = createdBanner;
+    bannerByDoc.set(docObj, createdBanner);
+    parts = { detail, button };
+    bannerPartByBanner.set(createdBanner, parts);
+  } else if (!parts) {
+    const detail =
+      (targetDoc.getElementById('gpu-recovery-detail') as { textContent?: string | null } | null) ??
+      null;
+    const button = targetDoc.getElementById('btn-rebuild-gpu-engine') as RecoveryButton | null;
+    if (detail && button) {
+      parts = { detail, button };
+      bannerPartByBanner.set(banner, parts);
+    }
+  }
+
+  if (parts) {
+    parts.detail.textContent = detailText;
+    rebuildCallbackByButton.set(parts.button as unknown as object, onRebuild);
+    if (parts.button.style) {
+      parts.button.style.minHeight = '48px';
+      parts.button.style.minWidth = '48px';
+    }
+  }
+  banner.hidden = false;
+  if (banner.style) {
+    banner.style.display = 'flex';
+  }
+  return banner;
+}
+
+/**
+ * Hides the `#gpu-recovery-banner` overlay without removing its DOM node.
+ */
+export function hideGpuRecoveryBanner(
+  doc?: Document | RecoveryDocumentLike | null,
+): void {
+  const targetDoc =
+    (doc as RecoveryDocumentLike | null | undefined) ??
+    ((typeof document !== 'undefined' ? document : null) as Document | null);
+  if (!targetDoc || typeof targetDoc.getElementById !== 'function') return;
+  const banner =
+    (targetDoc.getElementById(GPU_RECOVERY_BANNER_ID) as HTMLElement | null) ??
+    (bannerByDoc.get(targetDoc as unknown as object) ?? null);
+  if (!banner) return;
+  banner.hidden = true;
+  if (banner.style) {
+    banner.style.display = 'none';
   }
 }
 

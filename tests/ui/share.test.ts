@@ -1,11 +1,12 @@
 /**
  * @module tests/ui/share.test.ts — Share hash/storage codec, scene serialization, and serialized-state schema validation tests.
- * @scope Covers RLE Base64Url, URL hash codec, storage keys, preset hash, and `validateSerializedExperimentState` including Phase 6B `voltageMapMode` enum, Phase 6D `scopeAvgSteps`/`scopeTimePerDiv` bound validation, and PHYS-4 `uiProfile.voltageRange` bounds/round-trip validation.
+ * @scope Covers RLE Base64Url, URL hash codec, storage keys, preset hash, `parseExperimentJson`, and `validateSerializedExperimentState` including Phase 6B `voltageMapMode` enum, Phase 6D `scopeAvgSteps`/`scopeTimePerDiv` bound validation, PHYS-4 `uiProfile.voltageRange` bounds/round-trip validation, and SEC-1 payload caps (grid 140x80, pre-allocation RLE bounds, pre-parse JSON/hash caps, array/string/numeric-DoS bounds, step probes, step material/electrode overrides, and copy-on-change callout sanitization).
  * @anti-scope Must never mutate simulation state or perform GPU stepping.
  * @invariants
  * - THE share tests SHALL accept `undefined`, `'potential'`, and `'rho'` on top-level `voltageMapMode` and per-step `step.voltageMapMode`, and return `null` for unknown strings or non-string values.
- * - THE share tests SHALL accept `undefined` or positive integer `scopeAvgSteps` and `undefined` or finite positive `scopeTimePerDiv` on both top-level state and per-step descriptors, and return `null` for out-of-bounds or wrong-type values on either level (D4).
+ * - THE share tests SHALL accept `undefined` or positive integer `scopeAvgSteps` up to `65_536` and `undefined` or finite positive `scopeTimePerDiv` up to `1e6` on both top-level state and per-step descriptors, and return `null` for out-of-bounds or wrong-type values on either level (D4).
  * - THE share tests SHALL verify `exportLessonPresetToJson(f8-pn-diode)` exports `voltageRange: { min: -8, max: 15 }` that round-trips through validation and `SimulationSession.fromSerializedState`, while non-object, array, non-finite, inverted, or out-of-`[-20, 20]` ranges return `null`.
+ * - THE share tests SHALL verify SEC-1 bounds: `decodeRleBase64Url` rejects `expectedLength > MAX_SCENE_CELLS` before allocation (S4), top-level `probes` above `MAX_PROBES` returns `null` (S5), `decodeExperimentHash` rejects hashes above `MAX_SHARE_HASH_CHARS` (S6), `parseExperimentJson` rejects JSON above `MAX_EXPERIMENT_JSON_BYTES` (S7), and `validateSerializedExperimentState` sanitizes callout `bodyHtml` without mutating input (S8).
  * @see ../../src/ui/share.ts
  */
 import fs from 'node:fs';
@@ -18,10 +19,27 @@ import { SimulationSession } from '../../src/ui/sessionController.js';
 import {
   STORAGE_KEY,
   LAST_PRESET_KEY,
+  MAX_SCENE_WIDTH,
+  MAX_SCENE_HEIGHT,
+  MAX_SCENE_CELLS,
+  MAX_RLE_BASE64_CHARS,
+  MAX_SHARE_HASH_CHARS,
+  MAX_EXPERIMENT_JSON_BYTES,
+  MAX_PROBES,
+  MAX_SHARE_ELECTRODES,
+  MAX_STEPS,
+  MAX_CALLOUTS_PER_STEP,
+  MAX_CELL_PATCHES_PER_STEP,
+  MAX_PROTECT_RECTS_PER_STEP,
+  MAX_PREDICTION_OPTIONS,
+  MAX_WARMUP_STEPS,
+  MAX_TEXT_FIELD_CHARS,
+  MAX_LABEL_CHARS,
   encodeRleBase64Url,
   decodeRleBase64Url,
   encodeExperimentHash,
   decodeExperimentHash,
+  parseExperimentJson,
   validateSerializedExperimentState,
   saveStorageState,
   loadStorageState,
@@ -925,5 +943,509 @@ describe('Experiment Share & Storage Codec', () => {
       }
     });
   });
+
+  describe('SEC-1 payload bounds, RLE caps & callout sanitization', () => {
+    const baseScene = serializeScene(createScene(10, 10, 1));
+    const baseState = {
+      v: 2 as const,
+      presetId: 'f1-wide-vs-narrow',
+      scene: baseScene,
+      layers: 1,
+      probes: [],
+    };
+    const makeVoltmeter = (id: string) => ({
+      id,
+      type: 'voltmeter',
+      label: id,
+      ax: 0,
+      ay: 0,
+      bx: 1,
+      by: 1,
+    });
+
+    it('S4: rejects expectedLength outside [0, MAX_SCENE_CELLS] before allocating', () => {
+      const tooLarge = new Uint8Array(MAX_SCENE_CELLS + 1);
+      const encodedTooLarge = encodeRleBase64Url(tooLarge);
+      expect(() =>
+        decodeRleBase64Url(encodedTooLarge, MAX_SCENE_CELLS + 1),
+      ).toThrow(/Invalid expectedLength/);
+      expect(() => decodeRleBase64Url('AA', -1)).toThrow(/Invalid expectedLength/);
+      expect(() => decodeRleBase64Url('AA', 1.5)).toThrow(/Invalid expectedLength/);
+      expect(() => decodeRleBase64Url('AA', Number.NaN)).toThrow(/Invalid expectedLength/);
+
+      const maxBytes = new Uint8Array(MAX_SCENE_CELLS);
+      const encodedMax = encodeRleBase64Url(maxBytes);
+      expect(decodeRleBase64Url(encodedMax, MAX_SCENE_CELLS).length).toBe(MAX_SCENE_CELLS);
+
+      const alternating = new Uint8Array(MAX_SCENE_CELLS);
+      for (let i = 0; i < alternating.length; i++) alternating[i] = i % 2;
+      const encodedWorst = encodeRleBase64Url(alternating);
+      expect(encodedWorst.length).toBeLessThanOrEqual(MAX_RLE_BASE64_CHARS);
+      expect(decodeRleBase64Url(encodedWorst, MAX_SCENE_CELLS)).toEqual(alternating);
+
+      expect(() =>
+        decodeRleBase64Url('A'.repeat(MAX_RLE_BASE64_CHARS + 1), 1),
+      ).toThrow(/too large/);
+    });
+
+    it('S6: decodeExperimentHash rejects hashes above MAX_SHARE_HASH_CHARS before decoding', () => {
+      const oversizedState = {
+        ...baseState,
+        padding: ' '.repeat(MAX_SHARE_HASH_CHARS),
+      } as unknown as SerializedExperimentState;
+      const oversizedHash = encodeExperimentHash(oversizedState);
+      expect(oversizedHash.length).toBeGreaterThan(MAX_SHARE_HASH_CHARS);
+      expect(decodeExperimentHash(oversizedHash)).toBeNull();
+    });
+
+    it('S7: parseExperimentJson rejects JSON above MAX_EXPERIMENT_JSON_BYTES before JSON.parse', () => {
+      const validRaw = JSON.stringify(baseState);
+      expect(parseExperimentJson(validRaw)).not.toBeNull();
+      const oversizedRaw = validRaw.padEnd(MAX_EXPERIMENT_JSON_BYTES + 1, ' ');
+      expect(oversizedRaw.length).toBeGreaterThan(MAX_EXPERIMENT_JSON_BYTES);
+      expect(parseExperimentJson(oversizedRaw)).toBeNull();
+
+      const store = new Map<string, string>([[STORAGE_KEY, oversizedRaw]]);
+      const mockStorage = {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+      };
+      expect(loadStorageState(mockStorage as any)).toBeNull();
+    });
+
+    it('S5: caps top-level and per-step probes at MAX_PROBES with bounded numeric fields', () => {
+      const validProbes = Array.from({ length: MAX_PROBES }, (_, i) => makeVoltmeter(`v${i}`));
+      expect(validateSerializedExperimentState({ ...baseState, probes: validProbes })).not.toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          probes: [...validProbes, makeVoltmeter('v_extra')],
+        }),
+      ).toBeNull();
+
+      const stepWithProbes = (probes: unknown[]) => ({
+        ...baseState,
+        steps: [
+          {
+            id: 'step-1',
+            label: 'Step 1',
+            callouts: [],
+            probes,
+          },
+        ],
+      });
+      expect(
+        validateSerializedExperimentState(stepWithProbes([makeVoltmeter('step-v')])),
+      ).not.toBeNull();
+      expect(
+        validateSerializedExperimentState(
+          stepWithProbes([...validProbes, makeVoltmeter('extra')]),
+        ),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          probes: [{ ...makeVoltmeter('bad'), ax: 1e9 }],
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          probes: [{ ...makeVoltmeter('bad'), ay: 1e9 }],
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          probes: [
+            { id: 'a', type: 'ammeter', label: 'A', x0: 0, y0: 0, x1: 1e9, y1: 1 },
+          ],
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          probes: [{ ...makeVoltmeter('s'), samples: 1290 }],
+        }),
+      ).not.toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          probes: [{ ...makeVoltmeter('s'), samples: 5000 }],
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          probes: [
+            { id: 't', type: 'thermometer', label: 'T', x: 5, y: 5, radius: 0 },
+          ],
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          probes: [
+            { id: 't', type: 'thermometer', label: 'T', x: 5, y: 5, rx: MAX_SCENE_WIDTH + 1 },
+          ],
+        }),
+      ).toBeNull();
+    });
+
+    it('enforces grid caps 140x80 and permits micro 1x1 fixtures', () => {
+      const gridState = (w: number, h: number) => ({
+        ...baseState,
+        scene: {
+          ...baseScene,
+          w,
+          h,
+          m: encodeRleBase64Url(new Uint8Array(w * h)),
+        },
+      });
+      expect(validateSerializedExperimentState(gridState(140, 80))).not.toBeNull();
+      expect(validateSerializedExperimentState(gridState(1, 1))).not.toBeNull();
+      expect(validateSerializedExperimentState(gridState(141, 80))).toBeNull();
+      expect(validateSerializedExperimentState(gridState(140, 81))).toBeNull();
+    });
+
+    it('S8: sanitizes callout bodyHtml copy-on-change and checks raw/sanitized cap', () => {
+      const maliciousBody =
+        '<b onclick="alert(1)">Bold</b><script>alert(1)</script><img src=x onerror=alert(1)>Safe';
+      const inputState = {
+        ...baseState,
+        steps: [
+          {
+            id: 'step-1',
+            label: 'Step 1',
+            callouts: [{ id: 'c1', title: 'Callout', bodyHtml: maliciousBody }],
+          },
+        ],
+      };
+      const validated = validateSerializedExperimentState(inputState);
+      expect(validated).not.toBeNull();
+      expect(validated!.steps![0].callouts[0].bodyHtml).toBe('<b>Bold</b>Safe');
+      expect(validated!.steps![0].callouts[0].bodyHtml).not.toContain('onclick');
+      expect(validated!.steps![0].callouts[0].bodyHtml).not.toContain('<script');
+      expect(inputState.steps[0].callouts[0].bodyHtml).toBe(maliciousBody);
+
+      const expansionBody = '<'.repeat(4096);
+      expect(expansionBody.length).toBeLessThanOrEqual(MAX_TEXT_FIELD_CHARS);
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          steps: [
+            {
+              id: 'step-1',
+              label: 'Step 1',
+              callouts: [{ id: 'c1', title: 'Callout', bodyHtml: expansionBody }],
+            },
+          ],
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          steps: [
+            {
+              id: 'step-1',
+              label: 'Step 1',
+              callouts: [
+                {
+                  id: 'c1',
+                  title: 'Callout',
+                  bodyHtml: 'a'.repeat(MAX_TEXT_FIELD_CHARS + 1),
+                },
+              ],
+            },
+          ],
+        }),
+      ).toBeNull();
+    });
+
+    it('enforces materialOverrides, electrodeOverrides, worldOverrides, and step numeric caps', () => {
+      const step = (extra: Record<string, unknown>) => ({
+        ...baseState,
+        steps: [{ id: 'step-1', label: 'Step 1', callouts: [], ...extra }],
+      });
+
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          materialOverrides: { 3: { bindingEnergy: 2.7, bondSlots: 1, valenceElectrons: 2 } },
+        }),
+      ).not.toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          materialOverrides: { 3: { valenceElectrons: 1e6 } },
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState(step({ materialOverrides: { 3: { valenceElectrons: 1e6 } } })),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState(step({ materialOverrides: { 3: { bondSlots: 5 } } })),
+      ).toBeNull();
+
+      expect(
+        validateSerializedExperimentState(
+          step({
+            electrodeOverrides: [
+              { role: 'plus', mode: 'ac', dcOffset: 0, acAmp: 4, acFreq: 0.05, acPhaseDeg: 180 },
+            ],
+          }),
+        ),
+      ).not.toBeNull();
+      expect(
+        validateSerializedExperimentState(
+          step({ electrodeOverrides: [{ role: 'plus', acPhaseDeg: 999 }] }),
+        ),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState(
+          step({ electrodeOverrides: [{ role: 'plus', dcOffset: 101 }] }),
+        ),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState(
+          step({ electrodeOverrides: [{ role: 'plus', acAmp: 101 }] }),
+        ),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState(
+          step({ electrodeOverrides: [{ role: 'plus', acFreq: 11 }] }),
+        ),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState(
+          step({ electrodeOverrides: [{ dcVoltage: 101 }] }),
+        ),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState(
+          step({ electrodeOverrides: [{ electrodeIndex: MAX_SHARE_ELECTRODES }] }),
+        ),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState(
+          step({ electrodeOverrides: [{ role: 'plus', mode: 'ac', frequency: 0.5 }] }),
+        ),
+      ).not.toBeNull();
+
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          worldOverrides: { electronMass: 1e9 },
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          worldOverrides: { epsilon0: 1e-5 },
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          worldOverrides: { c: 0 },
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          worldOverrides: { dt: 2 },
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          worldOverrides: { nucleusMass: 0 },
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          worldOverrides: { nucleusSpring: 1e7 },
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          worldOverrides: { coreRadius: 11 },
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          worldOverrides: { surroundingsTemperature: 51 },
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          worldOverrides: { heatExchangeRate: 11 },
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          worldOverrides: { pumpRate: 101 },
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          worldOverrides: { fermiPressure: 101 },
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          worldOverrides: { epsilon0: 1, electronMass: 1, dx: 1e-5 },
+        }),
+      ).not.toBeNull();
+
+      expect(validateSerializedExperimentState(step({ warmupSteps: 120 }))).not.toBeNull();
+      expect(validateSerializedExperimentState(step({ warmupSteps: MAX_WARMUP_STEPS }))).not.toBeNull();
+      expect(validateSerializedExperimentState(step({ warmupSteps: MAX_WARMUP_STEPS + 1 }))).toBeNull();
+      expect(validateSerializedExperimentState(step({ warmupSteps: 1e7 }))).toBeNull();
+      expect(validateSerializedExperimentState(step({ warmupSteps: -1 }))).toBeNull();
+    });
+
+    it('enforces scope window, array, and string-length caps', () => {
+      const step = (extra: Record<string, unknown>) => ({
+        ...baseState,
+        steps: [{ id: 'step-1', label: 'Step 1', callouts: [], ...extra }],
+      });
+
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          scopeAvgSteps: 65_536,
+          scopeTimePerDiv: 1e6,
+        }),
+      ).not.toBeNull();
+      expect(
+        validateSerializedExperimentState({ ...baseState, scopeAvgSteps: 65_537 }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({ ...baseState, scopeTimePerDiv: 1e6 + 1 }),
+      ).toBeNull();
+      expect(validateSerializedExperimentState(step({ scopeAvgSteps: 65_536 }))).not.toBeNull();
+      expect(validateSerializedExperimentState(step({ scopeAvgSteps: 65_537 }))).toBeNull();
+      expect(validateSerializedExperimentState(step({ scopeTimePerDiv: 1e6 }))).not.toBeNull();
+      expect(validateSerializedExperimentState(step({ scopeTimePerDiv: 1e6 + 1 }))).toBeNull();
+
+      const callouts = Array.from({ length: MAX_CALLOUTS_PER_STEP + 1 }, (_, i) => ({
+        id: `c${i}`,
+        title: 'C',
+        bodyHtml: 'Body',
+      }));
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          steps: [{ id: 'step-1', label: 'Step 1', callouts }],
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          steps: Array.from({ length: MAX_STEPS + 1 }, (_, i) => ({
+            id: `step-${i}`,
+            label: 'Step',
+            callouts: [],
+          })),
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState(
+          step({
+            protectRects: Array.from({ length: MAX_PROTECT_RECTS_PER_STEP + 1 }, () => ({
+              x0: 0,
+              y0: 0,
+              x1: 1,
+              y1: 1,
+            })),
+          }),
+        ),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState(
+          step({
+            cellPatches: Array.from({ length: MAX_CELL_PATCHES_PER_STEP + 1 }, () => ({
+              x0: 0,
+              y0: 0,
+              x1: 1,
+              y1: 1,
+              material: 'metal',
+            })),
+          }),
+        ),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          prediction: {
+            prompt: 'Q',
+            options: Array.from({ length: MAX_PREDICTION_OPTIONS + 1 }, (_, i) => `O${i}`),
+            correctIndex: 0,
+            explanation: 'E',
+          },
+        }),
+      ).toBeNull();
+
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          title: 't'.repeat(MAX_LABEL_CHARS + 1),
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          guidance: 'g'.repeat(MAX_TEXT_FIELD_CHARS + 1),
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          scene: { ...baseScene, electrodes: [
+            {
+              id: 1,
+              label: 'e'.repeat(MAX_LABEL_CHARS + 1),
+              mode: 'dc',
+              dcVoltage: 1,
+              acAmplitude: 0,
+              frequency: 0,
+              phase: 0,
+              workFunction: 0.08,
+            },
+          ] },
+        }),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState(
+          step({
+            callouts: [{ id: 'c', title: 't'.repeat(MAX_LABEL_CHARS + 1), bodyHtml: 'Body' }],
+          }),
+        ),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState(
+          step({
+            cellPatches: [{ x0: 0, y0: 0, x1: 1, y1: 1, material: 'm'.repeat(MAX_LABEL_CHARS + 1) }],
+          }),
+        ),
+      ).toBeNull();
+      expect(
+        validateSerializedExperimentState({
+          ...baseState,
+          title: 't'.repeat(MAX_LABEL_CHARS),
+          guidance: 'g'.repeat(MAX_TEXT_FIELD_CHARS),
+        }),
+      ).not.toBeNull();
+    });
+  });
+
 });
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/app.ts — Coordinates the browser application shell, dual-engine animation loop, pointer/touch gestures, progressive disclosure, and oscilloscope rendering.
- * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, `showToastMessage`, `syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `syncVoltageSliderBounds`, `applyVoltageSliderInput`, `clampSessionVoltageToEffectiveRange`, `syncGuidedDesktopChrome`, `syncDockTabControls`, `syncPredictionPlacement`, `markAppReady`, `stripGpuHoverPlaceholder`, `formatAcFrequencyLabel`, and `mountApp` DOM controller bindings.
+ * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, `showToastMessage`, `syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `syncVoltageSliderBounds`, `applyVoltageSliderInput`, `clampSessionVoltageToEffectiveRange`, `syncGuidedDesktopChrome`, `syncDockTabControls`, `syncPredictionPlacement`, `markAppReady`, `stripGpuHoverPlaceholder`, `formatAcFrequencyLabel`, `evaluateShareLink`, `formatShareLinkToast`, `renderScopeLegend`, `renderPredictionOptions`, `renderPredictionExplanation`, `createGpuRecoveryController`, `GPU_RECOVERY_BANNER_ID`, `renderGpuRecoveryBanner`, `hideGpuRecoveryBanner`, and `mountApp` DOM controller bindings.
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks (`readSnapshot`) inside the `requestAnimationFrame` loop; must never import the Node-only `webgpu` npm package; must never allow probe handle touch radii below 24 CSS pixels (`48x48` px target).
  * @invariants
  * - WHEN the animation frame loop steps while `session.running === true` and `session.pendingLessonPreparation` is null, THE ui/app module SHALL run `gpuEngine.step(session.stepsPerFrame)`, `gpuEngine.pollDiagnostics()`, and `advanceClock(session.state, session.stepsPerFrame)` to maintain UI and AC phase synchronization on the GPU, with `#webgpu-fallback` shown when WebGPU is unavailable (ADR-0017 November 2026 amendment).
@@ -29,6 +29,11 @@
  * - WHEN `markAppReady` runs, THE ui/app module SHALL set `document.documentElement.dataset.appReady = '1'` and call `hideBootLoadingOverlay`; `updateUI` SHALL set `dataset.presetHash` to `computePresetHash(session.preset)` and pass `avgSteps: session.scopeAvgSteps` to `renderOscilloscope`.
  * - WHEN `stripGpuHoverPlaceholder` runs, THE ui/app module SHALL remove `' · φ = — V · |E| = — V/cell'` from `#status-bar` text in GPU mode while preserving `SimulationSession.formatCellTelemetry`.
  * - WHEN `syncVoltageSliderBounds`, `applyVoltageSliderInput`, or `clampSessionVoltageToEffectiveRange` runs, THE ui/app module SHALL map `#slider-voltage` and `#val-voltage` through `session.getSignedSourceVoltage()` (canonical `+` forward / `-` reverse bias regardless of contact flip), clamp input and post-flip/Teacher-relock values into `session.getEffectiveVoltageRange()`, and synchronize `#btn-flip-polarity` `aria-pressed` to `session.isContactPolarityFlipped()`.
+ * - WHEN `resolveStartupSession` finds a non-empty raw `STORAGE_KEY` payload that `loadStorageState` rejects, THE ui/app module SHALL NOT call `clearStorageState`, SHALL return a fallback session with `snapshotDetached = true`, and SHALL set `startupNotice` to the safety-limit preservation message.
+ * - WHEN `BrowserApp.handleDeviceLost` receives a non-destroyed loss for the active device, THE ui/app module SHALL latch `deviceLost`, pause the session, persist diverging user edits, render `#gpu-recovery-banner` with the retry callback, and halt `stepFrame`, `stepSingle` (first statement), and `frame()` GPU stepping/polling/rendering; destroyed or stale-device losses SHALL return false without latching; `handleUncapturedGpuError` SHALL latch fatal `GPUOutOfMemoryError`/`GPUInternalError` or out-of-memory/device-lost errors and toast non-fatal warnings.
+ * - WHEN `createGpuRecoveryController` recovers a lost GPU device, THE ui/app module SHALL advance the active token before `try/catch` teardown, acquire a fresh device, reconfigure the canvas context, run full rebuild invariants (await pending lesson preparation, clamp temperature, clear probe/scope/band/diagnostic/clock state, `session.buildEngine()`, rebuild `WebGPUEngine` + `CanvasRenderer`, clear `sceneDirtyForRebuild`), coalesce concurrent calls with mid-recovery session/sceneVersion re-sync, stay paused, clear `deviceLost` only if the new token was not lost mid-rebuild, hide the banner, and on failure keep `deviceLost = true` while updating the banner detail without rethrowing.
+ * - WHEN `#btn-share` runs, THE ui/app module SHALL refuse copy/prompt with `evaluateShareLink` when the hash exceeds `MAX_SHARE_HASH_CHARS` and otherwise toast via `formatShareLinkToast`; `#btn-share` and `#file-load-json` SHALL use `showToast` instead of `alert`, and `#file-load-json` SHALL reject files larger than `MAX_EXPERIMENT_JSON_BYTES` before reading.
+ * - WHEN `initApp` renders `#scope-legend`, `#prediction-options`, or `#prediction-text`, THE ui/app module SHALL use DOM `createElement`/`textContent` helpers (`renderScopeLegend`, `renderPredictionOptions`, `renderPredictionExplanation`) with zero user-string `innerHTML` interpolation.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
@@ -53,7 +58,7 @@ import {
 import { type MaterialPatch } from '../sim/materials.js';
 import { discoverElectrodes, syncElectrodesFromSourceVoltage } from '../sim/psu.js';
 import { WebGPUEngine } from '../webgpu/engine.js';
-import { requestSimDevice, WebGpuUnavailableError } from '../webgpu/device.js';
+import { requestSimDevice, WebGpuUnavailableError, type RequestSimDeviceOptions } from '../webgpu/device.js';
 import { CanvasRenderer } from '../webgpu/renderer.js';
 import { hasActiveAcElectrode, packSimParams, type DecodedDiagnostics } from '../webgpu/layout.js';
 import { ViewportCamera, wheelZoomFactor, computeSafeRect, type ScreenRect } from './camera.js';
@@ -123,17 +128,22 @@ import {
 import {
   encodeExperimentHash,
   decodeExperimentHash,
+  parseExperimentJson,
   serializeScene,
   deserializeScene,
-  validateSerializedExperimentState,
   type SerializedExperimentState,
   computePresetHash,
   saveStorageState,
   loadStorageState,
   clearStorageState,
+  STORAGE_KEY,
   LAST_PRESET_KEY,
   saveLastPresetId,
   loadLastPresetId,
+  MAX_SHARE_HASH_CHARS,
+  MAX_EXPERIMENT_JSON_BYTES,
+  MAX_PROBES,
+  SHARE_URL_WARN_CHARS,
   type StorageLike,
 } from './share.js';
 import { UI_STRINGS } from './strings.js';
@@ -242,6 +252,9 @@ import {
   closeAuthoringModal,
   hideBootLoadingOverlay,
   renderWebGpuDiagnostic,
+  GPU_RECOVERY_BANNER_ID,
+  renderGpuRecoveryBanner,
+  hideGpuRecoveryBanner,
 } from './modals.js';
 
 export {
@@ -258,6 +271,14 @@ export {
   closeAuthoringModal,
   hideBootLoadingOverlay,
   renderWebGpuDiagnostic,
+  GPU_RECOVERY_BANNER_ID,
+  renderGpuRecoveryBanner,
+  hideGpuRecoveryBanner,
+};
+
+export type RecoveryDocumentLike = Document | {
+  getElementById(id: string): unknown;
+  createElement?(tag: string): unknown;
 };
 
 export type CanvasDiffState = 'pristine' | 'edited' | 'outdated' | 'unknown';
@@ -356,40 +377,70 @@ export function resolveStartupSession(
     }
   }
 
-  const saved = loadStorageState(storage ?? undefined);
+  const storageLike = storage ?? undefined;
+  let rawStored: string | null = null;
+  try {
+    const store =
+      storageLike ??
+      (typeof localStorage !== 'undefined' ? localStorage : undefined);
+    if (store && typeof store.getItem === 'function') {
+      const raw = store.getItem(STORAGE_KEY);
+      rawStored = typeof raw === 'string' ? raw : null;
+    }
+  } catch {
+    rawStored = null;
+  }
+  const saved = loadStorageState(storageLike);
   if (saved) {
     try {
       const restored = SimulationSession.fromSerializedState(saved);
       const { structural } = getCanvasDivergence(restored);
       if (structural.length === 0 && !restored.startupNotice) {
-        clearStorageState(storage ?? undefined);
+        clearStorageState(storageLike);
         const fresh = new SimulationSession(saved.presetId);
-        saveLastPresetId(fresh.preset.id, storage ?? undefined);
+        saveLastPresetId(fresh.preset.id, storageLike);
         return {
           session: fresh,
           shouldApplyStartupStep: true,
           fromShareHash: false,
         };
       }
-      saveLastPresetId(restored.preset.id, storage ?? undefined);
+      saveLastPresetId(restored.preset.id, storageLike);
       return {
         session: restored,
         shouldApplyStartupStep: false,
         fromShareHash: false,
       };
     } catch {
-      clearStorageState(storage ?? undefined);
+      clearStorageState(storageLike);
     }
+  } else if (rawStored && rawStored.length > 0) {
+    const lastPresetId = loadLastPresetId(storageLike) ?? 'f2-field-before-flow';
+    let preservedFallback: SimulationSession;
+    try {
+      preservedFallback = new SimulationSession(lastPresetId);
+    } catch {
+      preservedFallback = new SimulationSession('f2-field-before-flow');
+    }
+    preservedFallback.snapshotDetached = true;
+    preservedFallback.startupNotice =
+      'Saved browser canvas could not be loaded under current safety limits (max 140x80 grid, 256 KB); preserved untouched in browser storage.';
+    saveLastPresetId(preservedFallback.preset.id, storageLike);
+    return {
+      session: preservedFallback,
+      shouldApplyStartupStep: true,
+      fromShareHash: false,
+    };
   }
 
-  const lastPresetId = loadLastPresetId(storage ?? undefined) ?? 'f2-field-before-flow';
+  const lastPresetId = loadLastPresetId(storageLike) ?? 'f2-field-before-flow';
   let session: SimulationSession;
   try {
     session = new SimulationSession(lastPresetId);
   } catch {
     session = new SimulationSession('f2-field-before-flow');
   }
-  saveLastPresetId(session.preset.id, storage ?? undefined);
+  saveLastPresetId(session.preset.id, storageLike);
   return {
     session,
     shouldApplyStartupStep: true,
@@ -407,8 +458,7 @@ export function resolveLoadedSession(
   current: SimulationSession,
 ): SimulationSession | null {
   try {
-    const parsed = JSON.parse(raw);
-    const validated = validateSerializedExperimentState(parsed);
+    const validated = parseExperimentJson(raw);
     if (!validated) return null;
     getExperimentById(validated.presetId);
     const loaded = SimulationSession.fromSerializedState(validated);
@@ -444,6 +494,192 @@ export function showToastMessage(
     toastEl.classList.remove('visible');
   }, 1800);
   return true;
+}
+
+export function formatShareLinkToast(shareUrlLength: number): string {
+  if (shareUrlLength > SHARE_URL_WARN_CHARS) {
+    return `${UI_STRINGS.controls.copied} (${shareUrlLength} chars > ${SHARE_URL_WARN_CHARS}; some browsers truncate long URLs — use Save JSON for large lessons.)`;
+  }
+  return UI_STRINGS.controls.copied;
+}
+
+export function evaluateShareLink(
+  shareUrl: string,
+  hashLength: number,
+): { ok: boolean; message: string } {
+  if (hashLength > MAX_SHARE_HASH_CHARS) {
+    return {
+      ok: false,
+      message: `Experiment exceeds the ${MAX_SHARE_HASH_CHARS}-character share link limit — use Save JSON instead.`,
+    };
+  }
+  return {
+    ok: true,
+    message: formatShareLinkToast(shareUrl.length),
+  };
+}
+
+type DomElementLike = {
+  appendChild?: (child: unknown) => unknown;
+  replaceChildren?: (...children: unknown[]) => void;
+  removeChild?: (child: unknown) => unknown;
+  firstChild?: unknown;
+  textContent?: string | null;
+  className?: string;
+  title?: string;
+  hidden?: boolean;
+  style?: Record<string, string>;
+  setAttribute?: (name: string, value: string) => void;
+  addEventListener?: (event: string, fn: () => void) => void;
+};
+
+type DomDocumentLike = {
+  createElement(tag: string): DomElementLike;
+  createTextNode?(text: string): unknown;
+};
+
+function resolveDomDocument(
+  doc: unknown,
+  container?: unknown,
+): DomDocumentLike | null {
+  const candidate =
+    (doc as DomDocumentLike | null | undefined) ??
+    ((container as { ownerDocument?: DomDocumentLike } | null | undefined)?.ownerDocument ?? null);
+  if (candidate && typeof candidate.createElement === 'function') {
+    return candidate as DomDocumentLike;
+  }
+  if (typeof document !== 'undefined') {
+    return document as unknown as DomDocumentLike;
+  }
+  return null;
+}
+
+function clearDomContainer(container: DomElementLike): void {
+  if (typeof container.replaceChildren === 'function') {
+    container.replaceChildren();
+    return;
+  }
+  if (typeof container.removeChild === 'function' && container.firstChild) {
+    while (container.firstChild) {
+      container.removeChild(container.firstChild);
+    }
+    return;
+  }
+  container.textContent = '';
+}
+
+/**
+ * Renders the `#scope-legend` probe legend using DOM nodes and `textContent` (no user-string `innerHTML`).
+ */
+export function renderScopeLegend(
+  container: unknown,
+  probes: ReadonlyArray<Probe>,
+  latestValues: ReadonlyMap<string, number>,
+  scopeAvgSteps: number,
+  doc?: Document | DomDocumentLike | null,
+): void {
+  if (!container) return;
+  const targetDoc = resolveDomDocument(doc, container);
+  if (!targetDoc) return;
+  const containerEl = container as DomElementLike;
+  clearDomContainer(containerEl);
+  const colors = resolveProbeColors(probes);
+  probes.forEach((p, idx) => {
+    const color = colors[idx] ?? resolveProbeColor(p, probes);
+    const val = latestValues.get(p.id) ?? 0;
+    const unit = p.type === 'voltmeter' ? 'V' : p.type === 'ammeter' ? 'A' : '°';
+    const formatted =
+      p.type === 'voltmeter'
+        ? `${val >= 0 ? '+' : ''}${val.toFixed(2)} ${unit}`
+        : p.type === 'ammeter'
+          ? `${val >= 0 ? '+' : ''}${val.toFixed(3)} ${unit}`
+          : `${val.toFixed(2)} ${unit}`;
+    const title =
+      p.type === 'ammeter'
+        ? `Average of the last ${scopeAvgSteps} simulation steps, then smoothed`
+        : `Average of the last ${scopeAvgSteps} simulation steps`;
+    const item = targetDoc.createElement('span');
+    item.className = 'scope-legend-item';
+    item.setAttribute?.('data-probe-id', p.id);
+    item.title = title;
+    if (item.style) {
+      item.style.color = color;
+      item.style.borderColor = color;
+    }
+    const dot = targetDoc.createElement('span');
+    dot.className = 'scope-legend-dot';
+    if (dot.style) dot.style.background = color;
+    item.appendChild?.(dot);
+    const labelText = `${p.label}: ${formatted}`;
+    if (typeof targetDoc.createTextNode === 'function') {
+      item.appendChild?.(targetDoc.createTextNode(labelText));
+    } else {
+      const textSpan = targetDoc.createElement('span');
+      textSpan.textContent = labelText;
+      item.appendChild?.(textSpan);
+    }
+    containerEl.appendChild?.(item);
+  });
+}
+
+/**
+ * Renders prediction radio options using DOM nodes and `textContent` (no user-string `innerHTML`).
+ */
+export function renderPredictionOptions(
+  container: unknown,
+  options: ReadonlyArray<string>,
+  selectedIndex: number | null,
+  onSelect: (index: number) => void,
+  doc?: Document | DomDocumentLike | null,
+): void {
+  if (!container) return;
+  const targetDoc = resolveDomDocument(doc, container);
+  if (!targetDoc) return;
+  const containerEl = container as DomElementLike;
+  clearDomContainer(containerEl);
+  options.forEach((opt, idx) => {
+    const selected = selectedIndex === idx;
+    const label = targetDoc.createElement('label') as DomElementLike & Record<string, unknown>;
+    label.className = `prediction-opt${selected ? ' selected' : ''}`;
+    const input = targetDoc.createElement('input') as DomElementLike & Record<string, unknown>;
+    input.type = 'radio';
+    input.name = 'prediction';
+    input.value = String(idx);
+    input.checked = selected;
+    input.addEventListener?.('change', () => {
+      onSelect(idx);
+    });
+    const span = targetDoc.createElement('span') as DomElementLike & Record<string, unknown>;
+    span.textContent = opt;
+    label.appendChild?.(input);
+    label.appendChild?.(span);
+    containerEl.appendChild?.(label);
+  });
+}
+
+/**
+ * Renders the revealed prediction explanation using DOM nodes and `textContent` (no user-string `innerHTML`).
+ */
+export function renderPredictionExplanation(
+  container: unknown,
+  isCorrect: boolean,
+  explanation: string,
+  doc?: Document | DomDocumentLike | null,
+): void {
+  if (!container) return;
+  const targetDoc = resolveDomDocument(doc, container);
+  if (!targetDoc) return;
+  const containerEl = container as DomElementLike;
+  clearDomContainer(containerEl);
+  const status = targetDoc.createElement('p');
+  status.className = `status ${isCorrect ? 'correct' : 'incorrect'}`;
+  const strong = targetDoc.createElement('strong');
+  strong.textContent = isCorrect ? UI_STRINGS.predictions.correct : UI_STRINGS.predictions.incorrect;
+  status.appendChild?.(strong);
+  const body = targetDoc.createElement('p');
+  body.textContent = explanation;
+  containerEl.appendChild?.(status);
+  containerEl.appendChild?.(body);
 }
 
 export function syncVoltageSliderBounds(
@@ -735,6 +971,314 @@ export function stripGpuHoverPlaceholder(text: string, isGpuMode: boolean): stri
   return isGpuMode ? text.replace(' · φ = — V · |E| = — V/cell', '') : text;
 }
 
+export interface GpuRecoveryControllerDeps {
+  getSession: () => SimulationSession;
+  getBrowserApp: () => BrowserApp | undefined;
+  getDevice: () => GPUDevice | null;
+  getGpuEngine: () => WebGPUEngine | undefined;
+  getRenderer: () => CanvasRenderer | undefined;
+  setDevice: (device: GPUDevice) => void;
+  setGpuEngine: (engine: WebGPUEngine) => void;
+  setRenderer: (renderer: CanvasRenderer) => void;
+  getCanvasContext: () => GPUCanvasContext | null;
+  getCanvasFormat: () => GPUTextureFormat;
+  requestDevice: (handlers?: RequestSimDeviceOptions) => Promise<GPUDevice>;
+  resetTransientState: () => void;
+  createEngineAndRenderer: (
+    device: GPUDevice,
+    session: SimulationSession,
+  ) => Promise<{ engine: WebGPUEngine; renderer: CanvasRenderer }>;
+  finalizeRecovery: (
+    engine: WebGPUEngine,
+    session: SimulationSession,
+    fitCamera: boolean,
+  ) => void;
+  showBanner?: (detailText: string, onRebuild: () => Promise<void> | void) => void;
+  hideBanner?: () => void;
+  getDoc?: () => RecoveryDocumentLike | null;
+}
+
+export interface GpuRecoveryController {
+  recover(fitCamera?: boolean): Promise<void>;
+  notifyDeviceLost(
+    info: Pick<GPUDeviceLostInfo, 'reason' | 'message'>,
+    tokenId?: number,
+  ): boolean;
+  notifyUncapturedError(
+    error: { message: string; name?: string },
+    tokenId?: number,
+  ): 'ignored' | 'lost' | 'toast';
+  flushStartupLoss(): boolean;
+  getActiveTokenId(): number;
+  isDeviceCurrent(tokenId: number): boolean;
+}
+
+/**
+ * Creates the per-acquisition GPU device token tracker and recovery controller.
+ * Recovery tears down old resources inside `try/catch` after advancing the token,
+ * acquires a fresh device, reconfigures the canvas context, runs full rebuild invariants,
+ * coalesces concurrent calls with mid-recovery re-sync, and never rethrows on failure.
+ */
+export function createGpuRecoveryController(
+  deps: GpuRecoveryControllerDeps,
+): GpuRecoveryController {
+  let activeTokenId = 1;
+  let nextTokenId = 2;
+  let activeTokenLost = false;
+  let inFlight: Promise<void> | null = null;
+  let resyncRequested = false;
+  let queuedStartupLoss: {
+    info: Pick<GPUDeviceLostInfo, 'reason' | 'message'>;
+    tokenId: number;
+  } | null = null;
+  const queuedStartupErrors: Array<{ message: string; name?: string }> = [];
+
+  function notifyDeviceLost(
+    info: Pick<GPUDeviceLostInfo, 'reason' | 'message'>,
+    tokenId?: number,
+  ): boolean {
+    if (info.reason === 'destroyed') return false;
+    const isCurrentDevice = tokenId === undefined || tokenId === activeTokenId;
+    if (!isCurrentDevice) return false;
+    const app = deps.getBrowserApp();
+    if (!app) {
+      activeTokenLost = true;
+      queuedStartupLoss = { info, tokenId: tokenId ?? activeTokenId };
+      return true;
+    }
+    const handled = app.handleDeviceLost(info, {
+      isCurrentDevice: true,
+      onRebuild: () => recover(false),
+      doc: deps.getDoc?.() ?? null,
+    });
+    if (handled) activeTokenLost = true;
+    return handled;
+  }
+
+  function notifyUncapturedError(
+    error: { message: string; name?: string },
+    tokenId?: number,
+  ): 'ignored' | 'lost' | 'toast' {
+    const isCurrentDevice = tokenId === undefined || tokenId === activeTokenId;
+    if (!isCurrentDevice) return 'ignored';
+    const app = deps.getBrowserApp();
+    if (!app) {
+      queuedStartupErrors.push(error);
+      return 'ignored';
+    }
+    const result = app.handleUncapturedGpuError(error, {
+      isCurrentDevice: true,
+      onRebuild: () => recover(false),
+      doc: deps.getDoc?.() ?? null,
+    });
+    if (result === 'lost') activeTokenLost = true;
+    return result;
+  }
+
+  async function runRecovery(fitCamera: boolean): Promise<void> {
+    activeTokenLost = false;
+    const tokenId = nextTokenId++;
+    activeTokenId = tokenId;
+    const oldEngine = deps.getGpuEngine();
+    const oldRenderer = deps.getRenderer();
+    const oldDevice = deps.getDevice();
+    const app = deps.getBrowserApp();
+    const doc = deps.getDoc?.() ?? null;
+    const initialSession = deps.getSession();
+    try {
+      initialSession.pause();
+    } catch {
+      // ignore pause errors on stub sessions
+    }
+    try {
+      try {
+        oldEngine?.destroy();
+      } catch {
+        // Old engine may already be torn down.
+      }
+      try {
+        oldRenderer?.destroy();
+      } catch {
+        // Old renderer may already be torn down.
+      }
+      try {
+        (oldDevice as { destroy?: () => void } | null)?.destroy?.();
+      } catch {
+        // Old device may already be destroyed.
+      }
+
+      const newDevice = await deps.requestDevice({
+        onDeviceLost: (info) => {
+          notifyDeviceLost(info, tokenId);
+        },
+        onUncapturedError: (error) => {
+          notifyUncapturedError(
+            {
+              message: (error as { message?: string } | null)?.message ?? '',
+              name: (error as { name?: string } | null)?.name,
+            },
+            tokenId,
+          );
+        },
+      });
+      deps.setDevice(newDevice);
+      const context = deps.getCanvasContext();
+      if (context && typeof context.configure === 'function') {
+        context.configure({
+          device: newDevice,
+          format: deps.getCanvasFormat(),
+          alphaMode: 'opaque',
+        });
+      }
+
+      let targetSession = deps.getSession();
+      let targetVersion = targetSession.sceneVersion;
+      let builtEngine: WebGPUEngine | undefined;
+      let builtRenderer: CanvasRenderer | undefined;
+      let converged = false;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        resyncRequested = false;
+        if (targetSession.pendingLessonPreparation) {
+          await targetSession.pendingLessonPreparation.catch(() => {});
+        }
+        const afterPrep = deps.getSession();
+        if (
+          resyncRequested ||
+          afterPrep !== targetSession ||
+          afterPrep.sceneVersion !== targetVersion
+        ) {
+          targetSession = afterPrep;
+          targetVersion = afterPrep.sceneVersion;
+          continue;
+        }
+        targetSession.syncTemperatureToStabilityFloor('rebuild');
+        deps.resetTransientState();
+        targetSession.buildEngine();
+        const built = await deps.createEngineAndRenderer(newDevice, targetSession);
+        builtEngine = built.engine;
+        builtRenderer = built.renderer;
+        const afterBuild = deps.getSession();
+        if (
+          resyncRequested ||
+          afterBuild !== targetSession ||
+          afterBuild.sceneVersion !== targetVersion
+        ) {
+          try {
+            builtEngine.destroy();
+          } catch {
+            // ignore teardown failure of stale rebuilt engine
+          }
+          try {
+            builtRenderer.destroy();
+          } catch {
+            // ignore teardown failure of stale rebuilt renderer
+          }
+          builtEngine = undefined;
+          builtRenderer = undefined;
+          targetSession = afterBuild;
+          targetVersion = afterBuild.sceneVersion;
+          continue;
+        }
+        converged = true;
+        break;
+      }
+      if (!converged || !builtEngine || !builtRenderer) {
+        throw new Error('GPU recovery rebuild did not converge');
+      }
+      if (activeTokenId !== tokenId || activeTokenLost) {
+        try {
+          builtEngine.destroy();
+        } catch {
+          // ignore teardown failure on lost replacement
+        }
+        try {
+          builtRenderer.destroy();
+        } catch {
+          // ignore teardown failure on lost replacement
+        }
+        throw new Error('GPU device lost during recovery');
+      }
+      deps.setGpuEngine(builtEngine);
+      deps.setRenderer(builtRenderer);
+      targetSession.sceneDirtyForRebuild = false;
+      targetSession.pause();
+      if (app) {
+        app.clearDeviceLost(doc ?? undefined);
+      } else {
+        deps.hideBanner?.();
+        hideGpuRecoveryBanner(doc ?? null);
+      }
+      deps.finalizeRecovery(builtEngine, targetSession, fitCamera);
+    } catch (err) {
+      const rawMessage = err instanceof Error ? err.message : String(err);
+      const detail = `GPU recovery failed: ${rawMessage}`;
+      try {
+        const currentApp = deps.getBrowserApp() ?? app;
+        if (currentApp) {
+          currentApp.deviceLost = true;
+          currentApp.deviceLostMessage = detail;
+          renderGpuRecoveryBanner(detail, () => recover(fitCamera), doc ?? null);
+        } else if (deps.showBanner) {
+          deps.showBanner(detail, () => recover(fitCamera));
+        } else {
+          renderGpuRecoveryBanner(detail, () => recover(fitCamera), doc ?? null);
+        }
+      } catch {
+        // Banner updates must never rethrow from recovery.
+      }
+    }
+  }
+
+  function recover(fitCamera: boolean = false): Promise<void> {
+    if (inFlight) {
+      resyncRequested = true;
+      return inFlight;
+    }
+    const run = (async () => {
+      try {
+        await runRecovery(fitCamera);
+      } finally {
+        inFlight = null;
+        resyncRequested = false;
+      }
+    })();
+    inFlight = run;
+    return run;
+  }
+
+  function flushStartupLoss(): boolean {
+    const app = deps.getBrowserApp();
+    if (!app) return false;
+    let handled = false;
+    const queued = queuedStartupLoss;
+    queuedStartupLoss = null;
+    if (queued && queued.tokenId === activeTokenId && queued.info.reason !== 'destroyed') {
+      const ok = app.handleDeviceLost(queued.info, {
+        isCurrentDevice: true,
+        onRebuild: () => recover(false),
+        doc: deps.getDoc?.() ?? null,
+      });
+      if (ok) activeTokenLost = true;
+      handled = handled || ok;
+    }
+    const errors = queuedStartupErrors.splice(0);
+    for (const err of errors) {
+      const result = notifyUncapturedError(err);
+      if (result !== 'ignored') handled = true;
+    }
+    return handled;
+  }
+
+  return {
+    recover,
+    notifyDeviceLost,
+    notifyUncapturedError,
+    flushStartupLoss,
+    getActiveTokenId: () => activeTokenId,
+    isDeviceCurrent: (tokenId: number) => tokenId === activeTokenId,
+  };
+}
+
 /**
  * Application controller managing browser DOM bindings, UI profile progressive disclosure,
  * and dual CPU/GPU simulation engine synchronization.
@@ -755,6 +1299,8 @@ export class BrowserApp {
   keyIHeld: boolean = false;
   pendingDiffDialogMode: 'reset' | 'switch' | null = null;
   pendingSwitchPresetId: string | null = null;
+  deviceLost: boolean = false;
+  deviceLostMessage: string | null = null;
 
   constructor(
     session: SimulationSession,
@@ -770,6 +1316,87 @@ export class BrowserApp {
     this.syncWorldParamsFn = syncWorldParamsFn;
     this.updateUIFn = updateUIFn;
     this.camera = camera;
+  }
+
+  handleDeviceLost(
+    info: Pick<GPUDeviceLostInfo, 'reason' | 'message'>,
+    opts?: {
+      isCurrentDevice?: boolean;
+      onRebuild?: () => Promise<void> | void;
+      doc?: RecoveryDocumentLike | null;
+    },
+  ): boolean {
+    if (info.reason === 'destroyed' || opts?.isCurrentDevice === false) {
+      return false;
+    }
+    this.deviceLost = true;
+    const reason = info.reason;
+    const message = typeof info.message === 'string' ? info.message.trim() : '';
+    this.deviceLostMessage = message
+      ? `GPU device lost (${reason}): ${message}`
+      : `GPU device lost (${reason})`;
+    this.session.pause();
+    if (getCanvasDivergence(this.session).structural.length > 0) {
+      persistSession(this.session);
+    }
+    const targetDoc: RecoveryDocumentLike | null =
+      opts?.doc !== undefined
+        ? opts.doc
+        : typeof document !== 'undefined'
+          ? document
+          : null;
+    renderGpuRecoveryBanner(
+      this.deviceLostMessage,
+      opts?.onRebuild ?? (() => this.rebuildEngines(false)),
+      targetDoc,
+    );
+    return true;
+  }
+
+  handleUncapturedGpuError(
+    error: { message: string; name?: string },
+    opts?: {
+      isCurrentDevice?: boolean;
+      onRebuild?: () => Promise<void> | void;
+      doc?: RecoveryDocumentLike | null;
+    },
+  ): 'ignored' | 'lost' | 'toast' {
+    if (opts?.isCurrentDevice === false) {
+      return 'ignored';
+    }
+    const errorName = error.name ?? error.constructor?.name ?? '';
+    const message = error.message ?? '';
+    const fatal =
+      errorName === 'GPUOutOfMemoryError' ||
+      errorName === 'GPUInternalError' ||
+      /out of memory|device lost/i.test(errorName) ||
+      /out of memory|device lost/i.test(message);
+    if (fatal) {
+      this.handleDeviceLost(
+        { reason: 'unknown', message: message || errorName || 'fatal GPU error' },
+        opts,
+      );
+      return 'lost';
+    }
+    const targetDoc =
+      opts?.doc !== undefined
+        ? opts.doc
+        : typeof document !== 'undefined'
+          ? document
+          : null;
+    showToastMessage(
+      `WebGPU warning: ${message || errorName || 'uncaptured error'}`,
+      targetDoc as ToastDocument,
+    );
+    return 'toast';
+  }
+
+  clearDeviceLost(doc?: RecoveryDocumentLike | null): void {
+    this.deviceLost = false;
+    this.deviceLostMessage = null;
+    const targetDoc =
+      doc !== undefined ? doc : typeof document !== 'undefined' ? document : null;
+    hideGpuRecoveryBanner(targetDoc);
   }
 
   refreshGpuElectrodes(): void {
@@ -799,7 +1426,12 @@ export class BrowserApp {
     if (this.stepFrameFn) {
       return this.stepFrameFn();
     }
-    if (!this.session.running || this.session.pendingLessonPreparation || !this.gpuEngine) {
+    if (
+      this.deviceLost ||
+      !this.session.running ||
+      this.session.pendingLessonPreparation ||
+      !this.gpuEngine
+    ) {
       return false;
     }
     this.refreshGpuElectrodes();
@@ -810,6 +1442,9 @@ export class BrowserApp {
   }
 
   async stepSingle(): Promise<boolean> {
+    if (this.deviceLost) {
+      return false;
+    }
     if (this.stepSingleFn) {
       return await this.stepSingleFn();
     }
@@ -1551,6 +2186,10 @@ export async function initApp(): Promise<void> {
   let workspaceController: WorkspaceEventsController | undefined;
   let boxStart: { x: number; y: number } | null = null;
   let boxPreview: { x0: number; y0: number; x1: number; y1: number } | null = null;
+  let rebuildingEngines = false;
+  let recoveryController: GpuRecoveryController | undefined;
+  const pendingStartupLosses: GPUDeviceLostInfo[] = [];
+  const pendingStartupGpuErrors: GPUError[] = [];
 
   // Check URL hash for shared experiment or load from localStorage
   const startupResolved = resolveStartupSession(window.location.hash);
@@ -1575,7 +2214,25 @@ export async function initApp(): Promise<void> {
 
   let device: GPUDevice;
   try {
-    device = await requestSimDevice(navigator.gpu);
+    device = await requestSimDevice(navigator.gpu, {
+      onDeviceLost: (info) => {
+        if (recoveryController) {
+          recoveryController.notifyDeviceLost(info, 1);
+        } else {
+          pendingStartupLosses.push(info);
+        }
+      },
+      onUncapturedError: (error) => {
+        if (recoveryController) {
+          recoveryController.notifyUncapturedError(
+            { message: error.message ?? '', name: (error as { name?: string }).name },
+            1,
+          );
+        } else {
+          pendingStartupGpuErrors.push(error);
+        }
+      },
+    });
   } catch (err) {
     showWebGpuDiagnostic(
       `WebGPU adapter initialization failed (${err instanceof Error ? err.message : String(err)}). Check chrome://gpu to verify WebGPU hardware acceleration is active.`,
@@ -1663,7 +2320,7 @@ export async function initApp(): Promise<void> {
   // Create WebGPUEngine and CanvasRenderer
   session.buildEngine();
   let gpuEngine = await WebGPUEngine.create(device, session.state);
-  const renderer = await CanvasRenderer.create(gpuEngine.state, canvasFormat);
+  let renderer = await CanvasRenderer.create(gpuEngine.state, canvasFormat);
 
   // Oscilloscope state & controls: sync with DOM default
   const scopeAvgSelect = document.getElementById('scope-avg-select') as HTMLSelectElement | null;
@@ -1696,25 +2353,13 @@ export async function initApp(): Promise<void> {
 
   function syncScopeLegend() {
     if (!scopeLegendEl) return;
-    const colors = resolveProbeColors(session.probes);
-    scopeLegendEl.innerHTML = session.probes
-      .map((p, idx) => {
-        const color = colors[idx] ?? resolveProbeColor(p, session.probes);
-        const val = latestProbeValues.get(p.id) ?? 0;
-        const unit = p.type === 'voltmeter' ? 'V' : p.type === 'ammeter' ? 'A' : '°';
-        const formatted =
-          p.type === 'voltmeter'
-            ? `${val >= 0 ? '+' : ''}${val.toFixed(2)} ${unit}`
-            : p.type === 'ammeter'
-              ? `${val >= 0 ? '+' : ''}${val.toFixed(3)} ${unit}`
-              : `${val.toFixed(2)} ${unit}`;
-        const title =
-          p.type === 'ammeter'
-            ? `Average of the last ${session.scopeAvgSteps} simulation steps, then smoothed`
-            : `Average of the last ${session.scopeAvgSteps} simulation steps`;
-        return `<span class="scope-legend-item" data-probe-id="${p.id}" title="${title}" style="color: ${color}; border-color: ${color};"><span class="scope-legend-dot" style="background: ${color};"></span>${p.label}: ${formatted}</span>`;
-      })
-      .join('');
+    renderScopeLegend(
+      scopeLegendEl,
+      session.probes,
+      latestProbeValues,
+      session.scopeAvgSteps,
+      document,
+    );
   }
 
   function syncGpuProbes() {
@@ -1728,7 +2373,11 @@ export async function initApp(): Promise<void> {
   }
 
   function refreshProbeValues(diag?: DecodedDiagnostics | null) {
-    const d = diag ?? (gpuEngine ? gpuEngine.pollDiagnostics() : null);
+    const d =
+      diag ??
+      (gpuEngine && !browserApp?.deviceLost && !rebuildingEngines
+        ? gpuEngine.pollDiagnostics()
+        : null);
     if (d) {
       latestGpuDiagnostics = d;
     }
@@ -1823,14 +2472,84 @@ export async function initApp(): Promise<void> {
   const dialogWhyWorld = document.getElementById('dialog-why-world') as HTMLDialogElement | null;
   const dialogWorldSettings = document.getElementById('dialog-world-settings') as HTMLDialogElement | null;
 
+  function resetTransientRecoveryState() {
+    probeRings.clear();
+    probeManager.clear();
+    scopeEvents.length = 0;
+    bandProfileState.initialized = false;
+    latestGpuDiagnostics = null;
+    simTime = 0;
+  }
+
+  recoveryController = createGpuRecoveryController({
+    getSession: () => session,
+    getBrowserApp: () => browserApp,
+    getDevice: () => device,
+    getGpuEngine: () => gpuEngine,
+    getRenderer: () => renderer,
+    setDevice: (nextDevice) => {
+      device = nextDevice;
+    },
+    setGpuEngine: (nextEngine) => {
+      gpuEngine = nextEngine;
+    },
+    setRenderer: (nextRenderer) => {
+      renderer = nextRenderer;
+    },
+    getCanvasContext: () => context,
+    getCanvasFormat: () => canvasFormat,
+    requestDevice: (handlers) =>
+      navigator.gpu
+        ? requestSimDevice(navigator.gpu, handlers)
+        : Promise.reject(new WebGpuUnavailableError()),
+    resetTransientState: resetTransientRecoveryState,
+    createEngineAndRenderer: async (newDevice, targetSession) => {
+      const nextEngine = await WebGPUEngine.create(newDevice, targetSession.state);
+      const nextRenderer = await CanvasRenderer.create(nextEngine.state, canvasFormat);
+      return { engine: nextEngine, renderer: nextRenderer };
+    },
+    finalizeRecovery: (nextEngine, resolvedSession, fitCamera) => {
+      gpuEngine = nextEngine;
+      syncGpuProbes();
+      if (fitCamera) {
+        fitCameraToSafeRect();
+      }
+      browserApp!.gpuEngine = nextEngine;
+      browserApp!.session = resolvedSession;
+      if (resolvedSession.temperatureClampNotice) {
+        const notice = resolvedSession.temperatureClampNotice;
+        resolvedSession.temperatureClampNotice = null;
+        showToastMessage(notice, document, (fn, ms) => window.setTimeout(fn, ms));
+      }
+      refreshProbeValues();
+      updateUI();
+    },
+    showBanner: (detail, onRebuild) => {
+      renderGpuRecoveryBanner(detail, onRebuild, document);
+    },
+    hideBanner: () => {
+      hideGpuRecoveryBanner(document);
+    },
+    getDoc: () => document,
+  });
+  for (const info of pendingStartupLosses.splice(0)) {
+    recoveryController.notifyDeviceLost(info, 1);
+  }
+  for (const error of pendingStartupGpuErrors.splice(0)) {
+    recoveryController.notifyUncapturedError(
+      { message: error.message ?? '', name: (error as { name?: string }).name },
+      1,
+    );
+  }
+
   async function rebuildEngines(fitCamera: boolean = false) {
+    if (browserApp?.deviceLost) {
+      return await recoveryController!.recover(fitCamera);
+    }
     if (session.pendingLessonPreparation) {
       await session.pendingLessonPreparation.catch(() => {});
     }
     session.syncTemperatureToStabilityFloor('rebuild');
-    if (gpuEngine) {
-      gpuEngine.destroy();
-    }
     probeRings.clear();
     probeManager.clear();
     scopeEvents.length = 0;
@@ -1838,8 +2557,16 @@ export async function initApp(): Promise<void> {
     latestGpuDiagnostics = null;
     simTime = 0;
     session.buildEngine();
-    gpuEngine = await WebGPUEngine.create(device, session.state);
-    renderer.rebindState(gpuEngine.state);
+    const previousEngine = gpuEngine;
+    rebuildingEngines = true;
+    try {
+      const nextEngine = await WebGPUEngine.create(device, session.state);
+      renderer.rebindState(nextEngine.state);
+      gpuEngine = nextEngine;
+      previousEngine?.destroy();
+    } finally {
+      rebuildingEngines = false;
+    }
     syncGpuProbes();
     if (fitCamera) {
       fitCameraToSafeRect();
@@ -1902,6 +2629,7 @@ export async function initApp(): Promise<void> {
   }
 
   browserApp = new BrowserApp(session, gpuEngine, rebuildEngines, syncWorldParams, undefined, camera);
+  recoveryController.flushStartupLoss();
 
   function showToast(msg: string) {
     showToastMessage(msg, document, (fn, ms) => window.setTimeout(fn, ms));
@@ -1941,6 +2669,7 @@ export async function initApp(): Promise<void> {
       updateUI();
     },
     showToast,
+    onNotice: showToast,
     isStep0PredictionDismissed: () => step0PredictionDismissed,
   });
   browserApp.storyboard = storyboard;
@@ -2145,34 +2874,28 @@ export async function initApp(): Promise<void> {
     if (predictionCard && effectivePrediction) {
       if (predictionPrompt) predictionPrompt.textContent = effectivePrediction.prompt;
       if (predictionOptions) {
-        predictionOptions.innerHTML = effectivePrediction.options
-          .map(
-            (opt, idx) => `
-              <label class="prediction-opt ${session.predictionChoice === idx ? 'selected' : ''}">
-                <input type="radio" name="prediction" value="${idx}" ${session.predictionChoice === idx ? 'checked' : ''} />
-                <span>${opt}</span>
-              </label>
-            `,
-          )
-          .join('');
-        predictionOptions.querySelectorAll('input').forEach((radio) => {
-          radio.addEventListener('change', () => {
-            session.selectPrediction(Number(radio.value));
+        renderPredictionOptions(
+          predictionOptions,
+          effectivePrediction.options,
+          session.predictionChoice,
+          (idx) => {
+            session.selectPrediction(idx);
             updateUI();
-          });
-        });
+          },
+          document,
+        );
       }
 
       if (predictionExplanation && predictionText) {
         if (session.predictionRevealed) {
           predictionExplanation.style.display = 'block';
           const isCorrect = session.predictionChoice === effectivePrediction.correctIndex;
-          predictionText.innerHTML = `
-              <p class="status ${isCorrect ? 'correct' : 'incorrect'}">
-                <strong>${isCorrect ? UI_STRINGS.predictions.correct : UI_STRINGS.predictions.incorrect}</strong>
-              </p>
-              <p>${effectivePrediction.explanation}</p>
-            `;
+          renderPredictionExplanation(
+            predictionText,
+            isCorrect,
+            effectivePrediction.explanation,
+            document,
+          );
         } else {
           predictionExplanation.style.display = 'none';
         }
@@ -2632,9 +3355,14 @@ export async function initApp(): Promise<void> {
     shareBtn.addEventListener('click', async () => {
       const hash = session.toShareHash();
       const shareUrl = `${window.location.origin}${window.location.pathname}${hash}`;
+      const evaluation = evaluateShareLink(shareUrl, hash.length);
+      if (!evaluation.ok) {
+        showToast(evaluation.message);
+        return;
+      }
       try {
         await navigator.clipboard.writeText(shareUrl);
-        alert(UI_STRINGS.controls.copied);
+        showToast(formatShareLinkToast(shareUrl.length));
       } catch {
         prompt('Copy experiment link:', shareUrl);
       }
@@ -2656,11 +3384,16 @@ export async function initApp(): Promise<void> {
     fileLoadInput.addEventListener('change', () => {
       const file = fileLoadInput.files?.[0];
       if (!file) return;
+      if (file.size > MAX_EXPERIMENT_JSON_BYTES) {
+        showToast('Failed to load experiment JSON: file exceeds 256 KB limit.');
+        fileLoadInput.value = '';
+        return;
+      }
       const reader = new FileReader();
       reader.onload = async () => {
         const loaded = resolveLoadedSession(String(reader.result ?? ''), session);
         if (!loaded) {
-          alert('Failed to load experiment JSON.');
+          showToast('Failed to load experiment JSON.');
           return;
         }
         session = loaded;
@@ -3104,6 +3837,10 @@ export async function initApp(): Promise<void> {
   const btnAddVoltmeter = document.getElementById('btn-add-voltmeter');
   if (btnAddVoltmeter) {
     btnAddVoltmeter.addEventListener('click', () => {
+      if (session.probes.length >= MAX_PROBES) {
+        showToast(`Maximum of ${MAX_PROBES} probes reached.`);
+        return;
+      }
       const id = `v_${Date.now()}`;
       const midX = session.scene.width * 0.5;
       const midY = session.scene.height * 0.5;
@@ -3127,6 +3864,10 @@ export async function initApp(): Promise<void> {
   const btnAddAmmeter = document.getElementById('btn-add-ammeter');
   if (btnAddAmmeter) {
     btnAddAmmeter.addEventListener('click', () => {
+      if (session.probes.length >= MAX_PROBES) {
+        showToast(`Maximum of ${MAX_PROBES} probes reached.`);
+        return;
+      }
       const id = `a_${Date.now()}`;
       const midX = session.scene.width * 0.5;
       const midY = session.scene.height * 0.5;
@@ -3150,6 +3891,10 @@ export async function initApp(): Promise<void> {
   const btnAddThermometer = document.getElementById('btn-add-thermometer');
   if (btnAddThermometer) {
     btnAddThermometer.addEventListener('click', () => {
+      if (session.probes.length >= MAX_PROBES) {
+        showToast(`Maximum of ${MAX_PROBES} probes reached.`);
+        return;
+      }
       const id = `t_${Date.now()}`;
       const midX = session.scene.width * 0.5;
       const midY = session.scene.height * 0.5;
@@ -3386,7 +4131,13 @@ export async function initApp(): Promise<void> {
       storyboard.layoutCalloutsAndLeaders();
     }
 
-    if (session.running && !session.pendingLessonPreparation && gpuEngine) {
+    if (
+      session.running &&
+      !session.pendingLessonPreparation &&
+      !browserApp?.deviceLost &&
+      !rebuildingEngines &&
+      gpuEngine
+    ) {
       const wasPinned = gpuEngine.state.params.usePinnedPhi === 1;
       const prevLowId = session.state.pump.activeLowId;
       const prevHighId = session.state.pump.activeHighId;
@@ -3425,12 +4176,14 @@ export async function initApp(): Promise<void> {
     }
 
     // Render WebGPU scene view
-    const view = context!.getCurrentTexture().createView();
-    renderer.renderToView(view, camera, session.layers, {
-      time: simTime,
-      voltageKernelRadius: session.voltageKernelRadius,
-      voltageMapMode: session.voltageMapMode,
-    });
+    if (!browserApp?.deviceLost && !rebuildingEngines) {
+      const view = context!.getCurrentTexture().createView();
+      renderer.renderToView(view, camera, session.layers, {
+        time: simTime,
+        voltageKernelRadius: session.voltageKernelRadius,
+        voltageMapMode: session.voltageMapMode,
+      });
+    }
 
     const activeProbeColors = resolveProbeColors(session.probes);
     if (session.running) {
@@ -3496,7 +4249,10 @@ export async function initApp(): Promise<void> {
     // Render Bottom Dock (Oscilloscope or 1D Band & Potential Profile; skip when collapsed)
     if (scopeCtx && scopeCanvas && !scopeDock?.classList.contains('collapsed')) {
       if (session.activeDockTab === 'band') {
-        const diag = gpuEngine ? gpuEngine.pollDiagnostics() : latestGpuDiagnostics;
+        const diag =
+          gpuEngine && !browserApp?.deviceLost && !rebuildingEngines
+            ? gpuEngine.pollDiagnostics()
+            : latestGpuDiagnostics;
         if (diag) latestGpuDiagnostics = diag;
         const bandData = sampleBandProfile(
           session.scene,

@@ -2,7 +2,7 @@
 /**
  * @module src/ui/share.ts — Experiment state serialization (`v: 1 | 2`), preset FNV-1a fingerprinting (`computePresetHash`), Base64Url run-length encoding (RLE) codec, URL hash sharing, and localStorage persistence.
  * @scope
- * - `SerializedExperimentState`, `SerializedPredictionQuestion`, `SerializedUIProfileOverride`, `STORAGE_KEY`, `LAST_PRESET_KEY`, `KNOWN_LEGACY_WORLD_KEYS`, `sortKeysDeep`, `computePresetHash`, and RLE grid compression (`encodeRleBase64Url`, `decodeRleBase64Url`, `serializeScene`, `deserializeScene`, `validateSerializedExperimentState`).
+ * - `SerializedExperimentState`, `SerializedPredictionQuestion`, `SerializedUIProfileOverride`, `STORAGE_KEY`, `LAST_PRESET_KEY`, `KNOWN_LEGACY_WORLD_KEYS`, payload cap constants (`MAX_SCENE_WIDTH`, `MAX_SCENE_HEIGHT`, `MAX_SCENE_CELLS`, `MAX_RLE_RUNS`, `MAX_RLE_BASE64_CHARS`, `MAX_SHARE_HASH_CHARS`, `MAX_EXPERIMENT_JSON_BYTES`, `SHARE_URL_WARN_CHARS`, `MAX_PROBES`, `MAX_SHARE_ELECTRODES`, `MAX_STEPS`, `MAX_CALLOUTS_PER_STEP`, `MAX_CELL_PATCHES_PER_STEP`, `MAX_PROTECT_RECTS_PER_STEP`, `MAX_PREDICTION_OPTIONS`, `MAX_WARMUP_STEPS`, `MAX_TEXT_FIELD_CHARS`, `MAX_LABEL_CHARS`), `sortKeysDeep`, `computePresetHash`, `parseExperimentJson`, and RLE grid compression (`encodeRleBase64Url`, `decodeRleBase64Url`, `serializeScene`, `deserializeScene`, `validateSerializedExperimentState`).
  * - URL `#e=` hash encoding/decoding (`encodeExperimentHash`, `decodeExperimentHash`) and browser `localStorage` persistence (`StorageLike`, `saveStorageState`, `loadStorageState`, `clearStorageState`, `saveLastPresetId`, `loadLastPresetId`).
  * @anti-scope
  * - Must never rely on external backend servers or network APIs for state persistence; all sharing and storage must operate offline-first via URL hashes and `localStorage`.
@@ -10,13 +10,17 @@
  * @invariants
  * - THE share module SHALL compress `Scene.materials` (including unified material and dopant codes) via run-length encoding (RLE) and URL-safe Base64 encoding (`encodeRleBase64Url`) so complete custom scenes fit within standard browser `#e=` URL hash limits.
  * - WHEN reconstructing a `Scene` via `deserializeScene` THE share module SHALL decode the RLE material grid, electrode configurations, and switch states deterministically.
- * - WHEN `validateSerializedExperimentState` validates a payload, THE share module SHALL accept schema versions `v: 1` and `v: 2` (with optional `presetHash`, `stepIndex`, `materialOverrides`, `surroundingsTemperature`, `activeDockTab`, `scopeMode`, `voltageMapMode`, `scopeAvgSteps`, `scopeTimePerDiv`, and `spotlightRect`), require any top-level or per-step `voltageMapMode` to be `undefined | 'potential' | 'rho'`, validate optional `step.shortLabel` as a string when present (returning `null` for invalid strings/types), require any top-level or per-step `scopeAvgSteps` to be `undefined` or an integer `>= 1` and any top-level or per-step `scopeTimePerDiv` to be `undefined` or finite `> 0`, validate optional `uiProfile.voltageRange` as a non-array object with finite `-20 <= min < max <= 20` (returning `null` otherwise), coerce non-finite `worldOverrides.dx` values (`null`, `NaN`, `Infinity`, strings) to `NaN` so `fromSerializedState` can sanitize stale `dx` payloads without dropping the saved canvas, and strip every `KNOWN_LEGACY_WORLD_KEYS` entry from `worldOverrides` before validating it, and reject any other version or malformed field.
+ * - WHEN `decodeRleBase64Url(encoded, expectedLength)` runs, THE share module SHALL reject non-integer or out-of-range `expectedLength` (`< 0` or `> MAX_SCENE_CELLS`), reject `encoded.length > MAX_RLE_BASE64_CHARS` and `runCount > MAX_RLE_RUNS`, and pre-scan cumulative run counts (rejecting count `0`, overflow, and underflow) before allocating `new Uint8Array(expectedLength)`.
+ * - WHEN `validateSerializedExperimentState` validates a payload, THE share module SHALL accept schema versions `v: 1` and `v: 2` (with optional `presetHash`, `stepIndex`, `materialOverrides`, `surroundingsTemperature`, `activeDockTab`, `scopeMode`, `voltageMapMode`, `scopeAvgSteps`, `scopeTimePerDiv`, and `spotlightRect`), require any top-level or per-step `voltageMapMode` to be `undefined | 'potential' | 'rho'`, validate optional `step.shortLabel` as a string when present (returning `null` for invalid strings/types), require any top-level or per-step `scopeAvgSteps` to be `undefined` or an integer in `[1, 65_536]` and any top-level or per-step `scopeTimePerDiv` to be `undefined` or finite in `(0, 1e6]`, validate optional `uiProfile.voltageRange` as a non-array object with finite `-20 <= min < max <= 20` (returning `null` otherwise), coerce non-finite `worldOverrides.dx` values (`null`, `NaN`, `Infinity`, strings) to `NaN` so `fromSerializedState` can sanitize stale `dx` payloads without dropping the saved canvas, and strip every `KNOWN_LEGACY_WORLD_KEYS` entry from `worldOverrides` before validating it, and reject any other version or malformed field.
+ * - WHEN `validateSerializedExperimentState` validates grid, array, string-length, numeric-range, or callout payloads, THE share module SHALL enforce `MAX_SCENE_WIDTH` (`140`), `MAX_SCENE_HEIGHT` (`80`), `MAX_SCENE_CELLS` (`11_200`), array caps (`MAX_PROBES`, `MAX_SHARE_ELECTRODES`, `MAX_STEPS`, `MAX_CALLOUTS_PER_STEP`, `MAX_CELL_PATCHES_PER_STEP`, `MAX_PROTECT_RECTS_PER_STEP`, `MAX_PREDICTION_OPTIONS`), `MAX_LABEL_CHARS`/`MAX_TEXT_FIELD_CHARS` string bounds, finite numeric DoS bounds across probes, electrodes, `materialOverrides`, `worldOverrides`, `warmupSteps`, and scope windows, and SHALL sanitize every step `callout.bodyHtml` copy-on-change with `sanitizeInlineHtml` while verifying its length before and after sanitization without mutating caller input.
+ * - WHEN `parseExperimentJson(raw)` or `decodeExperimentHash(hash)` decodes an untrusted payload, THE share module SHALL reject `raw` above `MAX_EXPERIMENT_JSON_BYTES` bytes before `JSON.parse` and reject `hash` lengths above `MAX_SHARE_HASH_CHARS` before slicing or Base64Url decoding.
  * - WHEN `computePresetHash(preset)` is called, THE share module SHALL return a deterministic 8-character lowercase hex 32-bit FNV-1a hash over the recursively key-sorted JSON of the preset's scene, probes, steps, guidance, prediction, UI profile, `worldOverrides`, title, and subtitle.
  * - IF a `#e=` URL hash or `localStorage` payload is malformed or fails `validateSerializedExperimentState` THEN THE share module SHALL return `null` gracefully without throwing unhandled exceptions or corrupting the active simulation.
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
  */
 
 import type { Scene, ElectrodeConfig, MaterialCode } from '../sim/scene.js';
+import { sanitizeInlineHtml } from './sanitizeHtml.js';
 import type { MaterialPatch } from '../sim/materials.js';
 import type { WorldSettings } from '../sim/world.js';
 import type { ExperimentPreset, LessonStep } from './experiments.js';
@@ -27,6 +31,25 @@ export { packLayerFlags } from './layers.js';
 
 export const STORAGE_KEY = 'electron-canvas:experiment-state:v2';
 export const LAST_PRESET_KEY = 'electron-canvas:last-preset';
+
+export const MAX_SCENE_WIDTH = 140;
+export const MAX_SCENE_HEIGHT = 80;
+export const MAX_SCENE_CELLS = MAX_SCENE_WIDTH * MAX_SCENE_HEIGHT;
+export const MAX_RLE_RUNS = MAX_SCENE_CELLS;
+export const MAX_RLE_BASE64_CHARS = 30_000;
+export const MAX_SHARE_HASH_CHARS = 65_536;
+export const MAX_EXPERIMENT_JSON_BYTES = 262_144;
+export const SHARE_URL_WARN_CHARS = 8_192;
+export const MAX_PROBES = 16;
+export const MAX_SHARE_ELECTRODES = 15;
+export const MAX_STEPS = 64;
+export const MAX_CALLOUTS_PER_STEP = 16;
+export const MAX_CELL_PATCHES_PER_STEP = 64;
+export const MAX_PROTECT_RECTS_PER_STEP = 64;
+export const MAX_PREDICTION_OPTIONS = 8;
+export const MAX_WARMUP_STEPS = 4_000;
+export const MAX_TEXT_FIELD_CHARS = 8_192;
+export const MAX_LABEL_CHARS = 256;
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -160,6 +183,15 @@ export function encodeRleBase64Url(bytes: Uint8Array): string {
  * Throws an Error if the decoded length does not match expectedLength or if the stream is malformed.
  */
 export function decodeRleBase64Url(encoded: string, expectedLength: number): Uint8Array {
+  if (
+    !Number.isInteger(expectedLength) ||
+    expectedLength < 0 ||
+    expectedLength > MAX_SCENE_CELLS
+  ) {
+    throw new Error(
+      `Invalid expectedLength ${expectedLength}: must be an integer in [0, ${MAX_SCENE_CELLS}]`,
+    );
+  }
   if (expectedLength === 0) {
     if (encoded.length === 0) return new Uint8Array(0);
     throw new Error(`Expected 0 bytes, but encoded string was non-empty`);
@@ -167,26 +199,40 @@ export function decodeRleBase64Url(encoded: string, expectedLength: number): Uin
   if (encoded.length === 0 && expectedLength > 0) {
     throw new Error(`Expected ${expectedLength} bytes, but encoded string was empty`);
   }
+  if (encoded.length > MAX_RLE_BASE64_CHARS) {
+    throw new Error(
+      `Encoded RLE payload too large: ${encoded.length} chars exceeds ${MAX_RLE_BASE64_CHARS}`,
+    );
+  }
   const rleBytes = base64UrlToUint8Array(encoded);
   if (rleBytes.length % 2 !== 0) {
     throw new Error(`Invalid RLE byte stream: odd length ${rleBytes.length}`);
+  }
+  const runCount = rleBytes.length / 2;
+  if (runCount > MAX_RLE_RUNS) {
+    throw new Error(`Invalid RLE run count ${runCount}: exceeds ${MAX_RLE_RUNS}`);
+  }
+  let totalDecoded = 0;
+  for (let i = 0; i < rleBytes.length; i += 2) {
+    const count = rleBytes[i];
+    if (count === 0) {
+      throw new Error('Invalid RLE run length 0');
+    }
+    totalDecoded += count;
+    if (totalDecoded > expectedLength) {
+      throw new Error(`RLE decode overflow: expected ${expectedLength}, got at least ${totalDecoded}`);
+    }
+  }
+  if (totalDecoded !== expectedLength) {
+    throw new Error(`RLE decode underflow: expected ${expectedLength}, got ${totalDecoded}`);
   }
   const out = new Uint8Array(expectedLength);
   let outIdx = 0;
   for (let i = 0; i < rleBytes.length; i += 2) {
     const count = rleBytes[i];
     const val = rleBytes[i + 1];
-    if (count === 0) {
-      throw new Error('Invalid RLE run length 0');
-    }
-    if (outIdx + count > expectedLength) {
-      throw new Error(`RLE decode overflow: expected ${expectedLength}, got at least ${outIdx + count}`);
-    }
     out.fill(val, outIdx, outIdx + count);
     outIdx += count;
-  }
-  if (outIdx !== expectedLength) {
-    throw new Error(`RLE decode underflow: expected ${expectedLength}, got ${outIdx}`);
   }
   return out;
 }
@@ -235,7 +281,7 @@ export function deserializeScene(serialized: SerializedExperimentState['scene'])
 }
 
 /**
- * Validates a parsed JSON object against the SerializedExperimentState schema (supporting all grid sizes including `w in [16, 200]` and `h in [12, 120]`).
+ * Validates a parsed JSON object against the SerializedExperimentState schema (supporting grids up to `MAX_SCENE_WIDTH` x `MAX_SCENE_HEIGHT`, i.e. `w <= 140` and `h <= 80` with `w * h <= 11_200`).
  * Returns the typed state if valid, or null if invalid or corrupt.
  */
 export const KNOWN_LEGACY_WORLD_KEYS = [
@@ -247,14 +293,223 @@ export const KNOWN_LEGACY_WORLD_KEYS = [
   'pumpInteriorReplenish',
 ] as const;
 
+const PROBE_X_MIN = -MAX_SCENE_WIDTH;
+const PROBE_X_MAX = 2 * MAX_SCENE_WIDTH;
+const PROBE_Y_MIN = -MAX_SCENE_HEIGHT;
+const PROBE_Y_MAX = 2 * MAX_SCENE_HEIGHT;
+
+function isFiniteNumberInRange(value: unknown, min: number, max: number): boolean {
+  return typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+}
+
+function isPositiveFiniteNumberAtMost(value: unknown, max: number): boolean {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= max;
+}
+
+function validateProbeEntry(input: unknown): boolean {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
+  const probe = input as Record<string, unknown>;
+  if (typeof probe.id !== 'string' || probe.id.length > MAX_LABEL_CHARS) return false;
+  if (typeof probe.label !== 'string' || probe.label.length > MAX_LABEL_CHARS) return false;
+  if (probe.samples !== undefined) {
+    if (
+      typeof probe.samples !== 'number' ||
+      !Number.isInteger(probe.samples) ||
+      probe.samples < 1 ||
+      probe.samples > 4096
+    ) {
+      return false;
+    }
+  }
+  if (probe.type === 'voltmeter') {
+    if (
+      !isFiniteNumberInRange(probe.ax, PROBE_X_MIN, PROBE_X_MAX) ||
+      !isFiniteNumberInRange(probe.bx, PROBE_X_MIN, PROBE_X_MAX) ||
+      !isFiniteNumberInRange(probe.ay, PROBE_Y_MIN, PROBE_Y_MAX) ||
+      !isFiniteNumberInRange(probe.by, PROBE_Y_MIN, PROBE_Y_MAX)
+    ) {
+      return false;
+    }
+  } else if (probe.type === 'ammeter') {
+    if (
+      !isFiniteNumberInRange(probe.x0, PROBE_X_MIN, PROBE_X_MAX) ||
+      !isFiniteNumberInRange(probe.x1, PROBE_X_MIN, PROBE_X_MAX) ||
+      !isFiniteNumberInRange(probe.y0, PROBE_Y_MIN, PROBE_Y_MAX) ||
+      !isFiniteNumberInRange(probe.y1, PROBE_Y_MIN, PROBE_Y_MAX)
+    ) {
+      return false;
+    }
+  } else if (probe.type === 'thermometer') {
+    if (
+      !isFiniteNumberInRange(probe.x, PROBE_X_MIN, PROBE_X_MAX) ||
+      !isFiniteNumberInRange(probe.y, PROBE_Y_MIN, PROBE_Y_MAX)
+    ) {
+      return false;
+    }
+    for (const key of ['radius', 'rx', 'ry'] as const) {
+      const value = probe[key];
+      if (value !== undefined && !isPositiveFiniteNumberAtMost(value, MAX_SCENE_WIDTH)) {
+        return false;
+      }
+    }
+  } else {
+    return false;
+  }
+  return true;
+}
+
+function validateProbeList(probes: ReadonlyArray<unknown>): boolean {
+  for (const p of probes) {
+    if (!validateProbeEntry(p)) return false;
+  }
+  return true;
+}
+
+function validateMaterialOverridesMap(map: unknown): boolean {
+  if (!map || typeof map !== 'object' || Array.isArray(map)) return false;
+  for (const [k, patch] of Object.entries(map as Record<string, unknown>)) {
+    const code = Number(k);
+    if (!Number.isInteger(code) || code < 0 || code > 8) return false;
+    if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return false;
+    const p = patch as Record<string, unknown>;
+    if (p.hasNucleus !== undefined && typeof p.hasNucleus !== 'boolean') return false;
+    const intRanges: Record<string, [number, number]> = {
+      valenceElectrons: [0, 8],
+      bondSlots: [0, 4],
+    };
+    for (const [key, [min, max]] of Object.entries(intRanges)) {
+      const value = p[key];
+      if (value !== undefined) {
+        if (
+          typeof value !== 'number' ||
+          !Number.isInteger(value) ||
+          value < min ||
+          value > max
+        ) {
+          return false;
+        }
+      }
+    }
+    const numberRanges: Record<string, [number, number]> = {
+      coreCharge: [-8, 8],
+      valence: [-8, 8],
+      bondStiffness: [0, 200],
+      freeingEnergy: [0, 200],
+      bindingEnergy: [0, 200],
+      energyOffset: [-200, 200],
+    };
+    for (const [key, [min, max]] of Object.entries(numberRanges)) {
+      const value = p[key];
+      if (value !== undefined) {
+        if (
+          typeof value !== 'number' ||
+          !Number.isFinite(value) ||
+          value < min ||
+          value > max
+        ) {
+          return false;
+        }
+      }
+    }
+  }
+  return true;
+}
+
+function validateElectrodeOverride(input: unknown): boolean {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return false;
+  const e = input as Record<string, unknown>;
+  if (e.electrodeIndex !== undefined) {
+    if (
+      typeof e.electrodeIndex !== 'number' ||
+      !Number.isInteger(e.electrodeIndex) ||
+      e.electrodeIndex < 0 ||
+      e.electrodeIndex > MAX_SHARE_ELECTRODES - 1
+    ) {
+      return false;
+    }
+  }
+  if (
+    e.role !== undefined &&
+    e.role !== 'plus' &&
+    e.role !== 'minus' &&
+    e.role !== 'gate'
+  ) {
+    return false;
+  }
+  if (e.mode !== undefined && e.mode !== 'dc' && e.mode !== 'ac') return false;
+  const bounds: Array<[string, number, number]> = [
+    ['dcOffset', -100, 100],
+    ['acAmp', -100, 100],
+    ['acFreq', 0, 10],
+    ['acPhaseDeg', -360, 360],
+    ['workFunction', -100, 100],
+    ['dcVoltage', -100, 100],
+    ['acAmplitude', -100, 100],
+    ['frequency', 0, 10],
+    ['phase', -360, 360],
+  ];
+  for (const [key, min, max] of bounds) {
+    const value = e[key];
+    if (value !== undefined) {
+      if (
+        typeof value !== 'number' ||
+        !Number.isFinite(value) ||
+        value < min ||
+        value > max
+      ) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+function isWorldOverrideInRange(key: keyof WorldSettings, value: number): boolean {
+  switch (key) {
+    case 'c':
+      return value > 0 && value <= 100;
+    case 'dt':
+      return value > 0 && value <= 1;
+    case 'epsilon0':
+      return value >= 1e-4 && value <= 1000;
+    case 'electronMass':
+      return value >= 1e-4 && value <= 1000;
+    case 'nucleusMass':
+      return value > 0 && value <= 1e9;
+    case 'nucleusSpring':
+      return value >= 0 && value <= 1e6;
+    case 'coreRepulsion':
+      return value >= 0 && value <= 100;
+    case 'coreRadius':
+      return value > 0 && value <= 10;
+    case 'surroundingsTemperature':
+      return value >= 0 && value <= 50;
+    case 'heatExchangeRate':
+      return value >= 0 && value <= 10;
+    case 'pumpRate':
+      return value >= 0 && value <= 100;
+    case 'fermiPressure':
+      return value >= 0 && value <= 100;
+    default:
+      return true;
+  }
+}
+
 export function validateSerializedExperimentState(data: unknown): SerializedExperimentState | null {
   if (!data || typeof data !== 'object') {
     return null;
   }
   const s = data as Partial<SerializedExperimentState>;
   if (s.v !== 1 && s.v !== 2) return null;
-  if (typeof s.presetId !== 'string' || !s.presetId) return null;
-  if (s.presetHash !== undefined && typeof s.presetHash !== 'string') return null;
+  if (typeof s.presetId !== 'string' || !s.presetId || s.presetId.length > MAX_LABEL_CHARS) {
+    return null;
+  }
+  if (
+    s.presetHash !== undefined &&
+    (typeof s.presetHash !== 'string' || s.presetHash.length > MAX_LABEL_CHARS)
+  ) {
+    return null;
+  }
   if (
     s.stepIndex !== undefined &&
     s.stepIndex !== null &&
@@ -263,35 +518,7 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
     return null;
   }
   if (s.materialOverrides !== undefined) {
-    if (
-      !s.materialOverrides ||
-      typeof s.materialOverrides !== 'object' ||
-      Array.isArray(s.materialOverrides)
-    ) {
-      return null;
-    }
-    const numKeys = [
-      'coreCharge',
-      'valence',
-      'valenceElectrons',
-      'bondSlots',
-      'bondStiffness',
-      'freeingEnergy',
-      'bindingEnergy',
-      'energyOffset',
-    ] as const;
-    for (const [k, patch] of Object.entries(s.materialOverrides)) {
-      const code = Number(k);
-      if (!Number.isInteger(code) || code < 0 || code > 8) return null;
-      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return null;
-      const p = patch as Record<string, unknown>;
-      if (p.hasNucleus !== undefined && typeof p.hasNucleus !== 'boolean') return null;
-      for (const nk of numKeys) {
-        if (p[nk] !== undefined && (typeof p[nk] !== 'number' || !Number.isFinite(p[nk]))) {
-          return null;
-        }
-      }
-    }
+    if (!validateMaterialOverridesMap(s.materialOverrides)) return null;
   }
   if (!s.scene || typeof s.scene !== 'object') return null;
 
@@ -303,13 +530,20 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
     !Number.isInteger(sc.h) ||
     sc.w <= 0 ||
     sc.h <= 0 ||
-    sc.w > 4096 ||
-    sc.h > 4096
+    sc.w > MAX_SCENE_WIDTH ||
+    sc.h > MAX_SCENE_HEIGHT ||
+    sc.w * sc.h > MAX_SCENE_CELLS
   ) {
     return null;
   }
   if (typeof sc.seed !== 'number' || !Number.isFinite(sc.seed)) return null;
-  if (typeof sc.vSrc !== 'number' || !Number.isFinite(sc.vSrc)) return null;
+  if (
+    typeof sc.vSrc !== 'number' ||
+    !Number.isFinite(sc.vSrc) ||
+    Math.abs(sc.vSrc) > 100
+  ) {
+    return null;
+  }
   if (typeof sc.on !== 'boolean') return null;
   if (typeof sc.sw !== 'boolean') return null;
   if (sc.fb !== 'absorbing' && sc.fb !== 'conducting') return null;
@@ -325,69 +559,81 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
 
   if (sc.electrodes !== undefined) {
     if (!Array.isArray(sc.electrodes)) return null;
+    if (sc.electrodes.length > MAX_SHARE_ELECTRODES) return null;
     for (const e of sc.electrodes) {
       if (!e || typeof e !== 'object') return null;
       if (typeof e.id !== 'number' || !Number.isInteger(e.id) || e.id <= 0) return null;
-      if (typeof e.label !== 'string') return null;
+      if (typeof e.label !== 'string' || e.label.length > MAX_LABEL_CHARS) return null;
       if (e.mode !== 'dc' && e.mode !== 'ac') return null;
-      if (typeof e.dcVoltage !== 'number' || !Number.isFinite(e.dcVoltage)) return null;
-      if (typeof e.acAmplitude !== 'number' || !Number.isFinite(e.acAmplitude)) return null;
-      if (typeof e.frequency !== 'number' || !Number.isFinite(e.frequency)) return null;
-      if (typeof e.phase !== 'number' || !Number.isFinite(e.phase)) return null;
-      if (typeof e.workFunction !== 'number' || !Number.isFinite(e.workFunction)) return null;
+      if (
+        typeof e.dcVoltage !== 'number' ||
+        !Number.isFinite(e.dcVoltage) ||
+        Math.abs(e.dcVoltage) > 100
+      ) {
+        return null;
+      }
+      if (
+        typeof e.acAmplitude !== 'number' ||
+        !Number.isFinite(e.acAmplitude) ||
+        Math.abs(e.acAmplitude) > 100
+      ) {
+        return null;
+      }
+      if (
+        typeof e.frequency !== 'number' ||
+        !Number.isFinite(e.frequency) ||
+        e.frequency < 0 ||
+        e.frequency > 10
+      ) {
+        return null;
+      }
+      if (
+        typeof e.phase !== 'number' ||
+        !Number.isFinite(e.phase) ||
+        Math.abs(e.phase) > 360
+      ) {
+        return null;
+      }
+      if (
+        typeof e.workFunction !== 'number' ||
+        !Number.isFinite(e.workFunction) ||
+        Math.abs(e.workFunction) > 100
+      ) {
+        return null;
+      }
     }
   }
 
   if (typeof s.layers !== 'number' || !Number.isFinite(s.layers)) return null;
-  if (!Array.isArray(s.probes)) return null;
+  if (!Array.isArray(s.probes) || s.probes.length > MAX_PROBES) return null;
+  if (!validateProbeList(s.probes)) return null;
 
-  for (const p of s.probes) {
-    if (!p || typeof p !== 'object') return null;
-    if (typeof p.id !== 'string' || typeof p.label !== 'string') return null;
-    if (p.type === 'voltmeter') {
-      if (
-        typeof p.ax !== 'number' ||
-        typeof p.ay !== 'number' ||
-        typeof p.bx !== 'number' ||
-        typeof p.by !== 'number'
-      ) {
-        return null;
-      }
-    } else if (p.type === 'ammeter') {
-      if (
-        typeof p.x0 !== 'number' ||
-        typeof p.y0 !== 'number' ||
-        typeof p.x1 !== 'number' ||
-        typeof p.y1 !== 'number'
-      ) {
-        return null;
-      }
-    } else if (p.type === 'thermometer') {
-      if (typeof p.x !== 'number' || typeof p.y !== 'number') {
-        return null;
-      }
-      if (p.radius !== undefined && typeof p.radius !== 'number') {
-        return null;
-      }
-      if (p.rx !== undefined && typeof p.rx !== 'number') {
-        return null;
-      }
-      if (p.ry !== undefined && typeof p.ry !== 'number') {
-        return null;
-      }
-    } else {
-      return null;
-    }
+  if (
+    s.title !== undefined &&
+    (typeof s.title !== 'string' || s.title.length > MAX_LABEL_CHARS)
+  ) {
+    return null;
   }
-
-  if (s.title !== undefined && typeof s.title !== 'string') return null;
-  if (s.subtitle !== undefined && typeof s.subtitle !== 'string') return null;
-  if (s.guidance !== undefined && typeof s.guidance !== 'string') return null;
+  if (
+    s.subtitle !== undefined &&
+    (typeof s.subtitle !== 'string' || s.subtitle.length > MAX_LABEL_CHARS)
+  ) {
+    return null;
+  }
+  if (
+    s.guidance !== undefined &&
+    (typeof s.guidance !== 'string' || s.guidance.length > MAX_TEXT_FIELD_CHARS)
+  ) {
+    return null;
+  }
   if (s.unlockAll !== undefined && typeof s.unlockAll !== 'boolean') return null;
   if (
     s.defaultGateVoltage !== undefined &&
     (typeof s.defaultGateVoltage !== 'number' || !Number.isFinite(s.defaultGateVoltage))
   ) {
+    return null;
+  }
+  if (s.defaultGateVoltage !== undefined && Math.abs(s.defaultGateVoltage) > 100) {
     return null;
   }
 
@@ -438,6 +684,9 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
       return null;
     }
   }
+  if (s.scopeAvgSteps !== undefined && s.scopeAvgSteps > 65_536) {
+    return null;
+  }
   if (s.scopeTimePerDiv !== undefined) {
     if (
       typeof s.scopeTimePerDiv !== 'number' ||
@@ -446,6 +695,9 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
     ) {
       return null;
     }
+  }
+  if (s.scopeTimePerDiv !== undefined && s.scopeTimePerDiv > 1e6) {
+    return null;
   }
   if (s.spotlightRect !== undefined && s.spotlightRect !== null && !isRect(s.spotlightRect)) {
     return null;
@@ -478,12 +730,17 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
       'fermiPressure',
     ];
     for (const key of numericKeys) {
-      if (wo[key] !== undefined && (typeof wo[key] !== 'number' || !Number.isFinite(wo[key]))) {
-        if (key === 'dx') {
-          coerceDxToNaN = true;
-          continue;
+      if (wo[key] !== undefined) {
+        if (typeof wo[key] !== 'number' || !Number.isFinite(wo[key])) {
+          if (key === 'dx') {
+            coerceDxToNaN = true;
+            continue;
+          }
+          return null;
         }
-        return null;
+        if (!isWorldOverrideInRange(key, wo[key] as number)) {
+          return null;
+        }
       }
     }
     if (
@@ -498,11 +755,14 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
   if (s.prediction !== undefined && s.prediction !== null) {
     if (typeof s.prediction !== 'object') return null;
     const pred = s.prediction as Partial<SerializedPredictionQuestion>;
-    if (typeof pred.prompt !== 'string') return null;
+    if (typeof pred.prompt !== 'string' || pred.prompt.length > MAX_TEXT_FIELD_CHARS) return null;
     if (
       !Array.isArray(pred.options) ||
       pred.options.length < 2 ||
-      !pred.options.every((opt) => typeof opt === 'string')
+      pred.options.length > MAX_PREDICTION_OPTIONS ||
+      !pred.options.every(
+        (opt) => typeof opt === 'string' && opt.length <= MAX_TEXT_FIELD_CHARS,
+      )
     ) {
       return null;
     }
@@ -514,7 +774,12 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
     ) {
       return null;
     }
-    if (typeof pred.explanation !== 'string') return null;
+    if (
+      typeof pred.explanation !== 'string' ||
+      pred.explanation.length > MAX_TEXT_FIELD_CHARS
+    ) {
+      return null;
+    }
   }
 
   if (s.uiProfile !== undefined) {
@@ -581,19 +846,39 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
     }
   }
 
+  const sanitizedSteps: LessonStep[] = [];
+  let calloutSanitized = false;
   if (s.steps !== undefined) {
-    if (!Array.isArray(s.steps)) return null;
+    if (!Array.isArray(s.steps) || s.steps.length > MAX_STEPS) return null;
     for (const st of s.steps) {
       if (!st || typeof st !== 'object') return null;
       const step = st as Partial<LessonStep>;
-      if (typeof step.id !== 'string' || typeof step.label !== 'string') return null;
-      if (step.shortLabel !== undefined && typeof step.shortLabel !== 'string') return null;
-      if (!Array.isArray(step.callouts)) return null;
+      if (
+        typeof step.id !== 'string' ||
+        typeof step.label !== 'string' ||
+        step.id.length > MAX_LABEL_CHARS ||
+        step.label.length > MAX_LABEL_CHARS
+      ) {
+        return null;
+      }
+      if (
+        step.shortLabel !== undefined &&
+        (typeof step.shortLabel !== 'string' || step.shortLabel.length > MAX_LABEL_CHARS)
+      ) {
+        return null;
+      }
+      if (!Array.isArray(step.callouts) || step.callouts.length > MAX_CALLOUTS_PER_STEP) {
+        return null;
+      }
+      let calloutsChanged = false;
+      const sanitizedCallouts: LessonStep['callouts'] = [];
       for (const c of step.callouts) {
         if (!c || typeof c !== 'object') return null;
         if (typeof c.id !== 'string' || typeof c.title !== 'string' || typeof c.bodyHtml !== 'string') {
           return null;
         }
+        if (c.id.length > MAX_LABEL_CHARS || c.title.length > MAX_LABEL_CHARS) return null;
+        if (c.bodyHtml.length > MAX_TEXT_FIELD_CHARS) return null;
         if (c.cardPos !== undefined) {
           if (
             !c.cardPos ||
@@ -619,6 +904,15 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
             return null;
           }
         }
+        const cleanBody = sanitizeInlineHtml(c.bodyHtml);
+        if (cleanBody.length > MAX_TEXT_FIELD_CHARS) return null;
+        if (cleanBody !== c.bodyHtml) {
+          calloutsChanged = true;
+          calloutSanitized = true;
+          sanitizedCallouts.push({ ...c, bodyHtml: cleanBody });
+        } else {
+          sanitizedCallouts.push(c);
+        }
       }
       if (step.cameraRect !== undefined && !isRect(step.cameraRect)) return null;
       if (step.spotlightRect !== undefined && step.spotlightRect !== null && !isRect(step.spotlightRect)) {
@@ -627,18 +921,38 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
       if (step.protectRects !== undefined) {
         if (!Array.isArray(step.protectRects) || !step.protectRects.every(isRect)) return null;
       }
+      if (
+        step.protectRects !== undefined &&
+        step.protectRects.length > MAX_PROTECT_RECTS_PER_STEP
+      ) {
+        return null;
+      }
       if (step.sourceVoltage !== undefined && (typeof step.sourceVoltage !== 'number' || !Number.isFinite(step.sourceVoltage))) {
         return null;
       }
+      if (step.sourceVoltage !== undefined && Math.abs(step.sourceVoltage) > 100) return null;
       if (step.gateVoltage !== undefined && (typeof step.gateVoltage !== 'number' || !Number.isFinite(step.gateVoltage))) {
         return null;
       }
+      if (step.gateVoltage !== undefined && Math.abs(step.gateVoltage) > 100) return null;
       if (step.temperature !== undefined && (typeof step.temperature !== 'number' || !Number.isFinite(step.temperature))) {
+        return null;
+      }
+      if (
+        step.temperature !== undefined &&
+        (step.temperature < 0 || step.temperature > 50)
+      ) {
         return null;
       }
       if (step.switchClosed !== undefined && typeof step.switchClosed !== 'boolean') return null;
       if (step.showPrediction !== undefined && typeof step.showPrediction !== 'boolean') return null;
       if (step.warmupSteps !== undefined && (typeof step.warmupSteps !== 'number' || !Number.isFinite(step.warmupSteps))) {
+        return null;
+      }
+      if (
+        step.warmupSteps !== undefined &&
+        (step.warmupSteps < 0 || step.warmupSteps > MAX_WARMUP_STEPS)
+      ) {
         return null;
       }
       if (step.activeDockTab !== undefined && step.activeDockTab !== 'scope' && step.activeDockTab !== 'band') {
@@ -670,23 +984,57 @@ export function validateSerializedExperimentState(data: unknown): SerializedExpe
       ) {
         return null;
       }
+      if (step.scopeAvgSteps !== undefined && step.scopeAvgSteps > 65_536) {
+        return null;
+      }
+      if (step.scopeTimePerDiv !== undefined && step.scopeTimePerDiv > 1e6) {
+        return null;
+      }
+      if (step.electrodeOverrides !== undefined) {
+        if (!Array.isArray(step.electrodeOverrides)) return null;
+        if (step.electrodeOverrides.length > MAX_SHARE_ELECTRODES) return null;
+        for (const eo of step.electrodeOverrides) {
+          if (!validateElectrodeOverride(eo)) return null;
+        }
+      }
+      if (step.probes !== undefined) {
+        if (!Array.isArray(step.probes) || step.probes.length > MAX_PROBES) return null;
+        if (!validateProbeList(step.probes)) return null;
+      }
+      if (step.materialOverrides !== undefined) {
+        if (!validateMaterialOverridesMap(step.materialOverrides)) return null;
+      }
       if (step.cellPatches !== undefined) {
         if (!Array.isArray(step.cellPatches)) return null;
+        if (step.cellPatches.length > MAX_CELL_PATCHES_PER_STEP) return null;
         for (const cp of step.cellPatches) {
           if (!isRect(cp)) return null;
           if (typeof cp.material !== 'string' && typeof cp.material !== 'number') return null;
+          if (typeof cp.material === 'string' && cp.material.length > MAX_LABEL_CHARS) {
+            return null;
+          }
         }
+      }
+      if (calloutsChanged) {
+        sanitizedSteps.push({ ...(step as LessonStep), callouts: sanitizedCallouts });
+      } else {
+        sanitizedSteps.push(step as LessonStep);
       }
     }
   }
 
-  if (coerceDxToNaN) {
+  if (coerceDxToNaN || calloutSanitized) {
     return {
       ...(data as SerializedExperimentState),
-      worldOverrides: {
-        ...((s.worldOverrides as Partial<WorldSettings>) ?? {}),
-        dx: Number.NaN,
-      },
+      ...(calloutSanitized ? { steps: sanitizedSteps } : {}),
+      ...(coerceDxToNaN
+        ? {
+            worldOverrides: {
+              ...((s.worldOverrides as Partial<WorldSettings>) ?? {}),
+              dx: Number.NaN,
+            },
+          }
+        : {}),
     };
   }
 
@@ -710,7 +1058,7 @@ export function encodeExperimentHash(state: SerializedExperimentState): string {
  * Never throws on malformed input; returns null cleanly.
  */
 export function decodeExperimentHash(hash: string): SerializedExperimentState | null {
-  if (typeof hash !== 'string' || hash.length === 0) {
+  if (typeof hash !== 'string' || hash.length === 0 || hash.length > MAX_SHARE_HASH_CHARS) {
     return null;
   }
   let payload = '';
@@ -730,6 +1078,21 @@ export function decodeExperimentHash(hash: string): SerializedExperimentState | 
     const jsonBytes = base64UrlToUint8Array(payload);
     const jsonStr = new TextDecoder('utf-8', { fatal: true }).decode(jsonBytes);
     const parsed = JSON.parse(jsonStr);
+    return validateSerializedExperimentState(parsed);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Parses raw experiment JSON after enforcing the pre-parse UTF-8 byte cap, then validates the schema.
+ */
+export function parseExperimentJson(raw: string): SerializedExperimentState | null {
+  if (typeof raw !== 'string') return null;
+  const rawBytes = raw.length > MAX_EXPERIMENT_JSON_BYTES ? raw.length : new TextEncoder().encode(raw).byteLength;
+  if (rawBytes > MAX_EXPERIMENT_JSON_BYTES) return null;
+  try {
+    const parsed = JSON.parse(raw);
     return validateSerializedExperimentState(parsed);
   } catch {
     return null;
@@ -807,8 +1170,7 @@ export function loadStorageState(
     if (!store) return null;
     const raw = store.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return validateSerializedExperimentState(parsed);
+    return parseExperimentJson(raw);
   } catch {
     return null;
   }

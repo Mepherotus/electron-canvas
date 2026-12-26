@@ -2087,9 +2087,9 @@
           </div>
           <div id="custom-grid-controls" class="control-row" style="display: none; flex-direction: row; align-items: center; gap: 4px;">
             <label for="input-grid-w" style="font-size: 0.72rem; color: var(--text-muted);">W</label>
-            <input type="number" id="input-grid-w" value="96" min="20" max="180" step="2" style="width: 52px;" />
+            <input type="number" id="input-grid-w" value="96" min="20" max="140" step="2" style="width: 52px;" />
             <label for="input-grid-h" style="font-size: 0.72rem; color: var(--text-muted);">H</label>
-            <input type="number" id="input-grid-h" value="56" min="12" max="100" step="2" style="width: 52px;" />
+            <input type="number" id="input-grid-h" value="56" min="12" max="80" step="2" style="width: 52px;" />
             <button type="button" id="btn-apply-custom-grid" class="btn-secondary" style="flex: 1; min-height: 48px;">Apply</button>
           </div>
         </div>
@@ -2804,12 +2804,12 @@
     <div style="display: flex; flex-direction: column; gap: 14px; max-height: 70vh; overflow-y: auto; padding-right: 6px;">
       <div class="control-row">
         <label for="author-title" style="font-size: 0.86rem; font-weight: 600;">Lesson Title</label>
-        <input type="text" id="author-title" style="width: 100%; padding: 8px 12px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main);" />
+        <input type="text" id="author-title" maxlength="256" style="width: 100%; padding: 8px 12px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main);" />
       </div>
 
       <div class="control-row">
         <label for="author-guidance" style="font-size: 0.86rem; font-weight: 600;">Guidance & Instructions</label>
-        <textarea id="author-guidance" rows="3" style="width: 100%; padding: 8px 12px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main); resize: vertical;"></textarea>
+        <textarea id="author-guidance" maxlength="8192" rows="3" style="width: 100%; padding: 8px 12px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main); resize: vertical;"></textarea>
       </div>
 
       <fieldset style="border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 10px;">
@@ -2823,22 +2823,22 @@
         <div id="author-prediction-fields" style="display: flex; flex-direction: column; gap: 10px;">
           <div class="control-row">
             <label for="author-prediction-prompt" style="font-size: 0.84rem;">Question Prompt</label>
-            <input type="text" id="author-prediction-prompt" style="width: 100%; padding: 6px 10px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main);" />
+            <input type="text" id="author-prediction-prompt" maxlength="8192" style="width: 100%; padding: 6px 10px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main);" />
           </div>
 
           <div class="control-row">
             <label for="author-opt-0" style="font-size: 0.84rem;">Option 1 (index 0)</label>
-            <input type="text" id="author-opt-0" style="width: 100%; padding: 6px 10px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main);" />
+            <input type="text" id="author-opt-0" maxlength="8192" style="width: 100%; padding: 6px 10px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main);" />
           </div>
 
           <div class="control-row">
             <label for="author-opt-1" style="font-size: 0.84rem;">Option 2 (index 1)</label>
-            <input type="text" id="author-opt-1" style="width: 100%; padding: 6px 10px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main);" />
+            <input type="text" id="author-opt-1" maxlength="8192" style="width: 100%; padding: 6px 10px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main);" />
           </div>
 
           <div class="control-row">
             <label for="author-opt-2" style="font-size: 0.84rem;">Option 3 (index 2)</label>
-            <input type="text" id="author-opt-2" style="width: 100%; padding: 6px 10px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main);" />
+            <input type="text" id="author-opt-2" maxlength="8192" style="width: 100%; padding: 6px 10px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main);" />
           </div>
 
           <div class="control-row">
@@ -2852,7 +2852,7 @@
 
           <div class="control-row">
             <label for="author-prediction-explanation" style="font-size: 0.84rem;">Explanation</label>
-            <textarea id="author-prediction-explanation" rows="2" style="width: 100%; padding: 6px 10px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main); resize: vertical;"></textarea>
+            <textarea id="author-prediction-explanation" maxlength="8192" rows="2" style="width: 100%; padding: 6px 10px; border-radius: 6px; background: var(--bg-card); border: 1px solid var(--border-color); color: var(--text-main); resize: vertical;"></textarea>
           </div>
         </div>
       </fieldset>

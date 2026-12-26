@@ -13,12 +13,15 @@
  * - WHEN `layoutCalloutsAndLeaders` places a callout, THE ui/storyboard module SHALL stamp `el.dataset.overlapsProtect` with `'1'` or `'0'` so protect-rect overlap is observable in Student Mode as well as Teacher Mode.
  * - WHEN `renderStepScrubber` renders step pills, THE ui/storyboard module SHALL display `step.shortLabel || step.label || `${idx + 1}`` while keeping the full `step.label` in `pill.title`.
  * - WHEN `shouldShowPredictionCard` evaluates a session, THE ui/storyboard module SHALL return false without a prediction, true for a stepless lesson, and otherwise `Boolean(step.showPrediction)` or an undismissed guided Student-Mode Step 1 card.
+ * - WHEN `renderCalloutCards` renders callout bodies, THE ui/storyboard module SHALL sanitize every callout `bodyHtml` with `sanitizeInlineHtml` before writing `innerHTML`, cap `+ Record Step` at `MAX_STEPS` and `+ Callout` at `MAX_CALLOUTS_PER_STEP` with an `onNotice` message, and clamp step label edits to `MAX_LABEL_CHARS`.
  * @see ../../docs/UI-UX-SPEC.md
  * @see ../../docs/ladder/INDEX.md
  */
 
 import { MaterialCode, type Scene } from '../sim/scene.js';
 import type { LessonCallout, LessonStep } from './experiments.js';
+import { sanitizeInlineHtml } from './sanitizeHtml.js';
+import { MAX_STEPS, MAX_CALLOUTS_PER_STEP, MAX_LABEL_CHARS } from './share.js';
 import {
   computeSafeRect,
   type ViewportCamera,
@@ -324,6 +327,7 @@ export interface StoryboardCallbacks {
   onSelectStep: (stepIndex: number) => void;
   onStepsMutated: () => void;
   showToast?: (msg: string) => void;
+  onNotice?: (msg: string) => void;
   isStep0PredictionDismissed?: () => boolean;
 }
 
@@ -363,6 +367,10 @@ export class StoryboardUI {
     const btnRecord = document.getElementById('btn-step-record');
     btnRecord?.addEventListener('click', () => {
       const session = this.callbacks.getSession();
+      if (session.getEffectiveSteps().length >= MAX_STEPS) {
+        this.callbacks.onNotice?.(`Maximum of ${MAX_STEPS} steps reached.`);
+        return;
+      }
       const cam = this.callbacks.getCamera();
       const sr = this.getSafeRect();
       const vis = cam
@@ -396,6 +404,15 @@ export class StoryboardUI {
     const btnAddCallout = document.getElementById('btn-step-add-callout');
     btnAddCallout?.addEventListener('click', () => {
       const session = this.callbacks.getSession();
+      const steps = session.getEffectiveSteps();
+      const activeIdx = Math.max(0, Math.min(steps.length - 1, session.activeStepIndex));
+      const activeStep = steps[activeIdx];
+      if (activeStep && activeStep.callouts.length >= MAX_CALLOUTS_PER_STEP) {
+        this.callbacks.onNotice?.(
+          `Maximum of ${MAX_CALLOUTS_PER_STEP} callouts per step reached.`,
+        );
+        return;
+      }
       session.addCalloutToActiveStep();
       this.syncAll();
       this.callbacks.onStepsMutated();
@@ -562,7 +579,7 @@ export class StoryboardUI {
         }
         if (primaryText) {
           if (session.steps.length > 0 && c0.bodyHtml) {
-            primaryText.innerHTML = c0.bodyHtml;
+            primaryText.innerHTML = sanitizeInlineHtml(c0.bodyHtml);
           } else {
             primaryText.textContent = session.getEffectiveGuidance();
           }
@@ -587,7 +604,7 @@ export class StoryboardUI {
       const titleEl = card.querySelector('.callout-title');
       const bodyEl = card.querySelector('.callout-body');
       if (titleEl) titleEl.textContent = co.title;
-      if (bodyEl) bodyEl.innerHTML = co.bodyHtml;
+      if (bodyEl) bodyEl.innerHTML = sanitizeInlineHtml(co.bodyHtml);
       card.style.width = `${Math.max(220, Math.min(360, co.cardWidth ?? 280))}px`;
     });
 
@@ -949,11 +966,14 @@ export class StoryboardUI {
       labelInput.type = 'text';
       labelInput.className = 'teacher-step-label-input';
       labelInput.value = s.label;
+      labelInput.maxLength = MAX_LABEL_CHARS;
       labelInput.addEventListener('click', (e) => e.stopPropagation());
       labelInput.addEventListener('change', () => {
         const editable = session.ensureEditableSteps();
         if (editable[k]) {
-          editable[k].label = labelInput.value.trim() || `${k + 1}. Step ${k + 1}`;
+          const nextLabel = labelInput.value.trim().slice(0, MAX_LABEL_CHARS);
+          labelInput.value = nextLabel;
+          editable[k].label = nextLabel || `${k + 1}. Step ${k + 1}`;
           delete editable[k].shortLabel;
           this.renderStepScrubber();
           this.callbacks.onStepsMutated();
