@@ -158,7 +158,7 @@ Host-side setup and diagnostic structures live exclusively in `src/sim/setupGrid
 | **Standard** | `70 × 40` | `2,800` | Default single-component lessons (`L01`–`L08`, `sandbox-editor`) |
 | **Large** | `112 × 64` | `7,168` | RC filters (`L12`, `L13`), snubber topologies |
 | **XL** | `140 × 80` | `11,200` | Multi-stage circuits / bridge rectifiers |
-| **Custom** | `[20..180] × [12..100]` | `<= 18,000` | Teacher-authored even-dimension layouts |
+| **Custom** | `[20..140] × [12..80]` | `<= 11,200` | Teacher-authored even-dimension layouts (aligned with `MAX_SCENE_WIDTH`/`MAX_SCENE_HEIGHT` in `share.ts`) |
 
 #### 2.2.2 Numerical Stability & 1:4 Sublattice Parity
 
@@ -172,7 +172,7 @@ All four canonical presets share the `7:4` aspect ratio, `dx = 0.5`, `dt = 0.025
 
 #### 2.2.3 Non-Destructive Anchor Resize (`resizeSceneNonDestructive`)
 
-Grid coordinates are **y-up** (`j = 0` is the bottom row, `j = h - 1` is the top row, §6.1). `resizeSceneNonDestructive(scene, newW, newH, anchor, probes, steps)` (`src/ui/sessionController.ts:172-190`) clamps `(w, h)` to `[16..200] × [12..120]` and shifts `materials`, `electrodes`, `probes`, and step rects by:
+Grid coordinates are **y-up** (`j = 0` is the bottom row, `j = h - 1` is the top row, §6.1). `resizeSceneNonDestructive(scene, newW, newH, anchor, probes, steps)` (`src/ui/sessionController.ts:172-190`) clamps `(w, h)` to `[16..140] × [12..80]` and shifts `materials`, `electrodes`, `probes`, and step rects by:
 - `anchor === 'top-left'`: `di = 0`, `dj = 2 * Math.trunc((h - oldH) / 2)` (pins the top circuit row).
 - `anchor === 'center'`: `di = 2 * Math.trunc((w - oldW) / 4)`, `dj = 2 * Math.trunc((h - oldH) / 4)` (truncation toward zero makes grow→shrink round trips exact with zero 2-cell drift).
 
@@ -214,8 +214,9 @@ export interface SerializedExperimentState {
 }
 ```
 
-- `validateSerializedExperimentState` accepts `v: 1` and `v: 2`, strips retired world keys via `KNOWN_LEGACY_WORLD_KEYS`, coerces non-finite `worldOverrides.dx` to `NaN` for safe sanitization without dropping user edits, validates `voltageMapMode` (`undefined | 'potential' | 'rho'`), integer `scopeAvgSteps >= 1`, and finite `scopeTimePerDiv > 0`.
-- `#e=` share links set `session.snapshotDetached = true` on both decoded and fallback sessions so `persistSession()` never overwrites local user storage.
+- `parseExperimentJson` (`MAX_EXPERIMENT_JSON_BYTES = 262_144`), `decodeExperimentHash` (`MAX_SHARE_HASH_CHARS = 65_536`), and `decodeRleBase64Url` (`MAX_SCENE_CELLS = 11_200`, `MAX_RLE_BASE64_CHARS = 30_000`, `MAX_RLE_RUNS = 11_200`) enforce pre-parse and pre-allocation bounds before `JSON.parse` or `Uint8Array` allocation. `validateSerializedExperimentState` accepts `v: 1` and `v: 2`, strips retired world keys via `KNOWN_LEGACY_WORLD_KEYS`, coerces non-finite `worldOverrides.dx` to `NaN` for safe sanitization without dropping user edits, validates `voltageMapMode` (`undefined | 'potential' | 'rho'`), integer `scopeAvgSteps` in `[1, 65_536]`, finite `scopeTimePerDiv` in `(0, 1e6]`, top-level and per-step `probes` (`<= 16`, `samples` in `[1, 4096]`), `materialOverrides`, `electrodeOverrides` (`<= 15`, `|acPhaseDeg| <= 360`), `warmupSteps <= 4_000`, string caps (`256` / `8_192`), and sanitizes callout `bodyHtml` via `sanitizeInlineHtml` (`src/ui/sanitizeHtml.ts`).
+- `#e=` share links — and fallback sessions after `loadStorageState` rejects a non-empty `STORAGE_KEY` payload — set `session.snapshotDetached = true` (with a `startupNotice` toast on rejected storage) so `persistSession()` never overwrites or silently deletes local user storage.
+- Unexpected WebGPU `device.lost` (excluding `reason === 'destroyed'` and stale acquisition tokens) or fatal uncaptured GPU errors pause playback, preserve diverged edits, halt stepping/rendering/polling, and present `#gpu-recovery-banner` (`role="alert"`, `aria-live="assertive"`, `>= 48 × 48 px` `#btn-rebuild-gpu-engine`) backed by `createGpuRecoveryController`.
 
 ---
 

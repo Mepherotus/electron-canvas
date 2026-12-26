@@ -856,7 +856,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Soft-reset Commit 1, restored `graphify-out/GRAPH_REPORT.md`, and recreated Commit 1 with `GRAPH_HOOKS_SKIP=1`; plan to stage `graphify-out/**` in Commit 2.
 - **Suspected cause:** `scripts/graph-refresh.sh` `pre-commit` branch unconditionally stages `graphify-out/GRAPH_REPORT.md` when graph-indexed files change, conflicting with the worker:dsh two-commit staging protocol.
 - **Proposed fix:** `.agent/tmp/phase-<ID>-handoff.md` / `scripts/graph-refresh.sh` → document or honor `GRAPH_HOOKS_SKIP=1` for Commit 1 of two-commit phases (or let the hook skip staging `$REPORT` when it is not already staged).
-- **Status:** open
+- **Status:** scheduled → `TOOLS-3` (document `GRAPH_HOOKS_SKIP=1` for Commit 1 of two-commit phases or let `scripts/graph-refresh.sh` skip auto-staging unstaged `GRAPH_REPORT.md` when not already staged)
 
 ### 2026-12-26 | SEC-1 | minor | environment
 - **Agent:** worker · dsh (deepseek-flash)
@@ -866,4 +866,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Recorded wall times and host loadavg; relied on zero-red assertion invariants and the documented PERF-1 idle-host reference.
 - **Suspected cause:** Shared host load (active graphify daemon/compiler/test pool) rather than SEC-1 test additions (`tests/ui/sec1-resilience.test.ts` runs in ~1 s).
 - **Proposed fix:** `docs/AGENT-COMMANDS.md` § PERF-1 → require recording host `loadavg` when comparing gate timings on shared hosts (already stated) and note that loaded-host wall times are advisory when all assertions pass.
-- **Status:** open
+- **Status:** adopted → `AGENTS.md` §1 & `docs/logs/ELEPHANT-LOG.md` (drift audit of `SEC-1`: `loadavg` recorded alongside idle-host PERF-1 references; all assertions green)
