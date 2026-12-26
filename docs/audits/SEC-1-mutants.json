@@ -41,7 +41,7 @@
       "originalSnippet": "    expectedLength > MAX_SCENE_CELLS",
       "mutatedSnippet": "    expectedLength > 1_000_000",
       "failureMode": "decodeRleBase64Url allows expectedLength above MAX_SCENE_CELLS (11,200) to allocate arbitrary buffers.",
-      "analyticalOracle": "decodeRleBase64Url('AQE', MAX_SCENE_CELLS + 1) throws."
+      "analyticalOracle": "decodeRleBase64Url(encodeRleBase64Url(new Uint8Array(MAX_SCENE_CELLS + 1)), MAX_SCENE_CELLS + 1) throws."
     },
     {
       "id": "S5",
@@ -61,7 +61,7 @@
       "originalSnippet": "  if (typeof hash !== 'string' || hash.length === 0 || hash.length > MAX_SHARE_HASH_CHARS) {",
       "mutatedSnippet": "  if (typeof hash !== 'string' || hash.length === 0) {",
       "failureMode": "decodeExperimentHash omits the pre-JSON.parse MAX_SHARE_HASH_CHARS length bound.",
-      "analyticalOracle": "decodeExperimentHash('#e=' + 'A'.repeat(MAX_SHARE_HASH_CHARS + 4)) === null."
+      "analyticalOracle": "decodeExperimentHash(spacePaddedValidHashOver65536Chars) === null."
     },
     {
       "id": "S7",
@@ -111,7 +111,7 @@
       "originalSnippet": "    if (\n      this.deviceLost ||\n      !this.session.running ||\n      this.session.pendingLessonPreparation ||\n      !this.gpuEngine\n    ) {",
       "mutatedSnippet": "    if (\n      !this.session.running ||\n      this.session.pendingLessonPreparation ||\n      !this.gpuEngine\n    ) {",
       "failureMode": "BrowserApp.stepFrame continues dispatching GPU commands while deviceLost === true.",
-      "analyticalOracle": "stepFrame() returns false and never calls gpuEngine.step when deviceLost === true."
+      "analyticalOracle": "With session.running === true, deviceLost === true, and a fake gpuEngine spy, stepFrame() returns false and never calls gpuEngine.step."
     },
     {
       "id": "S12",
