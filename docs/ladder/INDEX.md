@@ -38,7 +38,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
    **In parallel** with step 1, because they share no `src/` physics files with it (never overlap a `mutation:*` run): `TOOLS-4`, `CI-2`, and `DOCS-2`.
 2. **`6A-R` → `6B` → `6.0` → `6D`**, **`UX-0` → `UX-1`**, and **`PERF-1`**: after `PHYS-3` is `DONE`, so every curriculum storyboard, UI review and suite-speed move runs once on the final physics. `6C` (`L10` MOSFET) unblocks once both `6B` and `PHYS-3` are `DONE`.
 3. **`REL-0` → `7A`**: v2.0 public release (`REL-0` is `READY`; `TOOLS-3` is `BLOCKED (7A)`).
-4. **`v2.1` post-release spine (`PHYS-4 (DONE) -> SEC-1 (DONE) -> PHYS-5 -> 6C -> SCI-1 -> UX-2 -> UX-3 -> UX-4 -> 6E -> DOCS-4`)**, then **`8.1` (`v3.0`)**: sequential zero-conflict execution across shared `src/ui/`, `index.html`, `lessons/`, and `README.md` files. **`TOOLS-3`** and **`DOCS-3`** are disjoint internal/decision branches (never overlap a `mutation:*` run).
+4. **`v2.1` post-release spine (`PHYS-4 (DONE) -> SEC-1 (DONE) -> PHYS-5 -> 6C -> SCI-1 -> UX-2 -> UX-3 -> UX-4 -> 6E -> DOCS-4`)**, then **`8.1` (`v3.0`)**: sequential zero-conflict execution across shared `src/ui/`, `index.html`, `lessons/`, and `README.md` files. **`TOOLS-8`** (executed ahead of `PHYS-5`, strictly DAG-independent of `TOOLS-3`), **`TOOLS-3`**, and **`DOCS-3`** are disjoint internal/decision branches (never overlap a `mutation:*` run).
 
 ## Master Execution Matrix
 
@@ -98,7 +98,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **52** | **`HOTFIX-3`** | `DONE` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **53** | **`PERF-1`** | `DONE` | Test Suite Speed & `DEBT-12` Closeout | `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `7A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **54** | **`CI-2`** | `DONE` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **55** | **`TOOLS-7`** | `DONE` | Split Monolithic Implementation Ladder into `docs/ladder/` | `TOOLS-6` | `DOCS-2`, `TOOLS-3` | Gemini Helium | `Normal` | `High` |
+| **55** | **`TOOLS-7`** | `DONE` | Split Monolithic Implementation Ladder into `docs/ladder/` | `TOOLS-6` | `DOCS-2`, `TOOLS-3`, `TOOLS-8` | Gemini Helium | `Normal` | `High` |
 | **56** | **`DOCS-2`** | `DONE` | Public Roadmap Generated from the Ladder | `TOOLS-2`, `TOOLS-7` | `REL-0`, `TOOLS-3` | Gemini Helium | `Normal` | `High` |
 | **57** | **`TOOLS-3`** | `READY` | Extract the Elephant Ladder Pipeline into a Separate MIT Repository | `TOOLS-2`, `DOCS-2`, `TOOLS-7`, `7A` | None (post-release) | Gemini Argon | `Normal` | `High` |
 | **58** | **`TOOLS-6`** | `DONE` | Mechanical Tech-Debt Ledger Gate & Chrome Session Lock Cleanup | `TOOLS-2` | `REL-0`, `7A`, `TOOLS-7` | DeepSeek 4.1 Flash | `Normal` | `Max` |
@@ -108,6 +108,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **62** | **`DOCS-4`** | `BLOCKED` | Reproducible Benchmarks, Public README & FLA-2.0 Guide | `SCI-1`, `UX-2`, `UX-4`, `6E` | None (post-release) | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **63** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A`, `PHYS-4`, `6E`, `PHYS-5` | None (post-release) | Gemini Argon | `Normal` | `High` |
 | **64** | **`DOCS-3`** | `READY` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.6 | `Normal` | `High` |
+| **65** | **`TOOLS-8`** | `READY` | Pluggable Graph Provider Gate, Graphify Auto-Refresh Guard & Claude Cache Hygiene | `TOOLS-7` | None (post-release) | DeepSeek 4.1 Flash | `Normal` | `Max` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 

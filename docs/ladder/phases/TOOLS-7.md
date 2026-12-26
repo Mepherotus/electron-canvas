@@ -4,7 +4,7 @@
 * **Status:** DONE
 * **Release:** internal
 * **Depends On (Upstream):** `TOOLS-6`
-* **Depended On By (Downstream):** `DOCS-2`, `TOOLS-3`
+* **Depended On By (Downstream):** `DOCS-2`, `TOOLS-3`, `TOOLS-8`
 * **Functional Description:**
   * **Goal (operator-approved `1A 2A 3A 4B 5A 5C 5E`, 2026-12-21):** Retire the ~1.20 MB (`4,344`-line) `docs/IMPLEMENTATION-LADDER.md` monolith by splitting all 56 phase-block schemas/bodies and preamble tables losslessly into `docs/ladder/INDEX.md` (~18 KB: title, `Completed Historical Baseline`, `Recommended Execution Order`, `Master Execution Matrix`, and fenced `Phase Template`) plus flat per-phase files `docs/ladder/phases/{ID}.md` (one file per phase, ordered canonically by the `INDEX.md` Matrix). Decorative `# PART I–IV` monolith dividers and inter-block `---` rules are intentionally discarded.
   * **Zero `src/` logic changes & `0/210` upstream mutant snippet overlap:** `0` runtime/physics/UI edits (`0/210` upstream mutants overlap across all 17 `docs/audits/*-mutants.json` specs). The sole `src/` touch is a 1-line JSDoc comment update in `src/ui/storyboard.ts:13` (`@see ../../docs/IMPLEMENTATION-LADDER.md` -> `@see ../../docs/ladder/INDEX.md`) so `npm run headers:audit` (`scripts/audit-headers.ts:64`) passes after deleting `docs/IMPLEMENTATION-LADDER.md`. Note: because `gitChangedSince` (`scripts/ladder.ts:1382`) checks all `src/` paths, any future phase listing `Mutation Regression` will re-run its listed upstream reports as usual (accepted under approved Option `1A`).
