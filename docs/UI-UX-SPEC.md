@@ -51,7 +51,7 @@ Note: `contactPlus` and `contactMinus` are hidden legacy brush buttons; the visi
 - **Oscilloscope & AC Popover:**
   - `#scope-avg-select` (`index.html:2214-2220`): values `1` (`Off (latest sample)`), `64` (`Light (64 steps)`), `256` (`Medium (256 steps)`), `512` (`Smooth (512 steps)`, default), `1024` (`Ultra (1024 steps)`).
   - `#scope-timediv-select` (`index.html:2222-2230`): values `0.5`, `1` (default), `2`, `5`, `10`, `20`, `50` `t/div`.
-  - Ring buffer & renderer: `DEFAULT_SCOPE_RING_CAPACITY = 8192` (`src/ui/probes.ts:108`), rendered by `renderOscilloscope` (`src/ui/probes.ts:708`).
+  - Ring buffer & renderer: `DEFAULT_SCOPE_RING_CAPACITY = 8192` (`TimeSeriesRing` zero-allocation `Float64Array` circular storage with `getSmoothedView` cached `O(N)` running-sum smoothing, `Y-T` device-pixel column min/max envelope decimation, `< 0.5 px` `X-Y`/ghost decimation, and `WeakMap`-cached `renderScopeLegend` DOM reuse in `src/ui/probes.ts`).
   - `#slider-popover-ac-freq` (`index.html:2173`): `min="0.005" max="1.5" step="0.001"`, formatted by `formatAcFrequencyLabel` (`src/ui/app.ts:507`: `.toFixed(3)` below `0.1 Hz`, `.toFixed(2)` otherwise).
 - **Speed Select (`index.html:1853-1859`):** `#speed-select` values `1` (`Slow (0.25×)`), `2` (`Half (0.5×)`), `4` (`Normal (1×)`, default), `12` (`Fast (3×)`), `36` (`Turbo (9×)`).
 

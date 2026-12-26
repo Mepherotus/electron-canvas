@@ -876,7 +876,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Ran `npm run mutation:verify -- docs/audits/<ID>-mutants.json` in a per-spec loop (`82/82 [OK]`, `0 INVALID`, ~116 s total).
 - **Suspected cause:** `scripts/mutation-precheck.mjs` accepts a single positional spec while the PERF-2 handoff prompt aggregated all 9 specs in one command.
 - **Proposed fix:** `scripts/mutation-precheck.mjs` → accept multiple spec paths in one invocation, or handoff template → state one-spec-per-invocation loop for `mutation:verify`.
-- **Status:** open
+- **Status:** scheduled → `TOOLS-3` (accept multiple spec paths in `scripts/mutation-precheck.mjs` or state one-spec-per-invocation loop in the worker handoff template)
 
 ### 2026-12-26 | PERF-2 | minor | tests
 - **Agent:** worker · dsh (deepseek-flash)
@@ -886,4 +886,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Gated `#hud-zoom` work and `camera.stepAnimation` on rendered/dirty or animating state, then reran the disposable CDP check from a fresh browser session.
 - **Suspected cause:** Paused frame loop still ran `#hud-zoom` lookup/`computeSafeRect`/`zoomRel` every rAF; full-ring running `ScriptDuration` also showed host/GC run-to-run variance between the two runs.
 - **Proposed fix:** `.agent/tmp/phase-<ID>-handoff.md` (PERF-2 D4) → explicitly require gating `#hud-zoom` recompute behind dirty latches and note that the full-ring CDP measurement needs a warm-up/GC settle window for stable `ScriptDuration`.
-- **Status:** open
+- **Status:** adopted → `9191e20` (`src/ui/app.ts` `frame()` dirty-gates `#hud-zoom` recomputation and idle `camera.stepAnimation`; verified by Worker `8.38 ms/s` / `4.112 ms/frame` and Elephant drift-audit `6.31 ms/s` / `5.384 ms/frame` Intel Chrome CDP runs)

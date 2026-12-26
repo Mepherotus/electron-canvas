@@ -471,4 +471,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** None reported for the `lessons/` count; G5 used the session-start git status. The coordinator did not use the injected source.
 - **Suspected cause:** The Goldfish guard omits `lessons/` from the search roots (recurs from `SEC-1`, `UX-1`, `PHYS-1C`); stages have no shell or git (recurs from `SEC-1`, `PHYS-4`); the CodeGraph prompt hook does not exempt coordinator sessions (recurs from `SEC-1`, `PHYS-4`).
 - **Proposed fix:** `scripts/goldfish-guard.mjs` → add `lessons/` to the searchable roots. Phase slice builder in `.agents/tools/repo-tools/src/core.mjs` → record file counts and working-tree status in the slice. CodeGraph `UserPromptSubmit` hook → skip injection for Goldfish coordinator sessions.
-- **Status:** open
+- **Status:** duplicate of `2026-12-26 | SEC-1 | minor | tooling` → scheduled → `TOOLS-3`
