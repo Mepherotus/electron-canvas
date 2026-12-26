@@ -896,4 +896,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Committed the graph fixtures in the temp repo after overriding `.gitignore` to `node_modules\n`, then staged `.claudeignore` and `GRAPH_REPORT.md` before running the hook.
 - **Suspected cause:** `tests/scripts/helpers/tmpRepo.ts:37` always writes the default `.gitignore` ignoring `graphify-out/` before the initial commit, which surprises graph-hook fixtures that need tracked graph artifacts.
 - **Proposed fix:** `tests/scripts/helpers/tmpRepo.ts` → let callers override the default `.gitignore` (or document the override needed by graph-hook fixtures).
-- **Status:** open
+- **Status:** scheduled → `TOOLS-3` (allow callers of `makeTmpRepo()` in `tests/scripts/helpers/tmpRepo.ts` to override the default `.gitignore` before the initial `git add -A` commit for tracked `graphify-out/` hook fixtures)
