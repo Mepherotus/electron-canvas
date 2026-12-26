@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/graphify-daemon.mjs — Idempotent background watch daemon that keeps `graphify-out/graph.json` and `GRAPH_REPORT.md` current at zero LLM cost, paused while a mutation run holds `.mutation-lock.json`.
- * @scope Owns the `start | stop | status | run | prune-generated-semantic | prune-ignored` subcommands, `.graphify-watch.pid`, `.graphify-watch.log`, the debounced rebuild (`scripts/export-graph-docs.ts` then `graphify update .`), `compileIgnore` (the `.graphifyignore` matcher the watch filter `isRelevant` applies), `pruneGeneratedSemantic`, which keeps the machine-generated `docs/generated/*.md` indexes on the AST tier so `graphify update` re-scans them, and `pruneIgnoredSources`, which drops nodes and edges whose source file `.graphifyignore` excludes.
- * @anti-scope Must never run LLM semantic extraction, never pass `--force` to graphify (the shrink guard stays armed), never rebuild while `.mutation-lock.json` exists, and never watch `node_modules/`, `dist/`, `graphify-out/` or dot-directories.
+ * @scope Owns the `start | stop | status | run | prune-generated-semantic | prune-ignored` subcommands, `.graphify-watch.pid`, `.graphify-watch.log`, the debounced rebuild (`scripts/export-graph-docs.ts` then `graphify update .`), `compileIgnore` (the `.graphifyignore` matcher the watch filter `isRelevant` applies), `pruneGeneratedSemantic`, which keeps the machine-generated `docs/generated/*.md` indexes on the AST tier so `graphify update` re-scans them, `pruneIgnoredSources`, which drops nodes and edges whose source file `.graphifyignore` excludes, and the process checks `isProcZombie` and `isDaemon`.
+ * @anti-scope Must never run LLM semantic extraction, never pass `--force` to graphify (the shrink guard stays armed), never rebuild while `.mutation-lock.json` exists, never let `status` delete `.graphify-watch.pid`, and never watch `node_modules/`, `dist/`, `graphify-out/` or dot-directories.
  * @invariants
  * - WHEN `start` is invoked while any `run` process of this checkout's script is alive (found in `/proc`, whether or not `.graphify-watch.pid` still names it), THE daemon SHALL report it, rewrite the pid file, and exit 0 without spawning a second watcher.
  * - WHEN `stop` is invoked, THE daemon SHALL terminate every `run` process of this checkout's script, not only the one the pid file names.
@@ -13,6 +13,9 @@
  * - WHEN a changed path matches `.graphifyignore` (last matching rule wins, `!` re-includes), THE daemon SHALL not schedule a rebuild for it; WHEN `.graphifyignore` itself changes, THE daemon SHALL reload it and rebuild.
  * - THE daemon SHALL serialise with git hooks through graphify's own `graphify-out/.rebuild.lock` flock, which `graphify update` blocks on.
  * - WHEN `EC_GRAPH_DEBOUNCE_MS` or `EC_GRAPH_LOCK_POLL_MS` is set to a positive integer, THE daemon SHALL use it as the debounce or mutation-lock poll interval and otherwise default to `3000` ms and `2000` ms.
+ * - THE daemon SHALL set `GRAPHIFY_NO_AUTO_REFRESH=1` in every watcher, rebuild and child environment, overriding an inherited empty or `0` value, and SHALL place `~/.local/bin` before the Node directory on `PATH`.
+ * - WHEN a pid is non-integer, non-positive, a zombie (`Z`) or dead (`X`) process, or its cmdline lacks this script's `run` invocation, THE daemon SHALL treat it as not running.
+ * - THE `status` command SHALL be strictly read-only and SHALL never delete `.graphify-watch.pid`; `start` and `stop` SHALL remove a stale `.graphify-watch.pid`.
  * @see ./graph-refresh.sh
  * @see ./graph-semantic.mjs
  * @see ./mutation-runner.mjs
@@ -48,7 +51,7 @@ const LOCK_POLL_MS = envPositiveInt('EC_GRAPH_LOCK_POLL_MS', 2000);
 const LOG_MAX_BYTES = 1_000_000;
 // GRAPHIFY_BIN overrides the graphify executable (tests use a recording stub).
 const GRAPHIFY = process.env.GRAPHIFY_BIN || 'graphify';
-const ENV = { ...process.env, PATH: `${path.join(os.homedir(), '.local', 'bin')}:${process.env.PATH ?? ''}` };
+const ENV = { ...process.env, GRAPHIFY_NO_AUTO_REFRESH: '1', PATH: `${path.join(os.homedir(), '.local', 'bin')}:${path.dirname(process.execPath)}:${process.env.PATH ?? ''}` };
 
 const log = (msg) => console.log(`[${new Date().toISOString()}] ${msg}`);
 
@@ -61,23 +64,38 @@ function readPid() {
   }
 }
 
-function cmdlineOf(pid) {
+/** True when `/proc/<pid>/stat` (or a synthetic proc dir) reports a Linux zombie (`Z`) or dead (`X`) state, even when `comm` holds spaces or parentheses. */
+export function isProcZombie(pid, procDir = '/proc') {
+  let stat;
   try {
-    return fs.readFileSync(`/proc/${pid}/cmdline`, 'utf8');
+    stat = fs.readFileSync(`${procDir}/${pid}/stat`, 'utf8');
   } catch {
-    return '';
+    return false;
   }
+  const rparen = stat.lastIndexOf(')');
+  if (rparen === -1) return false;
+  const state = stat.slice(rparen + 1).trimStart().split(/\s+/)[0];
+  return state === 'Z' || state === 'X';
 }
 
 /** True when `pid` is a live watcher (`<this script> run`) of this checkout. */
-function isDaemon(pid) {
-  if (!pid) return false;
-  try {
-    process.kill(pid, 0);
-  } catch (err) {
-    if (err.code !== 'EPERM') return false;
+export function isDaemon(pid, procDir = '/proc', selfPath = SELF) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  if (isProcZombie(pid, procDir)) return false;
+  if (procDir === '/proc') {
+    try {
+      process.kill(pid, 0);
+    } catch (err) {
+      if (err.code !== 'EPERM') return false;
+    }
   }
-  return cmdlineOf(pid).includes(`${SELF}\0run`);
+  let cmdline = '';
+  try {
+    cmdline = fs.readFileSync(`${procDir}/${pid}/cmdline`, 'utf8');
+  } catch {
+    return false;
+  }
+  return cmdline.includes(`${selfPath}\0run`);
 }
 
 /**
@@ -120,6 +138,7 @@ async function start() {
     if (running.length > 1) console.warn(`warning: ${running.length} watchers are running (pids ${running.join(', ')}); run npm run graph:daemon:stop, then start.`);
     return 0;
   }
+  if (fs.existsSync(PID_FILE)) fs.rmSync(PID_FILE, { force: true });
   try {
     if (fs.statSync(LOG_FILE).size > LOG_MAX_BYTES) fs.truncateSync(LOG_FILE, 0);
   } catch {}
@@ -171,6 +190,7 @@ function status() {
   console.log(`graphify daemon: ${running.length > 0 ? `RUNNING (pid ${running.join(', ')})` : 'STOPPED (start with: npm run graph:daemon:start)'}`);
   if (running.length > 1) console.log(`warning: ${running.length} watchers are running; run npm run graph:daemon:stop, then start.`);
   else if (running.length === 1 && readPid() !== running[0]) console.log('note: .graphify-watch.pid is missing or stale; npm run graph:daemon:start repairs it.');
+  else if (running.length === 0 && fs.existsSync(PID_FILE)) console.log('note: .graphify-watch.pid is stale; npm run graph:daemon:start or stop removes it.');
   console.log(`mutation lock: ${fs.existsSync(MUTATION_LOCK) ? 'PRESENT (rebuilds paused)' : 'absent'}`);
   try {
     console.log(`graph.json: ${new Date(fs.statSync(GRAPH_JSON).mtimeMs).toISOString()}`);

@@ -27,22 +27,55 @@
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || exit 0
 cd "$ROOT" || exit 0
 
-export PATH="$HOME/.local/bin:$PATH"
-# Non-interactive git hooks may not inherit nvm's PATH; fall back to the newest installed Node.
-if ! command -v node >/dev/null 2>&1 && [ -d "$HOME/.nvm/versions/node" ]; then
-  LATEST_NODE="$(ls -1 "$HOME/.nvm/versions/node" | sort -V | tail -n 1)"
-  export PATH="$HOME/.nvm/versions/node/$LATEST_NODE/bin:$PATH"
+export GRAPHIFY_NO_AUTO_REFRESH=1
+
+if [ -z "${HOME:-}" ] && command -v getent >/dev/null 2>&1; then
+  HOME="$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6)"
+  [ -n "$HOME" ] && export HOME
 fi
+if [ -n "${HOME:-}" ]; then
+  export PATH="$HOME/.local/bin:$PATH"
+fi
+# Non-interactive git hooks may not inherit nvm's PATH; fall back to the newest installed Node when node or codegraph is missing.
+if { ! command -v node >/dev/null 2>&1 || ! command -v codegraph >/dev/null 2>&1; } \
+  && [ -n "${HOME:-}" ] && [ -d "$HOME/.nvm/versions/node" ]; then
+  LATEST_NODE="$(ls -1 "$HOME/.nvm/versions/node" 2>/dev/null | sort -V | tail -n 1)"
+  [ -n "$LATEST_NODE" ] && export PATH="$HOME/.nvm/versions/node/$LATEST_NODE/bin:$PATH"
+fi
+export PATH="$PATH:$ROOT/node_modules/.bin"
 
 REPORT="graphify-out/GRAPH_REPORT.md"
 GENERATED_DIR="docs/generated"
 MUTATION_LOCK=".mutation-lock.json"
 # Staged paths the graph does not index (.graphifyignore), plus the files this hook itself writes.
-OUTSIDE_GRAPH='^(graphify-out/|feasibility/|docs/generated/|docs/audits/|docs/logs/|docs/IMPLEMENTATION-LADDER\.md$|docs/ladder/|docs/ROADMAP\.md$|docs/EXTERNAL-ELEPHANT-WORKFLOW\.md$|docs/AGENT-COMMANDS\.md$|docs/ELEPHANT-LADDER-DOGFOOD-LOG\.md$|AGENTS\.md$|CLAUDE\.md$|GEMINI\.md$|\.agents?/|\.claude/)'
+OUTSIDE_GRAPH='^(graphify-out/|feasibility/|docs/generated/|docs/audits/|docs/logs/|docs/IMPLEMENTATION-LADDER\.md$|docs/ladder/|docs/ROADMAP\.md$|docs/EXTERNAL-ELEPHANT-WORKFLOW\.md$|docs/AGENT-COMMANDS\.md$|docs/ELEPHANT-LADDER-DOGFOOD-LOG\.md$|AGENTS\.md$|CLAUDE\.md$|GEMINI\.md$|\.claudeignore$|\.agents?/|\.claude/)'
 
 daemon_running() {
-  pid="$(cat .graphify-watch.pid 2>/dev/null)" || return 1
-  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && grep -q graphify-daemon "/proc/$pid/cmdline" 2>/dev/null
+  [ -f .graphify-watch.pid ] || return 1
+  pid="$(tr -d ' \t\r\n' < .graphify-watch.pid 2>/dev/null)"
+  case "$pid" in
+    ''|*[!0-9]*|0) rm -f .graphify-watch.pid 2>/dev/null; return 1 ;;
+  esac
+  if ! kill -0 "$pid" 2>/dev/null; then
+    rm -f .graphify-watch.pid 2>/dev/null
+    return 1
+  fi
+  if [ -r "/proc/$pid/stat" ]; then
+    stat_line="$(cat "/proc/$pid/stat" 2>/dev/null)"
+    after_comm="${stat_line##*) }"
+    proc_state="${after_comm%% *}"
+    case "$proc_state" in
+      Z|X) rm -f .graphify-watch.pid 2>/dev/null; return 1 ;;
+    esac
+  fi
+  if [ -r "/proc/$pid/cmdline" ]; then
+    if tr '\000' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q "graphify-daemon"; then
+      return 0
+    fi
+    rm -f .graphify-watch.pid 2>/dev/null
+    return 1
+  fi
+  return 0
 }
 
 mutation_running() {

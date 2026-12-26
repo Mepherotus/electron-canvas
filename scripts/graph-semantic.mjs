@@ -17,6 +17,7 @@
  * - WHEN the keyless path falls back to the AST sync, THE gate SHALL write `ast-only` to the status file and name the reason, so exit 0 is never read as a semantic refresh.
  * - WHEN no backend is configured, THE gate SHALL run only the deterministic `graph:docs` + `graphify update .` sync, print how to get full semantic extraction, and exit with the `graphify update` status.
  * - THE gate SHALL keep `docs/generated/*.md` on the AST tier by running `pruneGeneratedSemantic`, and SHALL drop records of files `.graphifyignore` excludes with `pruneIgnoredSources`, before every `graphify update`.
+ * - THE gate SHALL set `GRAPHIFY_NO_AUTO_REFRESH=1` in every child environment, overriding an inherited empty or `0` value, and SHALL place `~/.local/bin` before the Node directory on `PATH`.
  * @see ./graphify-daemon.mjs
  * @see ./export-graph-docs.ts
  * @see ../AGENTS.md
@@ -32,8 +33,8 @@ import { pruneGeneratedSemantic, pruneIgnoredSources } from './graphify-daemon.m
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TAG = '[graph:semantic]';
-// Agent shells can lack ~/.local/bin, where uv installs graphify and the native installer puts agy, so add it here.
-const ENV = { ...process.env, PATH: `${path.join(os.homedir(), '.local', 'bin')}:${process.env.PATH ?? ''}` };
+// Agent shells can lack ~/.local/bin, where uv installs graphify and the native installer puts agy, so put it first; GRAPHIFY_NO_AUTO_REFRESH stops graphify >= 0.9.133 overwriting SKILL.md.
+const ENV = { ...process.env, GRAPHIFY_NO_AUTO_REFRESH: '1', PATH: `${path.join(os.homedir(), '.local', 'bin')}:${path.dirname(process.execPath)}:${process.env.PATH ?? ''}` };
 const TSX = path.join(ROOT, 'node_modules', 'tsx', 'dist', 'cli.mjs');
 // GRAPHIFY_BIN overrides the graphify executable (tests use a recording stub).
 const GRAPHIFY = process.env.GRAPHIFY_BIN || 'graphify';

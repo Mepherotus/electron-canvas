@@ -1,7 +1,8 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
- * @module .agents/tools/repo-tools/src/core.mjs — Logic of the `repo-tools` MCP server: ladder queries, Goldfish and Worker handoffs to the Antigravity Desktop Hub, Claude Code and `dsh`, the model router and the dispatch ledger.
- * @scope Owns `createRepoTools`, `CONFIG`, `HOSTS`, the model matcher (`demandFromText`, `scoreModel`, `rankModels`), the quota gate (`evaluatePoolQuota`, `evaluateQuotaApprovalGate`, `recordDispatchBurn`), `parseGoldfishReport`, `verifyLadderFirewall`, `isDshWebArgv`, `detectRunningDshWeb`, `requireAllowlisted`, `redactSecret`, `quotaFromUserStatus`, `quotaFromClaudeHeaders`, `applyClaudeQuotaWindow`, `MODEL_ALLOWLIST`, its CLI, and the state files `.agent/tmp/goldfish-lock.json`, `phase-<ID>-goldfish-gate.json`, `phase-<ID>-goldfish-resolution.json`, `agy-usage-ledger.json` and `model-registry.json`. Ladder state changes go through `scripts/ladder.ts`; `complete_worker` also reads `debt-gate` (`debtGate`) so `OPEN` §3 rows block closeout.
- * @anti-scope Must never import the MCP SDK, hold a TypeScript program in memory, change file modes, or bypass the `CLAUDECODE` firewall in `scripts/graph-semantic.mjs`: semantic refreshes run inside an Antigravity conversation.
+ * @module .agents/tools/repo-tools/src/core.mjs — Logic of the `repo-tools` MCP server: ladder queries, Goldfish and Worker handoffs to the Antigravity Desktop Hub, Claude Code and `dsh`, the model router, the dispatch ledger and the pluggable Gate-6 graph-provider gate.
+ * @scope Owns `createRepoTools`, `CONFIG`, `HOSTS`, `GRAPH_PROVIDERS`, `SQLITE_MAGIC_BYTES`, `validateSqliteFile`, `resolveGraphProvider`, `evaluateGraphGate`, the model matcher (`demandFromText`, `scoreModel`, `rankModels`), the quota gate (`evaluatePoolQuota`, `evaluateQuotaApprovalGate`, `recordDispatchBurn`), `parseGoldfishReport`, `verifyLadderFirewall`, `isDshWebArgv`, `detectRunningDshWeb`, `requireAllowlisted`, `redactSecret`, `quotaFromUserStatus`, `quotaFromClaudeHeaders`, `applyClaudeQuotaWindow`, `MODEL_ALLOWLIST`, its CLI, and the state files `.agent/tmp/goldfish-lock.json`, `phase-<ID>-goldfish-gate.json`, `phase-<ID>-goldfish-resolution.json`, `agy-usage-ledger.json` and `model-registry.json`. Ladder state changes go through `scripts/ladder.ts`; `complete_worker` also reads `debt-gate` (`debtGate`) so `OPEN` §3 rows block closeout. The graph provider is resolved from `EC_GRAPH_PROVIDER`, then `.agent/tmp/model-registry.json` `graphProvider`, then `CONFIG.graphProvider`, across the four `codegraph+graphify`, `codegraph-only`, `codebase-memory-mcp` and `none` modes.
+ * @anti-scope Must never import the MCP SDK, hold a TypeScript program in memory, change file modes, or bypass the `CLAUDECODE` firewall in `scripts/graph-semantic.mjs`: semantic refreshes run inside an Antigravity conversation. Must never expose a `graphProvider` writer through the MCP tools or spawn a child without `GRAPHIFY_NO_AUTO_REFRESH=1`.
  * @invariants
  * - THE repo tools SHALL read the Hub's `csrfToken` only into a child environment or request header, and SHALL redact it from every value they return or log.
  * - WHEN a caller names `model`, or a dispatch reaches the Hub, THE repo tools SHALL accept only `MODEL_ALLOWLIST`, so `agentapi` never receives a `claude-*` or `deepseek-*` id. A Claude or DeepSeek (`dsh`) model is reached only through the matcher or `approvedModel`.
@@ -14,7 +15,10 @@
  * - WHEN `complete_goldfish` finds the Claude Goldfish transcripts, THE repo tools SHALL record coordinator, per-stage and total token usage in the gate file and the total on the dispatch's ledger entry, and SHALL NOT change `estBurn`.
  * - WHEN a failed Claude Goldfish log shows only a per-minute rate limit (`429`, `rate limit`, `too many requests`), THE repo tools SHALL treat it as an ordinary failure and leave both plan windows unmarked; only a usage-limit message marks a window `exhausted`.
  * - WHEN the Elephant and Goldfish share a model family, `resolve_goldfish` SHALL require operator approval with `reason: 'homo-model-elephant-goldfish'`.
- * - WHEN a Worker ran on Claude or `dsh` and the graph is not `finalized`, `complete_worker` SHALL start one Antigravity finalizer, report `pendingGraphFinalizer`, and keep the phase files until the gate passes.
+ * - WHEN a Worker ran on Claude or `dsh` under the `codegraph+graphify` provider and the graph is not `finalized`, `complete_worker` SHALL start one Antigravity finalizer, report `pendingGraphFinalizer`, and keep the phase files until the gate passes.
+ * - WHEN `complete_worker` reaches Gate 6, THE repo tools SHALL evaluate the resolved graph provider (`EC_GRAPH_PROVIDER` > registry `graphProvider` > `CONFIG.graphProvider`) through `evaluateGraphGate`, fail closed on an unknown or empty provider, require a valid 16-byte SQLite header for SQLite-backed providers, and start a finalizer only for `codegraph+graphify` when unfinalized.
+ * - WHEN `ladder_action` or `update_model_capabilities` receives a `graphProvider` property, THE repo tools SHALL throw before writing `model-registry.json`, so MCP callers cannot self-downgrade the graph gate.
+ * - WHEN `defaultRunLadder`, `autoExport`, `buildShareBundle` or `dispatch_worker` spawns a child or builds the `dsh` launch command, THE repo tools SHALL enforce `GRAPHIFY_NO_AUTO_REFRESH=1` in its environment.
  * - WHEN a Worker runs on `dsh`, `dispatch_worker` SHALL refresh `.agent/tmp/phase-<ID>-handoff.md`, write the self-contained prompt to `.agent/tmp/phase-<ID>-worker-prompt.txt`, record `mode`, `baseHead`, `profile`, `handoffPath`, `promptPath` and `logPath` on `activeDispatches.worker`, automatically downgrade `desktop` to `prompt_only` (`autoDowngradedToPromptOnly: true`) without spawning or deducting burn when `detectRunningDshWeb` / `isDshWebRunning` finds a live `dsh web` process, and otherwise launch the detached `ec-worker-<ID>` `tmux` session with `NODE_OPTIONS="--max-old-space-size=8192"` and `PATH` prepending `path.dirname(process.execPath)` and `~/.local/bin` running `dsh --profile <profile> --permission-mode danger-full-access - < <promptPath> 2>&1 | tee /tmp/ec-worker-<ID>.log`; `switch_role` SHALL reject `elephant` and `goldfish` on `dsh`.
  * - WHEN `complete_worker` inspects a Worker dispatch with `baseHead`, THE repo tools SHALL check `docs/ladder/` (status, untracked `-uall`, `--name-status --no-renames`, and per-file unified diff) against `baseHead` (reading `baseHead`'s `INDEX.md` and active phase file via `git show`, failing closed if absent) and fail closed with `ladderFirewallViolations` on any untracked/added/deleted/renamed file, non-allowlisted edit, or edit outside `INDEX.md` status-cell transitions, active phase status/note changes, or direct downstream `BLOCKED -> READY` promotions and appended `[Handoff Note]` entries.
  * - WHEN the Hub is unreachable or `mode` is `prompt_only`, THE repo tools SHALL return the exact prompt or command for the operator instead of failing.
@@ -157,6 +161,9 @@ export function redactSecret(value, secret) {
   return secret ? String(value ?? '').split(secret).join('<redacted>') : String(value ?? '');
 }
 
+export const GRAPH_PROVIDERS = Object.freeze(['codegraph+graphify', 'codegraph-only', 'codebase-memory-mcp', 'none']);
+export const SQLITE_MAGIC_BYTES = Buffer.from('SQLite format 3\0', 'ascii');
+
 export const CONFIG = {
   modelRegistryPath: '.agent/tmp/model-registry.json',
   dshWorkerProfile: 'ec-worker',
@@ -165,6 +172,9 @@ export const CONFIG = {
   remoteUrlPollMs: 400,
   remoteUrlTimeoutMs: 8000,
   goldfishLockTtlMs: 90 * 60_000,
+  graphProvider: 'codegraph+graphify',
+  codegraphDbRelPath: '.codegraph/codegraph.db',
+  codebaseMemoryDbRelPath: '.codebase-memory/graph.db',
   graphFinalizerModel: 'gemini-helium-low',
   windows: { window5h: { burnKey: 'window5hPct', durationMs: 5 * 3_600_000 }, weekly: { burnKey: 'weeklyPct', durationMs: 7 * 86_400_000 } },
   capabilityKeys: ['physicsMath', 'adversarialAudit', 'codebaseBreadth', 'toolEndurance', 'speed'],
@@ -381,6 +391,109 @@ export const CONFIG = {
     ['stage-tests', /tests\/(?:gpu|ui)\//], ['adversarial-g1-g5', /Goldfish/], ['tooling-scripts', /\bscripts\b/], ['vitest-port', /vitest/i], ['docs-sweep', /\bdocs\//], ['ears-headers', /@invariants/], ['css-layout', /\bCSS\b/], ['ci-chore', /\bCI\b/], ['graph-semantic', /graph:semantic/],
   ],
 };
+
+/** Validates a regular file's size and 16-byte SQLite magic header, returning a fail-closed diagnostic. */
+export function validateSqliteFile(filePath, label = filePath) {
+  let stat;
+  try {
+    stat = fs.statSync(filePath);
+  } catch {
+    return { ok: false, sizeBytes: 0, detail: `${label}: missing` };
+  }
+  if (!stat.isFile()) return { ok: false, sizeBytes: 0, detail: `${label}: not a regular file` };
+  if (stat.size < 16) return { ok: false, sizeBytes: stat.size, detail: `${label}: invalid size (${stat.size} B < 16 B)` };
+  let header;
+  try {
+    const fd = fs.openSync(filePath, 'r');
+    try {
+      header = Buffer.alloc(16);
+      fs.readSync(fd, header, 0, 16, 0);
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return { ok: false, sizeBytes: stat.size, detail: `${label}: unreadable` };
+  }
+  if (!header.equals(SQLITE_MAGIC_BYTES)) return { ok: false, sizeBytes: stat.size, detail: `${label}: invalid SQLite header` };
+  return { ok: true, sizeBytes: stat.size, detail: `${label} (${stat.size} B)` };
+}
+
+/** Resolves the graph provider from `EC_GRAPH_PROVIDER`, then the registry, then `CONFIG`, without falling through on an empty env override. */
+export function resolveGraphProvider({ env, registry, config = CONFIG } = {}) {
+  if (env?.EC_GRAPH_PROVIDER !== undefined && env?.EC_GRAPH_PROVIDER !== null) return String(env.EC_GRAPH_PROVIDER).trim();
+  if (registry?.graphProvider !== undefined && registry?.graphProvider !== null) return String(registry.graphProvider).trim();
+  return String(config?.graphProvider ?? 'codegraph+graphify').trim();
+}
+
+/** Resolves a provider database path relative to the repository root, refusing any path that escapes it. */
+function resolveRepoDb(root, overrideVal, fallbackRel) {
+  const rel = typeof overrideVal === 'string' && overrideVal.trim() !== '' ? overrideVal.trim() : fallbackRel;
+  const abs = path.resolve(root, rel);
+  const relToRoot = path.relative(root, abs);
+  if (relToRoot === '' || relToRoot.startsWith('..') || path.isAbsolute(relToRoot)) {
+    return { ok: false, rel, abs, detail: `${rel}: path escapes repository root` };
+  }
+  return { ok: true, rel, abs, detail: rel };
+}
+
+/** Evaluates Gate 6 for the resolved graph provider, preserving the graphify status detail and finalizer fallback semantics. */
+export function evaluateGraphGate({ root, env, registry, config = CONFIG, codebaseMemoryProbe = null } = {}) {
+  const provider = resolveGraphProvider({ env, registry, config });
+  if (!GRAPH_PROVIDERS.includes(provider)) {
+    return { ok: false, provider, detail: `unknown graphProvider: ${JSON.stringify(provider)} (expected one of: ${GRAPH_PROVIDERS.join(', ')})`, needsFinalizer: false };
+  }
+  if (provider === 'codegraph+graphify') {
+    const parsed = readJson(path.join(root, 'graphify-out', '.graphify_update_status.json'));
+    const state = parsed?.state ?? null;
+    const ok = state === 'finalized';
+    return { ok, provider, detail: `state: ${state}`, needsFinalizer: !ok };
+  }
+  if (provider === 'codegraph-only') {
+    const db = resolveRepoDb(root, env?.EC_CODEGRAPH_DB_PATH, config?.codegraphDbRelPath ?? '.codegraph/codegraph.db');
+    if (!db.ok) return { ok: false, provider, detail: `provider: codegraph-only (${db.detail})`, needsFinalizer: false };
+    const check = validateSqliteFile(db.abs, db.rel);
+    return { ok: check.ok, provider, detail: `provider: codegraph-only (${check.detail})`, needsFinalizer: false };
+  }
+  if (provider === 'codebase-memory-mcp') {
+    const db = resolveRepoDb(root, env?.EC_CODEBASE_MEMORY_DB_PATH, config?.codebaseMemoryDbRelPath ?? '.codebase-memory/graph.db');
+    if (!db.ok) return { ok: false, provider, detail: `provider: codebase-memory-mcp (${db.detail})`, needsFinalizer: false };
+    const check = validateSqliteFile(db.abs, db.rel);
+    if (!check.ok) return { ok: false, provider, detail: `provider: codebase-memory-mcp (${check.detail})`, needsFinalizer: false };
+    if (typeof codebaseMemoryProbe === 'function') {
+      let probeRes;
+      try {
+        probeRes = codebaseMemoryProbe({ root, dbPath: db.abs, env });
+      } catch (err) {
+        return { ok: false, provider, detail: `provider: codebase-memory-mcp (probe threw: ${err?.message ?? String(err)})`, needsFinalizer: false };
+      }
+      if (probeRes !== null && (typeof probeRes === 'object' || typeof probeRes === 'function') && typeof probeRes.then === 'function') {
+        Promise.resolve(probeRes).catch(() => {});
+        return { ok: false, provider, detail: 'provider: codebase-memory-mcp (probe failed: async probe not supported)', needsFinalizer: false };
+      }
+      const passed = probeRes === true || (probeRes !== null && typeof probeRes === 'object' && probeRes.ok === true);
+      if (!passed) {
+        const detail = typeof probeRes?.detail === 'string' && probeRes.detail ? `: ${probeRes.detail}` : '';
+        return { ok: false, provider, detail: `provider: codebase-memory-mcp (probe failed${detail})`, needsFinalizer: false };
+      }
+      return { ok: true, provider, detail: `provider: codebase-memory-mcp (${check.detail})`, needsFinalizer: false };
+    }
+    if (typeof env?.EC_CODEBASE_MEMORY_BIN === 'string' && env.EC_CODEBASE_MEMORY_BIN.trim() !== '') {
+      const res = spawnSync(env.EC_CODEBASE_MEMORY_BIN.trim(), ['--version'], {
+        cwd: root,
+        env: { ...process.env, ...env, GRAPHIFY_NO_AUTO_REFRESH: '1' },
+        encoding: 'utf8',
+        timeout: 5000,
+        shell: false,
+      });
+      if (res.error || res.status !== 0) {
+        return { ok: false, provider, detail: `provider: codebase-memory-mcp (probe failed: ${res.error ? res.error.message : `exit ${res.status}`})`, needsFinalizer: false };
+      }
+      return { ok: true, provider, detail: `provider: codebase-memory-mcp (${check.detail})`, needsFinalizer: false };
+    }
+    return { ok: true, provider, detail: `provider: codebase-memory-mcp (${check.detail})`, needsFinalizer: false };
+  }
+  return { ok: true, provider: 'none', detail: 'provider: none', needsFinalizer: false };
+}
 
 const SEVERITY = ['normal', 'low', 'exhausted'];
 const clampDemand = (value) => Math.min(0.95, Math.max(0.2, value));
@@ -1136,10 +1249,16 @@ export function detectRunningDshWeb(procDir = '/proc', selfPid = process.pid) {
   return { running: false, pid: null };
 }
 
-function defaultRunLadder(root) {
+function defaultRunLadder(root, env = process.env) {
   return (args) => {
     const tsx = path.join(root, 'node_modules', 'tsx', 'dist', 'cli.mjs');
-    const res = spawnSync(process.execPath, [tsx, 'scripts/ladder.ts', ...args, '--no-clip'], { cwd: root, encoding: 'utf8', timeout: LADDER_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
+    const res = spawnSync(process.execPath, [tsx, 'scripts/ladder.ts', ...args, '--no-clip'], {
+      cwd: root,
+      env: { ...process.env, ...env, GRAPHIFY_NO_AUTO_REFRESH: '1' },
+      encoding: 'utf8',
+      timeout: LADDER_TIMEOUT_MS,
+      maxBuffer: 16 * 1024 * 1024,
+    });
     return { ok: res.status === 0, status: res.status, output: `${res.stdout ?? ''}${res.stderr ?? ''}`.trim() };
   };
 }
@@ -1148,7 +1267,8 @@ export function createRepoTools(options) {
   const {
     root,
     home = os.homedir(),
-    runLadder = defaultRunLadder(root),
+    env = process.env,
+    runLadder = defaultRunLadder(root, env),
     spawnDetached = defaultSpawnDetached,
     conversationPollMs = CONVERSATION_POLL_MS,
     isGoldfishSessionAlive = null,
@@ -1157,7 +1277,7 @@ export function createRepoTools(options) {
     goldfishDecision: customGoldfishDecision = goldfishDecision,
     readLock: customReadLock = readLock,
     fetchImpl = globalThis.fetch,
-    env = process.env,
+    codebaseMemoryProbe = null,
   } = options;
   const checkDshWeb = options.isDshWebRunning ?? (options.spawnDetached ? () => ({ running: false, pid: null }) : () => detectRunningDshWeb());
   const tmp = (name) => path.join(root, '.agent', 'tmp', name);
@@ -1506,7 +1626,13 @@ export function createRepoTools(options) {
     }
     const review = `.agent/tmp/${id.toLowerCase()}-external-review.md`;
     const args = [script, '--phase', id, ...(fs.existsSync(path.join(root, review)) ? ['--review', review] : [])];
-    const res = spawnSync(process.execPath, args, { cwd: root, encoding: 'utf8', timeout: EXPORT_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 });
+    const res = spawnSync(process.execPath, args, {
+      cwd: root,
+      env: { ...process.env, ...env, GRAPHIFY_NO_AUTO_REFRESH: '1' },
+      encoding: 'utf8',
+      timeout: EXPORT_TIMEOUT_MS,
+      maxBuffer: 16 * 1024 * 1024,
+    });
     return { auditExport: { ok: res.status === 0, output: `${res.stdout ?? ''}${res.stderr ?? ''}`.trim().split('\n').at(-1) } };
   };
 
@@ -2084,7 +2210,7 @@ export function createRepoTools(options) {
       fs.writeFileSync(tmp(`phase-${id}-worker-prompt.txt`), `${dshPrompt}\n`, 'utf8');
       fs.rmSync(tmp(`phase-${id}-worker-dsh.exit`), { force: true });
       const dshPath = `${path.dirname(process.execPath)}:${path.join(home, '.local', 'bin')}:${env?.PATH ?? process.env.PATH ?? ''}`;
-      const inner = `export NODE_OPTIONS="--max-old-space-size=8192"; export PATH=${shellQuote(dshPath)}; set -o pipefail; dsh --profile ${profile} --permission-mode danger-full-access - < ${promptPath} 2>&1 | tee ${logPath}; echo $? > ${exitPath}`;
+      const inner = `export GRAPHIFY_NO_AUTO_REFRESH=1; export NODE_OPTIONS="--max-old-space-size=8192"; export PATH=${shellQuote(dshPath)}; set -o pipefail; dsh --profile ${profile} --permission-mode danger-full-access - < ${promptPath} 2>&1 | tee ${logPath}; echo $? > ${exitPath}`;
       const launchCommand = `tmux kill-session -t ${shellQuote(tmuxSession)} 2>/dev/null || true; tmux new-session -d -x 160 -y 50 -s ${shellQuote(tmuxSession)} ${doubleQuote(inner)}; tmux set-option -t ${shellQuote(tmuxSession)} history-limit 50000 2>/dev/null || true`;
       const requestedMode = mode === 'prompt_only' ? 'prompt_only' : 'desktop';
       const rawDshWeb = requestedMode === 'desktop' ? checkDshWeb() : { running: false, pid: null };
@@ -2234,7 +2360,11 @@ export function createRepoTools(options) {
   };
 
   /** Applies operator-supplied quota, overrides and host preferences, then optionally repeats a stopped dispatch. A model's host and pool are fixed. */
-  const updateModelCapabilities = async ({ quotaPools = {}, capabilityOverrides = {}, roleHostPreferences = {}, dispatchRole: dispatch }) => {
+  const updateModelCapabilities = async (input) => {
+    if (input && Object.prototype.hasOwnProperty.call(input, 'graphProvider')) {
+      throw new Error('graphProvider cannot be modified via ladder_action; configure EC_GRAPH_PROVIDER or .agent/tmp/model-registry.json on the host.');
+    }
+    const { quotaPools = {}, capabilityOverrides = {}, roleHostPreferences = {}, dispatchRole: dispatch } = input;
     const registry = readRegistry();
     for (const [name, pool] of Object.entries(quotaPools)) {
       if (!registry.quotaPools[name]) throw new Error(`Unknown quota pool ${name}.`);
@@ -2286,8 +2416,9 @@ export function createRepoTools(options) {
   };
 
   /** Claude may not run the semantic refresh (`AGENTS.md` §8), and a `dsh` run may leave it unfinalized, so an Antigravity conversation finishes it, once. */
-  const startGraphFinalizer = async (id, mode) => {
-    const registry = readRegistry();
+  const startGraphFinalizer = async (id, mode, registryArg = null) => {
+    const registry = registryArg ?? readRegistry();
+    if (resolveGraphProvider({ env, registry, config: CONFIG }) !== 'codegraph+graphify') return {};
     const workerHost = registry.activeDispatches.worker?.host;
     if ((workerHost !== 'claude' && workerHost !== 'dsh') || registry.activeDispatches.worker.phaseId !== id) return {};
     if (registry.graphFinalizers[id]) return { pendingGraphFinalizer: registry.graphFinalizers[id] };
@@ -2310,7 +2441,7 @@ export function createRepoTools(options) {
     try {
       const res = spawnSync(process.execPath, [script, '--phase', id], {
         cwd: root,
-        env,
+        env: { ...process.env, ...env, GRAPHIFY_NO_AUTO_REFRESH: '1' },
         encoding: 'utf8',
         timeout: EXPORT_TIMEOUT_MS,
         maxBuffer: 16 * 1024 * 1024,
@@ -2363,14 +2494,15 @@ export function createRepoTools(options) {
     add('src-clean', dirty === '', dirty);
     const log = path.join(root, 'docs', 'logs', 'WORKER-LOG.md');
     add('worker-log', fs.existsSync(log) && fs.readFileSync(log, 'utf8').includes(id));
-    const activeWorker = readRegistry().activeDispatches.worker;
+    const registry = readRegistry();
+    const activeWorker = registry.activeDispatches.worker;
     const baseHead = activeWorker && (!activeWorker.phaseId || activeWorker.phaseId === id) ? activeWorker.baseHead ?? null : null;
     const firewall = baseHead ? verifyLadderFirewall(root, baseHead, id) : { ladderFirewallClean: true, ladderFirewallViolations: [] };
     if (baseHead) add('ladder-firewall', firewall.ladderFirewallClean, firewall.ladderFirewallViolations.join('\n'));
-    const state = readJson(STATUS_FILE)?.state ?? null;
-    add('graph-finalized', state === 'finalized', `state: ${state}`);
+    const graphGate = evaluateGraphGate({ root, env, registry, config: CONFIG, codebaseMemoryProbe });
+    add('graph-finalized', graphGate.ok, graphGate.detail);
     const passed = gates.every((g) => g.ok);
-    const finalizer = state === 'finalized' ? {} : await startGraphFinalizer(id, mode);
+    const finalizer = graphGate.needsFinalizer ? await startGraphFinalizer(id, mode, registry) : {};
     const share = passed ? buildShareBundle(id) : {};
     return {
       passed,
@@ -2409,6 +2541,9 @@ export function createRepoTools(options) {
   };
 
   const ladderAction = async (input) => {
+    if (input && Object.prototype.hasOwnProperty.call(input, 'graphProvider')) {
+      throw new Error('graphProvider cannot be modified via ladder_action; configure EC_GRAPH_PROVIDER or .agent/tmp/model-registry.json on the host.');
+    }
     const { action, phaseId, text, model, mode } = input;
     switch (action) {
       case 'export_slice':

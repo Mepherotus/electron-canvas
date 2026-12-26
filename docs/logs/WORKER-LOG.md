@@ -887,3 +887,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Paused frame loop still ran `#hud-zoom` lookup/`computeSafeRect`/`zoomRel` every rAF; full-ring running `ScriptDuration` also showed host/GC run-to-run variance between the two runs.
 - **Proposed fix:** `.agent/tmp/phase-<ID>-handoff.md` (PERF-2 D4) → explicitly require gating `#hud-zoom` recompute behind dirty latches and note that the full-ring CDP measurement needs a warm-up/GC settle window for stable `ScriptDuration`.
 - **Status:** adopted → `9191e20` (`src/ui/app.ts` `frame()` dirty-gates `#hud-zoom` recomputation and idle `camera.stepAnimation`; verified by Worker `8.38 ms/s` / `4.112 ms/frame` and Elephant drift-audit `6.31 ms/s` / `5.384 ms/frame` Intel Chrome CDP runs)
+
+### 2026-12-27 | TOOLS-8 | minor | tests
+- **Agent:** worker · dsh (deepseek-flash)
+- **Task:** Author `tests/scripts/tools8-graph-provider.test.ts` and run the TOOLS-8 pre-closeout verification gates.
+- **Friction:** `makeTmpRepo()` writes a `.gitignore` containing `graphify-out/` before its initial `git add -A`, so in the new `.claudeignore` pre-commit test the fixture `graphify-out/graph.json` and `GRAPH_REPORT.md` were untracked and ignored: `git add graphify-out/GRAPH_REPORT.md` staged nothing, `report_covers_staged_files` returned 1, and `scripts/graph-refresh.sh pre-commit` invoked `graphify update .` (`expected 'update .\n' to be ''`).
+- **Impact:** One standalone test retry (~0.5 s); no product code change.
+- **Workaround:** Committed the graph fixtures in the temp repo after overriding `.gitignore` to `node_modules\n`, then staged `.claudeignore` and `GRAPH_REPORT.md` before running the hook.
+- **Suspected cause:** `tests/scripts/helpers/tmpRepo.ts:37` always writes the default `.gitignore` ignoring `graphify-out/` before the initial commit, which surprises graph-hook fixtures that need tracked graph artifacts.
+- **Proposed fix:** `tests/scripts/helpers/tmpRepo.ts` → let callers override the default `.gitignore` (or document the override needed by graph-hook fixtures).
+- **Status:** open

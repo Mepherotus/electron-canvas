@@ -68,6 +68,7 @@ docs/AGENT-COMMANDS.md
 **/CLAUDE.md
 **/AGENTS.md
 **/GEMINI.md
+.claudeignore
 .claude/
 .agents/
 .agent/

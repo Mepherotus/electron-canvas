@@ -108,7 +108,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **62** | **`DOCS-4`** | `BLOCKED` | Reproducible Benchmarks, Public README & FLA-2.0 Guide | `SCI-1`, `UX-2`, `UX-4`, `6E` | None (post-release) | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **63** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A`, `PHYS-4`, `6E`, `PHYS-5` | None (post-release) | Gemini Argon | `Normal` | `High` |
 | **64** | **`DOCS-3`** | `READY` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.6 | `Normal` | `High` |
-| **65** | **`TOOLS-8`** | `READY` | Pluggable Graph Provider Gate, Graphify Auto-Refresh Guard & Claude Cache Hygiene | `TOOLS-7` | None (post-release) | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **65** | **`TOOLS-8`** | `DONE` | Pluggable Graph Provider Gate, Graphify Auto-Refresh Guard & Claude Cache Hygiene | `TOOLS-7` | None (post-release) | DeepSeek 4.1 Flash | `Normal` | `Max` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 

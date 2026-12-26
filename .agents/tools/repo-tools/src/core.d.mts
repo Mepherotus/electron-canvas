@@ -1,7 +1,17 @@
-/** Type declarations for `.agents/tools/repo-tools/src/core.mjs`. */
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * @module .agents/tools/repo-tools/src/core.d.mts — Type declarations for `.agents/tools/repo-tools/src/core.mjs`.
+ * @scope Declares `GraphProviderGate`, `CodebaseMemoryProbe`, `RepoTools`, `validateSqliteFile`, `resolveGraphProvider`, `evaluateGraphGate`, `GRAPH_PROVIDERS`, `SQLITE_MAGIC_BYTES` and the options accepted by `createRepoTools`.
+ * @anti-scope Must never declare runtime code or expose a `graphProvider` writer on `RepoTools`.
+ * @invariants
+ * - THE declarations SHALL keep `CodebaseMemoryProbe` strictly synchronous.
+ * - WHEN `createRepoTools` receives options, THE declarations SHALL expose optional `codebaseMemoryProbe`.
+ */
 
 export const HOSTS: readonly string[];
 export const MODEL_ALLOWLIST: readonly string[];
+export const GRAPH_PROVIDERS: readonly string[];
+export const SQLITE_MAGIC_BYTES: Buffer;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const CONFIG: Record<string, any>;
 
@@ -43,6 +53,27 @@ export function scoreModel(id: string, model: Json, demand: Json, role: Role, el
 export function rankModels(input: { role: Role; demand: Json; models?: Json; preferredHost: string; elephantFamily?: string | null }): Json;
 export function evaluateQuotaApprovalGate(input: { role: Role; phaseId: string; match: Json; pools: Json; models?: Json; elephantFamily?: string | null; confirmQuotaDecision?: string; approvedModel?: string; now?: number }): Json;
 export function parseGoldfishReport(text: string): GoldfishReport;
+export interface SqliteFileCheck {
+  ok: boolean;
+  sizeBytes: number;
+  detail: string;
+}
+export function validateSqliteFile(filePath: string, label?: string): SqliteFileCheck;
+export function resolveGraphProvider(input?: { env?: Record<string, string | undefined>; registry?: Json | null; config?: Json }): string;
+export interface GraphProviderGate {
+  ok: boolean;
+  provider: string;
+  detail: string;
+  needsFinalizer: boolean;
+}
+export type CodebaseMemoryProbe = (ctx: { root: string; dbPath: string; env: Record<string, string | undefined> }) => boolean | { ok: boolean; detail?: string };
+export function evaluateGraphGate(input: {
+  root: string;
+  env?: Record<string, string | undefined>;
+  registry?: Json | null;
+  config?: Json;
+  codebaseMemoryProbe?: CodebaseMemoryProbe | null;
+}): GraphProviderGate;
 export function expandPhaseRefs(spec: string, orderedIds: readonly string[]): string[];
 export function verifyLadderFirewall(root: string, baseHead: string, activePhaseId?: string | null): { ladderFirewallClean: boolean; ladderFirewallViolations: string[] };
 export function isDshWebArgv(tokens: readonly string[]): boolean;
@@ -96,4 +127,5 @@ export function createRepoTools(options: {
   readLock?: (...args: any[]) => any;
   fetchImpl?: typeof fetch;
   env?: Record<string, string | undefined>;
+  codebaseMemoryProbe?: CodebaseMemoryProbe;
 }): RepoTools;
