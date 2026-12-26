@@ -380,11 +380,11 @@ describe('roadmap runner and static hygiene', () => {
 });
 
 describe('live repository roadmap invariants', () => {
-  it('redacts all 56 phase IDs and internal tokens across docs/ROADMAP.md and README roadmap block', () => {
+  it('redacts all phase IDs and internal tokens across docs/ROADMAP.md and README roadmap block', () => {
     const doc = loadLadder(REPO_ROOT);
     expect(doc.dirErrors).toEqual([]);
     const targets = parseMilestoneTargets(doc.indexMd);
-    expect(targets.get('v2.0')).toBe('January 2027');
+    expect(targets.get('v2.0')).toBe('Shipped 2026-12-24');
     expect(targets.get('v2.1')).toBe('TBD');
     expect(targets.get('v3.0')).toBe('TBD');
     for (const rel of PUBLIC_RELEASES) {

@@ -5,7 +5,7 @@
 * **Release:** v2.1
 * **Roadmap:** Reverse-bias PN diode depletion visualization, sublattice-filtered band profile, and polarity/breakdown UX
 * **Depends On (Upstream):** `PHYS-3`, `6B`, `UX-1`, `7A`
-* **Depended On By (Downstream):** `6C`, `8.1`
+* **Depended On By (Downstream):** `6C`, `8.1`, `SEC-1`
 * **Mutation Regression:** `6A-R`, `6B`, `6D`, `PHYS-1B2`, `PHYS-1C`, `PHYS-2B`, `PHYS-3`, `UX-1`
 * **Functional Description:**
   * **Operator-approved scope (Option 1, locked 2026-12-25; closes `DEBT-16`):**

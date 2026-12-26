@@ -114,21 +114,26 @@ Which lessons currently meet their physics targets, and which are being fixed, i
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the full public milestone list. This summary is generated automatically from the ladder by `npm run roadmap` — do not edit between the markers by hand.
 
 <!-- roadmap:start -->
-Overall progress: **51 of 57 phases done** (28/32 user-facing features, 23/25 engineering & infrastructure) · Full details in [docs/ROADMAP.md](docs/ROADMAP.md).
+Overall progress: **51 of 62 phases done** (28/37 user-facing features, 23/25 engineering & infrastructure) · Full details in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ```mermaid
 flowchart TD
   classDef done fill:#1a7f37,stroke:#116329,color:#ffffff
   classDef in_progress fill:#9a6700,stroke:#7d4e00,color:#ffffff
   classDef planned fill:#0969da,stroke:#0550ae,color:#ffffff
-  subgraph v2_0["v2.0 — Target: January 2027 (estimate) · 27/27 done"]
+  subgraph v2_0["v2.0 — Target: Shipped 2026-12-24 (estimate) · 27/27 done"]
     v2_0_done["Completed: 27 user-facing features"]:::done
   end
-  subgraph v2_1["v2.1 — Target: TBD (estimate) · 1/4 done"]
+  subgraph v2_1["v2.1 — Target: TBD (estimate) · 1/9 done"]
     v2_1_done["Reverse-bias PN diode depletion visualization,…"]:::done
-    v2_1_1["Canvas visual hierarchy polish for dopants, voltage…"]:::planned
-    v2_1_2["MOSFET transistor curriculum (L10) with…"]:::planned
-    v2_1_3["Mobile phone and tablet responsive layout with 48…"]:::planned
+    v2_1_1["WebGPU device-loss recovery, sanitized lesson…"]:::planned
+    v2_1_2["Scientific language calibration, PIC scaling table,…"]:::planned
+    v2_1_3["Canvas visual hierarchy polish for dopants, voltage…"]:::planned
+    v2_1_4["MOSFET transistor curriculum (L10) with…"]:::planned
+    v2_1_5["Mobile phone and tablet responsive layout with 48…"]:::planned
+    v2_1_6["Read-only WebGPU fallback explorer, progressive…"]:::planned
+    v2_1_7["Guided storyboards for Poynting flow and conductor…"]:::planned
+    v2_1_8["Reproducible validation benchmarks, accessible…"]:::planned
   end
   subgraph v3_0["v3.0 — Target: TBD (estimate) · 0/1 done"]
     v3_0_1["Advanced semiconductor and digital curriculum: BJT,…"]:::planned
@@ -139,8 +144,8 @@ flowchart TD
 
 | Milestone | Target (estimate) | Progress |
 | :--- | :--- | :--- |
-| v2.0 | January 2027 | 27/27 done |
-| v2.1 | TBD | 1/4 done |
+| v2.0 | Shipped 2026-12-24 | 27/27 done |
+| v2.1 | TBD | 1/9 done |
 | v3.0 | TBD | 0/1 done |
 <!-- roadmap:end -->
 
