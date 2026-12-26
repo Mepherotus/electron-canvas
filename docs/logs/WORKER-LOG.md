@@ -847,3 +847,23 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** N/A.
 - **Proposed fix:** None.
 - **Status:** rejected: no friction reported (drift audit of PHYS-4)
+
+### 2026-12-26 | SEC-1 | minor | workflow
+- **Agent:** worker · dsh (deepseek-flash)
+- **Task:** Create Commit 1 for SEC-1 with the worker:dsh closeout staging restriction (strictly `src/**`, `tests/**`, `index.html`, `docs/generated/**`).
+- **Friction:** `git commit` invoked the repository `pre-commit` hook (`scripts/graph-refresh.sh`), which ran `graphify update .` and `git add graphify-out/GRAPH_REPORT.md`, pulling the graph report into Commit 1 despite the handoff requirement to keep `graphify-out/**` for Commit 2.
+- **Impact:** One commit rewrite (soft reset, restore staged/working report, recommit with `GRAPH_HOOKS_SKIP=1`) before mutation gates (~30 s, no work lost).
+- **Workaround:** Soft-reset Commit 1, restored `graphify-out/GRAPH_REPORT.md`, and recreated Commit 1 with `GRAPH_HOOKS_SKIP=1`; plan to stage `graphify-out/**` in Commit 2.
+- **Suspected cause:** `scripts/graph-refresh.sh` `pre-commit` branch unconditionally stages `graphify-out/GRAPH_REPORT.md` when graph-indexed files change, conflicting with the worker:dsh two-commit staging protocol.
+- **Proposed fix:** `.agent/tmp/phase-<ID>-handoff.md` / `scripts/graph-refresh.sh` → document or honor `GRAPH_HOOKS_SKIP=1` for Commit 1 of two-commit phases (or let the hook skip staging `$REPORT` when it is not already staged).
+- **Status:** open
+
+### 2026-12-26 | SEC-1 | minor | environment
+- **Agent:** worker · dsh (deepseek-flash)
+- **Task:** Run the full pre-Commit-1 verification gates on the shared 4c/8t host.
+- **Friction:** With no red assertions, `npm test` measured `52.64 s` (`63` files, `1272` tests) at `loadavg 2.08 -> 6.29`, above the PERF-1 `<= 44 s` idle-host reference, and `bash scripts/test-gpu.sh` measured `267.33 s` (`33` files, `240` tests), above the `<= 240 s` idle-host reference; `timeout 20m npm run test:long:rtx` still passed at `1036.24 s` (`77` tests, `<= 1,100 s`, `loadavg 0.00 0.18 1.08` after run).
+- **Impact:** No retries or failures; only longer wall time on loaded host.
+- **Workaround:** Recorded wall times and host loadavg; relied on zero-red assertion invariants and the documented PERF-1 idle-host reference.
+- **Suspected cause:** Shared host load (active graphify daemon/compiler/test pool) rather than SEC-1 test additions (`tests/ui/sec1-resilience.test.ts` runs in ~1 s).
+- **Proposed fix:** `docs/AGENT-COMMANDS.md` § PERF-1 → require recording host `loadavg` when comparing gate timings on shared hosts (already stated) and note that loaded-host wall times are advisory when all assertions pass.
+- **Status:** open

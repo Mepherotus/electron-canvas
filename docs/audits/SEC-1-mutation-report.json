@@ -1,0 +1,299 @@
+{
+  "schemaVersion": 2,
+  "runner": 3,
+  "mutantsSpec": "docs/audits/SEC-1-mutants.json",
+  "mutantsSha256": "e34223c4b6df8165cae39a221e147454f388c072f3e50dc34da011d01d4bad11",
+  "gitHead": "c052369dfb68e93d71d32187b04f6f710e8ef4d7",
+  "updatedAt": "2026-12-26T01:41:10.394Z",
+  "srcTreeClean": true,
+  "stages": {
+    "baseline": {
+      "timestamp": "2026-12-26T01:40:40.600Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 12,
+        "KILLED": 12,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "S1",
+          "archetype": "sanitizer-strips-script-content",
+          "targetFile": "src/ui/sanitizeHtml.ts",
+          "targetTest": "tests/ui/sec1-resilience.test.ts",
+          "diffHash": "ea813c260df6",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected false to be true // Object.is equality | at tests/ui/sec1-resilience.test.ts:234:43 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 5844
+        },
+        {
+          "id": "S2",
+          "archetype": "sanitizer-strips-allowed-tag-attributes",
+          "targetFile": "src/ui/sanitizeHtml.ts",
+          "targetTest": "tests/ui/sec1-resilience.test.ts",
+          "diffHash": "19e5429dceca",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected '<b onclick=\"alert(1)\" style=\"color:re…' to be '<b>Bold</b>' // Object.is equality | at tests/ui/sec1-resilience.test.ts:245:84 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 5757
+        },
+        {
+          "id": "S3",
+          "archetype": "sanitizer-escapes-bare-less-than",
+          "targetFile": "src/ui/sanitizeHtml.ts",
+          "targetTest": "tests/ui/sec1-resilience.test.ts",
+          "diffHash": "95b464b95f39",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 'f < f_c and |I| < 0.01 A and |H| >= 0…' to be 'f &lt; f_c and |I| &lt; 0.01 A and |H…' // Object.is equality | at tests/ui/sec1-resilience.test.ts:239:76 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner",
+          "durationMs": 5735
+        },
+        {
+          "id": "S4",
+          "archetype": "rle-prealloc-cell-cap",
+          "targetFile": "src/ui/share.ts",
+          "targetTest": "tests/ui/share.test.ts",
+          "diffHash": "64e1a0a0ac4d",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected [Function] to throw an error | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:1509:21) | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:972:17) | at Proxy.methodWrapper (file://node_modules/chai/index.js:168",
+          "durationMs": 3556
+        },
+        {
+          "id": "S5",
+          "archetype": "validate-probes-array-cap",
+          "targetFile": "src/ui/share.ts",
+          "targetTest": "tests/ui/share.test.ts",
+          "diffHash": "958bf7b28bd1",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected { v: 2, …(4) } to be null | at tests/ui/share.test.ts:1024:9 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3801
+        },
+        {
+          "id": "S6",
+          "archetype": "share-hash-pre-parse-cap",
+          "targetFile": "src/ui/share.ts",
+          "targetTest": "tests/ui/share.test.ts",
+          "diffHash": "4fea2b8081dc",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected { v: 2, …(5) } to be null | at tests/ui/share.test.ts:998:51 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3495
+        },
+        {
+          "id": "S7",
+          "archetype": "json-pre-parse-byte-cap",
+          "targetFile": "src/ui/share.ts",
+          "targetTest": "tests/ui/share.test.ts",
+          "diffHash": "aad2a93c04ca",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected { v: 2, …(4) } to be null | at tests/ui/share.test.ts:1006:49 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3426
+        },
+        {
+          "id": "S8",
+          "archetype": "validate-sanitizes-callout-bodyhtml",
+          "targetFile": "src/ui/share.ts",
+          "targetTest": "tests/ui/share.test.ts",
+          "diffHash": "d32a6e7ba199",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected '<b onclick=\"alert(1)\">Bold</b><script…' to be '<b>Bold</b>Safe' // Object.is equality | at tests/ui/share.test.ts:1126:57 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3451
+        },
+        {
+          "id": "S9",
+          "archetype": "storyboard-render-sanitizes-bodyhtml",
+          "targetFile": "src/ui/storyboard.ts",
+          "targetTest": "tests/ui/sec1-resilience.test.ts",
+          "diffHash": "e359ab43044a",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected '<b onclick=\"alert(1)\">Bold</b><script…' to be '<b>Bold</b>Safe' // Object.is equality | at tests/ui/sec1-resilience.test.ts:365:28 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4853
+        },
+        {
+          "id": "S10",
+          "archetype": "device-lost-ignores-intentional-destroy",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/sec1-resilience.test.ts",
+          "diffHash": "6fd5662e7883",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/sec1-resilience.test.ts:635:7 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4345
+        },
+        {
+          "id": "S11",
+          "archetype": "stepframe-halts-when-device-lost",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/sec1-resilience.test.ts",
+          "diffHash": "ea1d99177ee0",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/sec1-resilience.test.ts:684:29 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4392
+        },
+        {
+          "id": "S12",
+          "archetype": "device-forwards-lost-callback",
+          "targetFile": "src/webgpu/device.ts",
+          "targetTest": "tests/ui/sec1-resilience.test.ts",
+          "diffHash": "6b685f3b937e",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected \"spy\" to be called with arguments: [ { reason: 'unknown', …(1) } ] | | Received: |",
+          "durationMs": 4350
+        }
+      ]
+    },
+    "hardened": {
+      "timestamp": "2026-12-26T01:41:10.394Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 12,
+        "KILLED": 12,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "S1",
+          "archetype": "sanitizer-strips-script-content",
+          "targetFile": "src/ui/sanitizeHtml.ts",
+          "targetTest": "tests/ui/sec1-resilience.test.ts",
+          "diffHash": "ea813c260df6",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected false to be true // Object.is equality | at tests/ui/sec1-resilience.test.ts:234:43 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 5686
+        },
+        {
+          "id": "S2",
+          "archetype": "sanitizer-strips-allowed-tag-attributes",
+          "targetFile": "src/ui/sanitizeHtml.ts",
+          "targetTest": "tests/ui/sec1-resilience.test.ts",
+          "diffHash": "19e5429dceca",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected '<b onclick=\"alert(1)\" style=\"color:re…' to be '<b>Bold</b>' // Object.is equality | at tests/ui/sec1-resilience.test.ts:245:84 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 5519
+        },
+        {
+          "id": "S3",
+          "archetype": "sanitizer-escapes-bare-less-than",
+          "targetFile": "src/ui/sanitizeHtml.ts",
+          "targetTest": "tests/ui/sec1-resilience.test.ts",
+          "diffHash": "95b464b95f39",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 'f < f_c and |I| < 0.01 A and |H| >= 0…' to be 'f &lt; f_c and |I| &lt; 0.01 A and |H…' // Object.is equality | at tests/ui/sec1-resilience.test.ts:239:76 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner",
+          "durationMs": 5622
+        },
+        {
+          "id": "S4",
+          "archetype": "rle-prealloc-cell-cap",
+          "targetFile": "src/ui/share.ts",
+          "targetTest": "tests/ui/share.test.ts",
+          "diffHash": "64e1a0a0ac4d",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected [Function] to throw an error | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:1509:21) | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:972:17) | at Proxy.methodWrapper (file://node_modules/chai/index.js:168",
+          "durationMs": 3428
+        },
+        {
+          "id": "S5",
+          "archetype": "validate-probes-array-cap",
+          "targetFile": "src/ui/share.ts",
+          "targetTest": "tests/ui/share.test.ts",
+          "diffHash": "958bf7b28bd1",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected { v: 2, …(4) } to be null | at tests/ui/share.test.ts:1024:9 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3518
+        },
+        {
+          "id": "S6",
+          "archetype": "share-hash-pre-parse-cap",
+          "targetFile": "src/ui/share.ts",
+          "targetTest": "tests/ui/share.test.ts",
+          "diffHash": "4fea2b8081dc",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected { v: 2, …(5) } to be null | at tests/ui/share.test.ts:998:51 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3384
+        },
+        {
+          "id": "S7",
+          "archetype": "json-pre-parse-byte-cap",
+          "targetFile": "src/ui/share.ts",
+          "targetTest": "tests/ui/share.test.ts",
+          "diffHash": "aad2a93c04ca",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected { v: 2, …(4) } to be null | at tests/ui/share.test.ts:1006:49 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3498
+        },
+        {
+          "id": "S8",
+          "archetype": "validate-sanitizes-callout-bodyhtml",
+          "targetFile": "src/ui/share.ts",
+          "targetTest": "tests/ui/share.test.ts",
+          "diffHash": "d32a6e7ba199",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected '<b onclick=\"alert(1)\">Bold</b><script…' to be '<b>Bold</b>Safe' // Object.is equality | at tests/ui/share.test.ts:1126:57 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3426
+        },
+        {
+          "id": "S9",
+          "archetype": "storyboard-render-sanitizes-bodyhtml",
+          "targetFile": "src/ui/storyboard.ts",
+          "targetTest": "tests/ui/sec1-resilience.test.ts",
+          "diffHash": "e359ab43044a",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected '<b onclick=\"alert(1)\">Bold</b><script…' to be '<b>Bold</b>Safe' // Object.is equality | at tests/ui/sec1-resilience.test.ts:365:28 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4947
+        },
+        {
+          "id": "S10",
+          "archetype": "device-lost-ignores-intentional-destroy",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/sec1-resilience.test.ts",
+          "diffHash": "6fd5662e7883",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/sec1-resilience.test.ts:635:7 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4423
+        },
+        {
+          "id": "S11",
+          "archetype": "stepframe-halts-when-device-lost",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/sec1-resilience.test.ts",
+          "diffHash": "ea1d99177ee0",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/sec1-resilience.test.ts:684:29 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4345
+        },
+        {
+          "id": "S12",
+          "archetype": "device-forwards-lost-callback",
+          "targetFile": "src/webgpu/device.ts",
+          "targetTest": "tests/ui/sec1-resilience.test.ts",
+          "diffHash": "6b685f3b937e",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected \"spy\" to be called with arguments: [ { reason: 'unknown', …(1) } ] | | Received: |",
+          "durationMs": 4267
+        }
+      ]
+    }
+  }
+}

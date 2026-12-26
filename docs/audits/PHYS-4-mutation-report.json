@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/PHYS-4-mutants.json",
   "mutantsSha256": "e131e9e31369c5e69c53d91b98d0f63cdec1e6d958a5cb545f97f9ea206d8487",
-  "gitHead": "5b6d0e1e5b7bc98b722199e974ed6355f5ff0bce",
-  "updatedAt": "2026-12-25T02:45:49.339Z",
+  "gitHead": "c052369dfb68e93d71d32187b04f6f710e8ef4d7",
+  "updatedAt": "2026-12-26T01:52:13.826Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -108,7 +108,7 @@
       ]
     },
     "hardened": {
-      "timestamp": "2026-12-25T02:45:49.339Z",
+      "timestamp": "2026-12-26T01:52:13.826Z",
       "typecheckRan": true,
       "counts": {
         "total": 8,
@@ -126,7 +126,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 74 to be 116 // Object.is equality | at tests/gpu/renderer.test.ts:413:26 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:362:7",
-          "durationMs": 5968
+          "durationMs": 6751
         },
         {
           "id": "D2",
@@ -137,7 +137,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 31 to be less than or equal to 6 | at tests/gpu/renderer.test.ts:496:33 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:446:7",
-          "durationMs": 6193
+          "durationMs": 6826
         },
         {
           "id": "D3",
@@ -148,7 +148,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 4573 to be greater than 8231.4 | at tests/gpu/renderer.test.ts:595:31 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:506:7",
-          "durationMs": 4661
+          "durationMs": 4758
         },
         {
           "id": "D4a",
@@ -159,7 +159,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.25 to be 2 // Object.is equality | at tests/ui/bandProfile.test.ts:149:44 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2556
+          "durationMs": 2474
         },
         {
           "id": "D4b",
@@ -170,7 +170,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 1.6774193548387097 to be +0 // Object.is equality | at tests/ui/bandProfile.test.ts:237:42 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2439
+          "durationMs": 2609
         },
         {
           "id": "D5",
@@ -181,7 +181,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/canvas-divergence.test.ts:445:50 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 24826
+          "durationMs": 24560
         },
         {
           "id": "D6",
@@ -192,7 +192,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected { displayVoltage: -14, …(2) } to deeply equal { displayVoltage: -8, …(2) } | at tests/ui/phys4-polarity.test.ts:74:21 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 3785
+          "durationMs": 4159
         },
         {
           "id": "D7",
@@ -202,8 +202,8 @@
           "diffHash": "dd02eb987e00",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: voltageRange {\"min\":-25,\"max\":15}: expected { v: 1, presetId: 'f8-pn-diode', …(4) } to be null | at tests/ui/share.test.ts:561:11 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2002
+          "failingAssertion": "AssertionError: voltageRange {\"min\":-25,\"max\":15}: expected { v: 1, presetId: 'f8-pn-diode', …(4) } to be null | at tests/ui/share.test.ts:579:11 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2227
         }
       ]
     }

@@ -27,3 +27,4 @@
 * **Missing Information / TODOs:**
   * **Checkpoint `UX-4-1`:** Run Elephant Code-Fit Pass after `UX-3` lands to verify mobile fallback explorer layout and `scripts/cdp-visual-check.mjs` readiness gating (`#webgpu-fallback` detection).
   * **Goldfish Focus:** G1, G2, G3, G4, G5 — verify `ADR-0021` zero-CPU-solver boundary, `ALLOWED_SITE_FILES` 5-file preservation, `STORAGE_KEY` isolation, and sanitized fallback callout rendering.
+  * **[Handoff Note]:** SEC-1 closed: inline callout sanitizer allowlists b/strong/i/em/code/sub/sup/br with zero attributes and strips embedded/rawtext content, comments, declarations, and non-allowlisted tags; escapeHtmlText handles plain-text V<Vth; recovery banner uses role=alert/aria-live=assertive and 48px button; resolveStartupSession preserves rejected non-empty STORAGE_KEY payloads with snapshotDetached=true and startupNotice. Read-only/accessibility work can reuse sanitizeInlineHtml/escapeHtmlText and these ARIA hooks.

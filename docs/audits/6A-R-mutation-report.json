@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/6A-R-mutants.json",
   "mutantsSha256": "4cc073f22444c109469c048db30df7788b140395c29af2823a510a99b16fbf6f",
-  "gitHead": "5b6d0e1e5b7bc98b722199e974ed6355f5ff0bce",
-  "updatedAt": "2026-12-25T02:51:51.716Z",
+  "gitHead": "c052369dfb68e93d71d32187b04f6f710e8ef4d7",
+  "updatedAt": "2026-12-26T01:47:01.894Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -97,7 +97,7 @@
       ]
     },
     "hardened": {
-      "timestamp": "2026-12-25T02:51:51.716Z",
+      "timestamp": "2026-12-26T01:47:01.894Z",
       "typecheckRan": true,
       "counts": {
         "total": 7,
@@ -115,7 +115,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.5 to be 0.25 // Object.is equality | at tests/sim/world.test.ts:114:59 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 1769
+          "durationMs": 1900
         },
         {
           "id": "A2",
@@ -137,7 +137,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: sub-floor snapshot restore must clamp, not throw StabilityError: expected [Function] to not throw an error but 'StabilityError: Simulation stability …' was thrown | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:1509:21) | at Proxy.<anonymo",
-          "durationMs": 31141
+          "durationMs": 30544
         },
         {
           "id": "A4",
@@ -148,7 +148,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.05 to be 0.25 // Object.is equality | at tests/ui/canvas-divergence.test.ts:1317:53 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 31495
+          "durationMs": 30290
         },
         {
           "id": "A5",
@@ -159,7 +159,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 3.999999999946307 to be less than 1e-8 | at tests/sim/morph.test.ts:193:30 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2071
+          "durationMs": 1690
         },
         {
           "id": "A6",
@@ -170,7 +170,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 3.6149588711559772 to be less than 0.001 | at tests/gpu/sessionController.test.ts:783:50 | at file://node_modules/@vitest/runner/dist/index.js:533:5 | at runTest (file://node_modules/@vitest/runner/dist/index.js:1056:11)",
-          "durationMs": 144776
+          "durationMs": 137158
         },
         {
           "id": "A7",
@@ -181,7 +181,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected [ { id: 'step-1', …(11) }, …(3) ] to deeply equal [ { id: 'step-1', …(11) }, …(3) ] | at tests/ui/lessons.test.ts:106:32 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 7959
+          "durationMs": 6994
         }
       ]
     }
