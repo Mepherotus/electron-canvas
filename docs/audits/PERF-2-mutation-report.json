@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 2,
+  "runner": 3,
+  "mutantsSpec": "docs/audits/PERF-2-mutants.json",
+  "mutantsSha256": "20d5459e4e116158a2d96cb48461de949162305188ad7e94197a49b876c3c59c",
+  "gitHead": "9191e20572e0bbdc4756fbad45767f0794e94b6e",
+  "updatedAt": "2026-12-26T20:00:29.267Z",
+  "srcTreeClean": true,
+  "stages": {
+    "baseline": {
+      "timestamp": "2026-12-26T20:00:05.777Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 6,
+        "KILLED": 6,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "PF1",
+          "archetype": "ring-smooth-window-cache-key",
+          "targetFile": "src/ui/probes.ts",
+          "targetTest": "tests/ui/probes.test.ts",
+          "diffHash": "b5e115878ec7",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected false to be true // Object.is equality | at tests/ui/probes.test.ts:1458:58 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2683
+        },
+        {
+          "id": "PF2",
+          "archetype": "yt-column-envelope-spike-retention",
+          "targetFile": "src/ui/probes.ts",
+          "targetTest": "tests/ui/probes.test.ts",
+          "diffHash": "8d84166ebf5c",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 67 to be close to 29.500000000000004, received difference is 37.5, but expected 5e-10 | at tests/ui/probes.test.ts:1547:29 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2832
+        },
+        {
+          "id": "PF3",
+          "archetype": "prune-deleted-probe-rings",
+          "targetFile": "src/ui/probes.ts",
+          "targetTest": "tests/ui/probes.test.ts",
+          "diffHash": "613c5c1f8c43",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/probes.test.ts:1674:37 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2848
+        },
+        {
+          "id": "PF4",
+          "archetype": "fast-electrode-topology-invalidation",
+          "targetFile": "src/sim/simState.ts",
+          "targetTest": "tests/sim/simState.test.ts",
+          "diffHash": "e5a61315c44e",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected [ +0, 1, -1, +0, +0, +0, +0, +0, …(8) ] to deeply equal [ +0, 6, -6, +0, +0, +0, +0, +0, …(8) ] | at expectElectrodesMatch (tests/sim/simState.test.ts:214:52) | at tests/sim/simState.test.ts:320:5 | at file://node_modules/@vitest/runner/dist/index.js:146:",
+          "durationMs": 2446
+        },
+        {
+          "id": "PF5",
+          "archetype": "scope-legend-dom-reuse-and-invalidation",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/perf2-loop.test.ts",
+          "diffHash": "513fd8889a86",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected FakeLegendElement{ …(7) } to be FakeLegendElement{ …(7) } // Object.is equality | at tests/ui/perf2-loop.test.ts:153:38 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2059
+        },
+        {
+          "id": "PF6",
+          "archetype": "gpu-inflight-frame-backpressure-threshold",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/perf2-loop.test.ts",
+          "diffHash": "d6511659c8bc",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected false to be true // Object.is equality | at tests/ui/perf2-loop.test.ts:236:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1925
+        }
+      ]
+    },
+    "hardened": {
+      "timestamp": "2026-12-26T20:00:29.267Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 6,
+        "KILLED": 6,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "PF1",
+          "archetype": "ring-smooth-window-cache-key",
+          "targetFile": "src/ui/probes.ts",
+          "targetTest": "tests/ui/probes.test.ts",
+          "diffHash": "b5e115878ec7",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected false to be true // Object.is equality | at tests/ui/probes.test.ts:1458:58 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2383
+        },
+        {
+          "id": "PF2",
+          "archetype": "yt-column-envelope-spike-retention",
+          "targetFile": "src/ui/probes.ts",
+          "targetTest": "tests/ui/probes.test.ts",
+          "diffHash": "8d84166ebf5c",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 67 to be close to 29.500000000000004, received difference is 37.5, but expected 5e-10 | at tests/ui/probes.test.ts:1547:29 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2265
+        },
+        {
+          "id": "PF3",
+          "archetype": "prune-deleted-probe-rings",
+          "targetFile": "src/ui/probes.ts",
+          "targetTest": "tests/ui/probes.test.ts",
+          "diffHash": "613c5c1f8c43",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/probes.test.ts:1674:37 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2211
+        },
+        {
+          "id": "PF4",
+          "archetype": "fast-electrode-topology-invalidation",
+          "targetFile": "src/sim/simState.ts",
+          "targetTest": "tests/sim/simState.test.ts",
+          "diffHash": "e5a61315c44e",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected [ +0, 1, -1, +0, +0, +0, +0, +0, …(8) ] to deeply equal [ +0, 6, -6, +0, +0, +0, +0, +0, …(8) ] | at expectElectrodesMatch (tests/sim/simState.test.ts:214:52) | at tests/sim/simState.test.ts:320:5 | at file://node_modules/@vitest/runner/dist/index.js:146:",
+          "durationMs": 2164
+        },
+        {
+          "id": "PF5",
+          "archetype": "scope-legend-dom-reuse-and-invalidation",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/perf2-loop.test.ts",
+          "diffHash": "513fd8889a86",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected FakeLegendElement{ …(7) } to be FakeLegendElement{ …(7) } // Object.is equality | at tests/ui/perf2-loop.test.ts:153:38 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2033
+        },
+        {
+          "id": "PF6",
+          "archetype": "gpu-inflight-frame-backpressure-threshold",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/perf2-loop.test.ts",
+          "diffHash": "d6511659c8bc",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected false to be true // Object.is equality | at tests/ui/perf2-loop.test.ts:236:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1988
+        }
+      ]
+    }
+  }
+}

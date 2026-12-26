@@ -61,7 +61,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **15** | **`TOOLS-1`** | `DONE` | Reusable CDP Visual Check Helper | `HOTFIX-2` | `UX-2`, `7A` | Gemini Argon | `Normal` | `Medium` |
 | **16** | **`SEC-1`** | `DONE` | Runtime Resilience, HTML Sanitization & Payload Bounds | `PHYS-4` | `6C`, `UX-2`, `UX-4`, `6E`, `PHYS-5`, `PERF-2` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **17** | **`SCI-1`** | `BLOCKED` | Scientific Transparency, Lesson Language & Comment Sweep | `6C` | `UX-2`, `UX-4`, `6E`, `DOCS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **18** | **`PERF-2`** | `READY` | Browser Frame-Loop Zero-Alloc Scope, Topology Cache & GPU Backpressure | `SEC-1` | `6C`, `UX-2` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **18** | **`PERF-2`** | `DONE` | Browser Frame-Loop Zero-Alloc Scope, Topology Cache & GPU Backpressure | `SEC-1` | `6C`, `UX-2` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **19** | **`UX-2`** | `BLOCKED` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1`, `TOOLS-1`, `7A`, `SEC-1`, `6C`, `SCI-1`, `PERF-2` | `UX-3`, `UX-4`, `DOCS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **20** | **`PARITY-1`** | `DONE` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-1A`, `PHYS-1C`, `PHYS-2A`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1`, `GPU-ONLY-1` | Gemini Argon | `Normal` | `High` |
 | **21** | **`GPU-ONLY-1`** | `DONE` | Standalone GPU Evaluators & Silent-Zero Test Guard | `PARITY-1` | `GPU-ONLY-2` | Gemini Argon | `Normal` | `High` |

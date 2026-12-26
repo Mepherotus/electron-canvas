@@ -867,3 +867,23 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Shared host load (active graphify daemon/compiler/test pool) rather than SEC-1 test additions (`tests/ui/sec1-resilience.test.ts` runs in ~1 s).
 - **Proposed fix:** `docs/AGENT-COMMANDS.md` § PERF-1 → require recording host `loadavg` when comparing gate timings on shared hosts (already stated) and note that loaded-host wall times are advisory when all assertions pass.
 - **Status:** adopted → `AGENTS.md` §1 & `docs/logs/ELEPHANT-LOG.md` (drift audit of `SEC-1`: `loadavg` recorded alongside idle-host PERF-1 references; all assertions green)
+
+### 2026-12-26 | PERF-2 | minor | tooling
+- **Agent:** worker · dsh (deepseek-flash)
+- **Task:** Run `npm run mutation:verify` across `docs/audits/PERF-2-mutants.json` and the 8 `Mutation Regression` specs before Commit 1.
+- **Friction:** Passing all 9 spec paths to one `npm run mutation:verify -- <spec...>` invocation exited 2 with `Usage: node scripts/mutation-precheck.mjs <docs/audits/ID-mutants.json> [--reference] ...`; the handoff wording "across `docs/audits/PERF-2-mutants.json` AND all 8 ... specs" did not state that the CLI takes exactly one spec at a time.
+- **Impact:** One immediate usage-error retry; no work lost.
+- **Workaround:** Ran `npm run mutation:verify -- docs/audits/<ID>-mutants.json` in a per-spec loop (`82/82 [OK]`, `0 INVALID`, ~116 s total).
+- **Suspected cause:** `scripts/mutation-precheck.mjs` accepts a single positional spec while the PERF-2 handoff prompt aggregated all 9 specs in one command.
+- **Proposed fix:** `scripts/mutation-precheck.mjs` → accept multiple spec paths in one invocation, or handoff template → state one-spec-per-invocation loop for `mutation:verify`.
+- **Status:** open
+
+### 2026-12-26 | PERF-2 | minor | tests
+- **Agent:** worker · dsh (deepseek-flash)
+- **Task:** Run the Intel Chrome CDP performance acceptance checks (`1920x1080` DPR 2) on `f10-rc-lowpass` Step 2.
+- **Friction:** The first CDP run measured paused Scope `ScriptDuration = 15.72 ms/s` (gate `<= 15`) and running `8,192 + Ghost` `ScriptDuration = 7.448 ms/frame` (gate `<= 5.5`) after a 160 s ring fill; gating idle `#hud-zoom` recomputation behind `renderedOverlay || submittedGpuWork` and skipping idle `camera.stepAnimation` then produced `8.38 ms/s` and `4.112 ms/frame` on the next 175 s ring-fill run (all thresholds pass).
+- **Impact:** One extra ~3 min CDP fill/verify cycle; no code churn beyond the idle-frame gating.
+- **Workaround:** Gated `#hud-zoom` work and `camera.stepAnimation` on rendered/dirty or animating state, then reran the disposable CDP check from a fresh browser session.
+- **Suspected cause:** Paused frame loop still ran `#hud-zoom` lookup/`computeSafeRect`/`zoomRel` every rAF; full-ring running `ScriptDuration` also showed host/GC run-to-run variance between the two runs.
+- **Proposed fix:** `.agent/tmp/phase-<ID>-handoff.md` (PERF-2 D4) → explicitly require gating `#hud-zoom` recompute behind dirty latches and note that the full-ring CDP measurement needs a warm-up/GC settle window for stable `ScriptDuration`.
+- **Status:** open

@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/UX-1-mutants.json",
   "mutantsSha256": "405f59775a0a15aa6cd7543840b60fa17d11efa282c3534c2b3528698184640c",
-  "gitHead": "c052369dfb68e93d71d32187b04f6f710e8ef4d7",
-  "updatedAt": "2026-12-26T01:48:22.540Z",
+  "gitHead": "9191e20572e0bbdc4756fbad45767f0794e94b6e",
+  "updatedAt": "2026-12-26T20:01:36.592Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -86,7 +86,7 @@
       ]
     },
     "hardened": {
-      "timestamp": "2026-12-26T01:48:22.540Z",
+      "timestamp": "2026-12-26T20:01:36.592Z",
       "typecheckRan": true,
       "counts": {
         "total": 6,
@@ -104,7 +104,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected '0.01 Hz' to be '0.005 Hz' // Object.is equality | at tests/ui/app.test.ts:449:43 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 7637
+          "durationMs": 8242
         },
         {
           "id": "X2",
@@ -115,7 +115,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/overlay.test.ts:569:7 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2259
+          "durationMs": 2399
         },
         {
           "id": "X3",
@@ -126,7 +126,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected [ { x: 460.7866666666667, …(3) } ] to deeply equal [ Array(3) ] | at tests/ui/storyboard.test.ts:508:32 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 6304
+          "durationMs": 7040
         },
         {
           "id": "X4",
@@ -137,7 +137,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/bandProfile.test.ts:345:7 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2436
+          "durationMs": 2550
         },
         {
           "id": "X5",
@@ -148,7 +148,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected \"spy\" to be called with arguments: [ '50 t/div | Avg 64 steps', …(2) ] | | Received: |",
-          "durationMs": 1897
+          "durationMs": 2415
         },
         {
           "id": "X6",
@@ -159,7 +159,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected { isGuidedStudent: false, …(1) } to deeply equal { isGuidedStudent: true, …(1) } | at tests/ui/ux1-desktop.test.ts:50:20 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2723
+          "durationMs": 3320
         }
       ]
     }
