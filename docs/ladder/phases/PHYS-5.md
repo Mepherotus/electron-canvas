@@ -8,7 +8,7 @@
 * **Depended On By (Downstream):** `6C`, `8.1`
 * **Mutation Regression:** `GPU-ONLY-1`, `GPU-ONLY-2`, `PHYS-0D`, `PHYS-1A`, `PHYS-1B1`, `PHYS-1B2`, `PHYS-1C`, `PHYS-2A`, `PHYS-2B`, `PHYS-3`
 * **Functional Description:**
-  * **Operator-approved scope (`1D-C` + `DEBT-18` + `G0_planar_8ion` + `Option 1G-A`, locked 2026-12-27; closes `DEBT-17` and `DEBT-18`):**
+  * **Operator-approved scope (`1D-C` + `DEBT-18` + `G0_planar_8ion` + `Option 1G-A` + `DEBT-20` + `Option DEBT-21-A`, locked 2026-12-27; closes `DEBT-17`, `DEBT-18`, `DEBT-20`, and `DEBT-21`):**
     * **Hard scope boundaries:** **`0` diff lines** in `src/ui/experiments.ts`, `lessons/*.json`, `src/ui/painter.ts`, `src/ui/bandProfile.ts`, and `index.html` (Phase `6C` owns authoring the `L10` `f9-mosfet-transistor` storyboard and `mosfet` stamp prefab); `DEFAULT_MATERIALS`, `DEFAULT_WORLD`, and `CANONICAL_LESSON_WORLD` remain frozen; `WGSL_PUSH` and `WGSL_BONDS` stay at **`8 / 8` storage buffers** (`0` added bindings); diagnostic Mehrstellen `phi` keeps **zero feedback** into `push.ts`, `bonds.ts`, or `E`; and zero global topology sniffing (`hasDiode`, `isReverseBias`, P/N centroids) or material-ID (`3`/`4`/`5`) branching is permitted.
     * **Root Cause 1 (`DEBT-17` Part 1 — Discontinuous cell-face homojunction barrier):** previously, `transitionDelta` (`src/webgpu/stages/push.ts`) treated the `+1.30 eV` (`5.2 k_B T` at `T = 0.25 eV`) `Donor <-> Silicon` and `Silicon <-> Acceptor` conduction-band steps as a zero-width impulse in `crossBarrier4Mom` at integer cell faces, reflecting `99.45%` of thermal `Donor` electrons before lateral Gate-induced electric fields inside the channel could lower the saddle. Replace discrete `Semiconductor <-> Semiconductor` face jumps for **`bound == 0u` free conduction electrons** with a strictly local, species-agnostic, upward-only $C^1$ polynomial Hermite band-offset potential $U_{\text{band}}(x, y)$ (`BAND_COLLAR_WIDTH = 0.22`) strictly over uncompensated real semiconductor host codes `isSemiconductorCode(hc)` (`0 < hc <= 8`, `bondSlots > 0 && bondStiffness > 0 && bindingEnergy < 3.5`, reading live `matEnergyOffset(u32(hc))`), while **excluding virtual compensated `hc == 9`** (`nSparse == pSparse > 0`, e.g. junction column `i = 35` in `L08` `f8-pn-diode`), where $U_{\text{band}}$ remains flat at `1.35 eV` with $\mathbf{F}_{\text{band}} = (0, 0)$ so `L08` `5 | 9 | 4` stays `0`-ULP unperturbed (`iFwdMean = +0.30445 A`, `iRevMean = -0.01083 A < 0.020 A`, `currRatio = 28.10x`, `condRatio = 12.97x`, `crossRatio = 7.00x`). Keep `bound == 1u` valence electrons on `nucBandOffset(nA)` / `siteStepOffset` and preserve `PHYS-2B`'s `blocksCrossInterfaceValence` (`src/webgpu/stages/bonds.ts:265`, `P3`) verbatim.
     * **Root Cause 2 (`DEBT-17` Part 2 — Sequential P-body depletion balance & buried-apron isolation):** on `G0_ExactA_y25`, dense `stride = 1` `Acceptor` accumulated $Q_{\text{dep}} = -16 e$ (drooping sequential `I_DS` to `-0.0257 A`), while buried `[24, 30) x [19, 21)` and `[40, 46) x [19, 21)` semiconductor aprons shunted `+0.070 A` around the closed `0 V` channel and sank `+7 V` Drain electrons. Lock **`G0_planar_8ion`** (`70x40`, `V_DS = +6.0 V`, `V_GS,ON = +7.0 V` inside existing `#slider-gate-voltage` `[-4, +8] V`, `warmSteps = 1_600` matching `f8-pn-diode`), placing a planar `10 x 4` P-Well `[30, 40) x [19, 23)` (`Silicon` host with `8` sparse `Acceptor` ions at `j in {19, 21} x i in {31, 34, 37, 39}` so `40 / 40` P-Well cells resolve via `effectiveHostCode` to `code 5` = `2.65 eV`, `20 / 20` channel cells `[30, 40) x [23, 25)` stay `code 3` = `1.35 eV`, and $|Q_{\text{dep,max}}| \le 8 e$) flanked by `Vacuum` at `[24, 30) x [19, 21)` and `[40, 46) x [19, 21)` with `Source Metal` Ohmic P-body tie `[24, 35) x [17, 19)` and Source-pad-centered `V_gs (10, 21) -> (35, 28.5)`.
@@ -90,75 +90,180 @@
   * **4. Pre-Authored `docs/audits/PHYS-5-mutants.json` (`M1`–`M8`) & ADR Amendments:**
     * Pre-authored on disk by Elephant (`8/8 OK` verified in disposable PoC across snippet, TypeScript, and Dawn WGSL compilation alongside all `10` `Mutation Regression` specs; `0` `target_test_reads_source`).
     * Append dated `## Amendment (December 2026) — ...` sections to `docs/adr/0005-non-particle-holes-as-bond-vacancies.md` (documenting `1D-C` `BAND_COLLAR_WIDTH` by symbol & file path without quoting raw tuned numeric literals, `isSemiconductorCode` exclusion of virtual compensated `code 9`, `bound == 0u` restriction, universal clamped `faceTransitionDelta`, and `G0_planar_8ion` `effectiveHostCode == 5` P-Well vs `L08` `code 9` junction column), `docs/adr/0018-explicit-solver-regime-configuration.md` (superseding `ADR-0018`'s `PHYS-2B` discrete `Semiconductor <-> Semiconductor` `transitionDelta` clause in favor of `1D-C` continuous $U_{\text{band}}$ + `faceTransitionDelta`), and `docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md` (documenting `DEBT-18` half-plane `recordCrossing` / `CrossingCounter.record` telescoping and companion `d >= 0` / `d < 0` bound-carrier indicators).
+  * **5. `DEBT-20` (Landed in `fef1945`) & `Option DEBT-21-A` `0`-ULP D3D12 `DXC` WGSL De-Inlining + `25`-Step FIFO `V14` Staging:**
+    * **`DEBT-20` (`fef1945`, keep intact):** `runTier1BondsV14Job` keeps `0..2,000`-step conservation untouched across all `12` `V14` jobs, and on all `3` `MADM` seeds runs `stepDrained(smokeGpu, 2000, 100)` -> `(cWarm, polWarm)` + `stepDrained(smokeGpu, 8000, 200)` -> `(cEnd, polEnd)` with `madmCrossFaceBoundPolarization(smokeState, snap, 8.0)` (`(bound === Bound && hostSiteX >= 8.0 && x <= 8.0) - (bound === Bound && hostSiteX < 8.0 && x > 8.0)`), asserting `madmMeanI < 0.02 A` across all `3` `MADM` seeds (`[0, 0, 0] A` measured on RTX).
+    * **`DEBT-21` Part A — `0`-ULP `Object.is`-Identical WGSL De-Inlining (`src/webgpu/stages/push.ts`, `src/webgpu/stages/bonds.ts`, `src/webgpu/evaluators.ts`; `11/11` mutant specs `0 INVALID`, Dawn cold create `9.2 s -> 1.1 s` [`8.08x`], `20/20` scalars `Object.is` identical to `ac4a95e`):**
+      1. **1D `effectiveHostCode` loop (`push.ts` & `bonds.ts`):** replace the nested 2D `for (var dj = -1..1) { for (var di = -1..1) { ... } }` loop inside `effectiveHostCode` with:
+         ```wgsl
+         for (var k: i32 = 0; k < 9; k = k + 1) {
+           if (k == 4) { continue; }
+           let di = (k % 3) - 1;
+           let dj = (k / 3) - 1;
+           let sd = isSparseDopantIon(i + di, j + dj);
+           if (sd > 0) { nSparse = nSparse + 1; }
+           else if (sd < 0) { pSparse = pSparse + 1; }
+         }
+         ```
+      2. **Interior `[0.22, 0.78]^2` plateau early exit & single-call-site neighbor loop (`push.ts`, `bonds.ts`, `evaluators.ts`):**
+         * In `posBandOffset` (`src/webgpu/stages/bonds.ts`), add `if (dx >= BAND_COLLAR_WIDTH && dy >= BAND_COLLAR_WIDTH) { return eSelf; }` immediately after `let dy = min(fy, 1.0 - fy);`, keeping **`M5`** (`let m10 = max(eSelf, semiNeighborOffset(ci + sx, cj));\n  let m01 = max(eSelf, semiNeighborOffset(ci, cj + sy));`) single-match verbatim.
+         * In `posBandOffsetTs` (`src/webgpu/evaluators.ts`), add `if (dx >= BAND_COLLAR_WIDTH && dy >= BAND_COLLAR_WIDTH) return eSelf;` immediately after `const dy = Math.min(fy, 1 - fy);`, keeping **`M6`** single-match verbatim.
+         * In `bandOffsetInCell` and `bandForceAt` (`src/webgpu/stages/push.ts`), check bounds first, early-exit `if (dx >= BAND_COLLAR_WIDTH && dy >= BAND_COLLAR_WIDTH)` (`return eSelf;` / `return vec2<f32>(0.0, 0.0);` — checking `dx`/`dy` even before `effectiveHostCode(ci, cj)` in `bandForceAt`!), avoid calling `effectiveSiteOffset` a second time when `!isSemiconductorCode(hc)` in `bandOffsetInCell`, and fold the 3 neighbor lookups into `1` `semiNeighborOffset` call site (`M3` preserved verbatim):
+           ```wgsl
+           var m10 = eSelf;
+           var m01 = eSelf;
+           var m11 = eSelf;
+           for (var nb: i32 = 0; nb < 3; nb = nb + 1) {
+             if (nb == 0 && ux == 0.0) { continue; }
+             if (nb == 1 && uy == 0.0) { continue; }
+             if (nb == 2 && (ux == 0.0 || uy == 0.0)) { continue; }
+             let ni = select(ci, ci + sx, nb != 1);
+             let nj = select(cj, cj + sy, nb != 0);
+             let eNbr = semiNeighborOffset(ni, nj);
+             if (nb == 0) { m10 = max(eSelf, eNbr); }
+             else if (nb == 1) { m01 = max(eSelf, eNbr); }
+             else { m11 = max(max(m10, m01), eNbr); }
+           }
+           if (ux == 0.0 || uy == 0.0) {
+             m11 = max(m10, m01);
+           }
+           ```
+      3. **Single-call-site `faceTransitionDelta` in `crossMaterialBoundary` (`src/webgpu/stages/push.ts`, `7 -> 1` sites):** remove `handleXCrossing` and `handleYCrossing`, and replace the `if (crossedX && !crossedY) ...` + post-branch `stepFinal` blocks in `crossMaterialBoundary` with `1` `for (var passIdx: i32 = 0; passIdx < 3; passIdx = passIdx + 1)` loop calling `faceTransitionDelta` once (`M1`, `M2`, `M4`, `M7`, and all `PHYS-1A`/`1C`/`2A`/`2B` snippets stay single-match):
+         ```wgsl
+         let xFirst = crossedX && (!crossedY || tx <= ty);
+         let stepCount = select(1, 2, crossedX && crossedY);
+         for (var passIdx: i32 = 0; passIdx < 3; passIdx = passIdx + 1) {
+           if (passIdx >= stepCount && passIdx < 2) { continue; }
+           var doX = false;
+           var iFrom = iOld;
+           var jFrom = jOld;
+           var iTo = iNew;
+           var jTo = jNew;
+           var facePos = vec2<f32>(xEdge, yEdge);
+           if (passIdx == 2) {
+             let iFinal = i32(floor(pv.pos.x));
+             let jFinal = i32(floor(pv.pos.y));
+             if (iFinal == iOld || jFinal == jOld) { continue; }
+             iTo = iFinal;
+             jTo = jFinal;
+           } else {
+             doX = select(!xFirst, xFirst, passIdx == 0);
+             if (doX) {
+               jTo = jFrom;
+               facePos = vec2<f32>(xEdge, yAtX);
+               if (passIdx == 1) {
+                 let jInter = i32(floor(pv.pos.y));
+                 jFrom = jInter;
+                 jTo = jInter;
+                 let yAtX2 = select(yAtX, clamp(2.0 * yEdge - yAtX, f32(jOld), oneUlpBelow(f32(jOld + 1))), jInter == jOld);
+                 facePos = vec2<f32>(xEdge, yAtX2);
+               }
+             } else {
+               iTo = iFrom;
+               facePos = vec2<f32>(xAtY, yEdge);
+               if (passIdx == 1) {
+                 let iInter = i32(floor(pv.pos.x));
+                 iFrom = iInter;
+                 iTo = iInter;
+                 let xAtY2 = select(xAtY, clamp(2.0 * xEdge - xAtY, f32(iOld), oneUlpBelow(f32(iOld + 1))), iInter == iOld);
+                 facePos = vec2<f32>(xAtY2, yEdge);
+               }
+             }
+           }
+           let delta = faceTransitionDelta(iFrom, jFrom, iTo, jTo, facePos);
+           if (passIdx == 2) {
+             let deltaFinal = max(0.0, delta);
+             if (deltaFinal > initialEkin) {
+               pv.vel.x = -pvIn.vel.x;
+               pv.vel.y = -pvIn.vel.y;
+               pv.pos.x = reflectIntoCell(pv.pos.x, iOld);
+               pv.pos.y = reflectIntoCell(pv.pos.y, jOld);
+             }
+           } else {
+             let saddle = contactSaddleBoost(iFrom, jFrom, iTo, jTo);
+             if (delta != 0.0 || saddle != 0.0) {
+               let nHat = select(vec2<f32>(0.0, select(-1.0, 1.0, pv.vel.y >= 0.0)), vec2<f32>(select(-1.0, 1.0, pv.vel.x >= 0.0), 0.0), doX);
+               let step = crossBarrier4Mom(pv.vel, nHat, delta, saddle, m);
+               pv.vel = step.vel;
+               if (step.reflected != 0u) {
+                 if (doX) { pv.pos.x = reflectIntoCell(2.0 * xEdge - pv.pos.x, iFrom); }
+                 else { pv.pos.y = reflectIntoCell(2.0 * yEdge - pv.pos.y, jFrom); }
+               }
+             }
+           }
+         }
+         ```
+      4. **Hoist loop-invariant `eCaptureFreeBase` in `captureChoose` (`src/webgpu/stages/bonds.ts`):** immediately after `let siteI = i32(floor(e.pos.x));\n  let siteJ = i32(floor(e.pos.y));\n  let r = 1;` (keeping `PHYS-2B:P17` and `PHYS-3:U9` exact single-match!), compute `let eCaptureFreeBase = posBandOffset(e.pos) + localCoreEnergy(e.pos) - fermiDeltaCapture(e.pos, e.oldPos);`, and inside the `(sj, si, dir, sub)` loop replace `let uFreeCand = (posBandOffset(e.pos) - nucBandOffset(nA)) + localCoreEnergy(e.pos) - fermiDeltaCapture(e.pos, e.oldPos);` with `let uFreeCand = eCaptureFreeBase - nucBandOffset(nA);`.
+    * **`DEBT-21` Part B — `25`-Step FIFO Staging & Staggered `V14` LPT Costs (`tests/long/helpers/lessonContractsCollect.ts`, `8`-worker RTX `12`-job `V14` `2,004.9 -> 427.4` worker-s / `63.9 s` pool):**
+      1. Import `unpackElectrons, unpackNuclei, type ElectronArrays, type NucleusArrays` from `'../../../src/webgpu/layout.js'`.
+      2. In `planContractJobs()` under `if (cfg.includeTier1BondsV14)`, set per-(geometry, seedIndex) `estimatedCostSteps` via:
+         `const v14Costs: Record<Tier1BondsGeometry, readonly [number, number, number]> = { 'Metal|Si': [42_000, 9_600, 7_000], MADM: [18_000, 14_500, 10_800], NP: [8_200, 6_000, 5_000], 'Si|Ins': [4_500, 4_100, 3_700] };`
+         (`Metal|Si` seed 1 stays `42_000` so `tests/gpu/lesson-contracts-collect.test.ts` lines `144` and `430` pass `9/9` with `0` edits!).
+      3. In `runTier1BondsV14Job`, allocate **1** persistent `GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ` `staging` buffer of size `Math.max(4, 25 * stepStride)` (**always calling `staging.destroy()` in a `finally` block**), where each of the `V14_BATCH_STEPS = 25` step slots packs 4-byte-aligned `(beforeE, beforeN, afterE, afterN, afterSlotOcc, afterFieldEB, afterRho)`. Across `baseStep = 0, 25, ..., 1975`, submit `25` iterations of `gpu.runStages(['push'])` -> copy `(electrons, nuclei)` -> `gpu.runStages(['bondEvents'])` -> copy `(electrons, nuclei)` (+ `(slotOccupant, fieldEB, rho)` when `step <= 50 || step % 25 === 0`) -> `gpu.runStages(['deposit'])`, then perform **1** sequential `await staging.mapAsync(GPUMapMode.READ)` (`staging.unmap()` in `finally`), unpack and evaluate `momentumOf` on all `2,000` steps, `snapshotEnergy` + `snapshotTotalCharge` on all `step <= 50 || step % 25 === 0`, and `Si|Ins` `oxideFreeCount` at `step === 2000`, followed by the `DEBT-20` `MADM` `smokeGpu` block.
 * **Prompt Metadata:**
   * **Model:** `DeepSeek 4.1 Flash` | **Mode:** `Normal` | **Effort:** `Max` | **Budget:** `< 160 tasks`
 * **Prompt for the Implementation Agent:**
   ```markdown
-  Read this handoff file (the Worker Contract and Phase PHYS-5, including every `[Handoff Note]`) and implement **Phase PHYS-5: MOSFET Surface-Channel Barrier Coupling, Depletion Balance & Telescoping Crossing Counters** (closing `DEBT-17` and `DEBT-18`).
+  Read this handoff file (the Worker Contract and Phase PHYS-5, including every `[Handoff Note]`) and complete **Phase PHYS-5: MOSFET Surface-Channel Barrier Coupling, Depletion Balance & Telescoping Crossing Counters** from current `HEAD` (`fef1945`, implementing Operator-approved **Option `DEBT-21-A`** and closing `DEBT-17`, `DEBT-18`, `DEBT-20`, and `DEBT-21`).
 
   Hard boundaries:
-  - **`0` diff lines** in `src/ui/experiments.ts`, `lessons/*.json`, `src/ui/painter.ts`, `src/ui/bandProfile.ts`, and `index.html`; keep `DEFAULT_MATERIALS`, `DEFAULT_WORLD`, `CANONICAL_LESSON_WORLD`, Dawn `8 / 8` storage-buffer limits, `PHYS-1C` `C1` (`src/webgpu/stages/push.ts`), and `PHYS-2B` `P3` (`blocksCrossInterfaceValence` in `src/webgpu/stages/bonds.ts`) untouched.
-  - **`0` hand edits** to `docs/ladder/**` or `docs/KNOWN-INCONSISTENCIES.md` (use CLI `ladder start`, `ladder debt close`, `ladder note 6C`, and `ladder done PHYS-5` only; check `Depended On By` before any `ladder note` and note only `6C`).
-  - Log test/gate runs to `/tmp/ec-phys5-*.log` (never pipe through `| tail`). Record `BASE_HEAD="$(git --no-optional-locks rev-parse HEAD)"` before editing.
+  - **Do NOT revert `ac4a95e` or `fef1945`!** Preserve all landed `1D-C`, `DEBT-18`, `G0_planar_8ion` (`test:long:rtx:mosfet`), `DEBT-20` (`MADM` warm-baseline + cross-face bound polarization), ADR amendments, and unit/Dawn tests already in `HEAD`.
+  - **`0` diff lines** in `src/ui/experiments.ts`, `lessons/*.json`, `src/ui/painter.ts`, `src/ui/bandProfile.ts`, `index.html`, `docs/audits/PHYS-5-mutants.json` (`M1`–`M8`), and `tests/gpu/lesson-contracts-collect.test.ts`; keep `DEFAULT_MATERIALS`, `DEFAULT_WORLD`, `CANONICAL_LESSON_WORLD`, Dawn `8 / 8` storage-buffer limits, `PHYS-1C` `C1`, and `PHYS-2B` `P3` (`blocksCrossInterfaceValence`) untouched.
+  - **`0` hand edits** to `docs/ladder/**` or `docs/KNOWN-INCONSISTENCIES.md` (use CLI `ladder start`, `ladder debt close`, `ladder note`, and `ladder done PHYS-5` only; note downstream `6C` only — never `8.1`).
+  - Log test/gate runs to `/tmp/ec-phys5-*.log` (never pipe through `| tail`). Run `npx tsx scripts/ladder.ts start PHYS-5 --no-clip` first.
 
-  **Step 1 — `1D-C` Real-Host Band Collar & `DEBT-18` Half-Plane Crossings (`src/`)**
-  1. Read module headers of `src/webgpu/stages/push.ts`, `src/webgpu/stages/bonds.ts`, `src/webgpu/evaluators.ts`, and `src/sim/diagnostics.ts`, and inspect `docs/audits/PHYS-5-mutants.json` (`M1`–`M8`).
-  2. In `src/webgpu/stages/push.ts` (updating `@scope` and `@invariants` in the module header):
-     - Add `const BAND_COLLAR_WIDTH: f32 = 0.22;`, `semiNeighborOffset` (exact `M3` snippet returning `-1e30` for out-of-bounds or `!isSemiconductorCode(hc)` — excluding virtual `hc == 9`), `bandOffsetInCell(ci, cj, pos)` (pure `matEnergyOffset`, never `fermiSiteDeficit`; `fx = clamp(pos.x - f32(ci), 0.0, 1.0)`, `fy = clamp(pos.y - f32(cj), 0.0, 1.0)`), and `bandForceAt(pos)`.
-     - In `transitionDelta`, keep `PHYS-1C` `C1` verbatim and insert `if (isSemiconductorCode(mFrom) && isSemiconductorCode(mTo)) { return 0.0; }` (`M1`) right after `if (mFrom == mTo) { return 0.0; }`.
-     - Add `faceTransitionDelta(iFrom, jFrom, iTo, jTo, facePos)` (exact `M4` snippet when `isSemiconductorCode(mFrom) != isSemiconductorCode(mTo)` after `if (base >= 1e20) { return base; }`), thread `yCross`/`xCross` into `handleXCrossing`/`handleYCrossing` and `crossMaterialBoundary` (with reflected-axis `xAtY2`/`yAtX2`, and `if (iFinal != iOld && jFinal != jOld)` keeping `let deltaFinal = max(0.0, stepFinal); if (deltaFinal > initialEkin)` with `pv.vel = -pvIn.vel` and both `reflectIntoCell` clamps), and add `fe = fe + bandForceAt(e.pos);` (`M2`) at the end of the `else if (e.bound == 0u)` block in `pushElectrons`.
-     - Replace `recordCrossing` (`:618`) with the `DEBT-18` half-plane sign-transition rule (`M7`: `let crossPos = dOld < 0.0 && dNew >= 0.0; let crossNeg = dOld >= 0.0 && dNew < 0.0;`, `u in [0.0, 1.0]`).
-  3. In `src/webgpu/stages/bonds.ts` (updating `@invariants`), replace `posBandOffset(pos)` (`:246`) with the identical `BAND_COLLAR_WIDTH = 0.22` + `semiNeighborOffset` upward Hermite collar (`M5`), leaving `nucBandOffset` and `blocksCrossInterfaceValence` untouched. Run `npx tsx scripts/wgsl-check.ts`.
-  4. In `src/webgpu/evaluators.ts` (updating `@invariants` line 8 from `siteStepOffsetTs` to `posBandOffsetTs` for free electrons), add `BAND_COLLAR_WIDTH = 0.22`, `semiNeighborOffsetTs`, and `posBandOffsetTs` (`M6`) and use `posBandOffsetTs` for free electrons in both `snapshotEnergy` and `subBoxEnergyAndBathPower`.
-  5. In `src/sim/diagnostics.ts` (updating `@invariants`), update `CrossingCounter.record` (`:122`) to the `DEBT-18` half-plane sign-transition rule (`M8`).
-  6. Append dated `## Amendment (December 2026) — ...` sections to `docs/adr/0005-non-particle-holes-as-bond-vacancies.md`, `docs/adr/0018-explicit-solver-regime-configuration.md`, and `docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md` (citing `BAND_COLLAR_WIDTH` by symbol & file path without raw tuned numeric literals).
+  **Step 1 — `DEBT-21` `0`-ULP WGSL D3D12 De-Inlining & `25`-Step FIFO `V14` Staging (Commit 1 on Top of `fef1945`)**
+  1. Read module headers of `src/webgpu/stages/push.ts`, `src/webgpu/stages/bonds.ts`, `src/webgpu/evaluators.ts`, and `tests/long/helpers/lessonContractsCollect.ts`, and verify Architectural §5 above.
+  2. In `src/webgpu/stages/push.ts` (`0` physics or mutant-snippet changes):
+     - Flatten `effectiveHostCode`'s nested `dj`/`di` loop into `for (var k: i32 = 0; k < 9; k = k + 1)` (`if (k == 4) { continue; }`, `let di = (k % 3) - 1;`, `let dj = (k / 3) - 1;`).
+     - In `bandOffsetInCell` and `bandForceAt`, add the interior `[0.22, 0.78]^2` plateau early exit (`if (dx >= BAND_COLLAR_WIDTH && dy >= BAND_COLLAR_WIDTH)`) before neighbor `effectiveHostCode` lookups (and before `effectiveHostCode(ci, cj)` in `bandForceAt`), inline the non-semiconductor fallback in `bandOffsetInCell` without re-calling `effectiveSiteOffset(ci, cj)`, and fold the 3 neighbor lookups into `for (var nb: i32 = 0; nb < 3; nb = nb + 1)` calling `semiNeighborOffset` at `1` call site (keeping `M3` verbatim).
+     - Remove `handleXCrossing` and `handleYCrossing`, and fold `crossMaterialBoundary`'s axis crossings and diagonal `iFinal != iOld && jFinal != jOld` corner check into `for (var passIdx: i32 = 0; passIdx < 3; passIdx = passIdx + 1)` with **`1` `faceTransitionDelta` call site** (preserving `yAtX2`/`xAtY2` reflected-axis clamping, `let deltaFinal = max(0.0, delta); if (deltaFinal > initialEkin)` with `pv.vel = -pvIn.vel` + `reflectIntoCell` on both axes, and `M1`, `M2`, `M4`, `M7` single-match).
+  3. In `src/webgpu/stages/bonds.ts`:
+     - Flatten `effectiveHostCode`'s `3x3` loop into `for (var k: i32 = 0; k < 9; k = k + 1)` (`if (k == 4) { continue; }`).
+     - In `posBandOffset`, add `if (dx >= BAND_COLLAR_WIDTH && dy >= BAND_COLLAR_WIDTH) { return eSelf; }` right after `let dy = min(fy, 1.0 - fy);` (keeping `M5` verbatim).
+     - In `captureChoose`, keep `let siteI = i32(floor(e.pos.x));\n  let siteJ = i32(floor(e.pos.y));\n  let r = 1;` verbatim (`PHYS-2B:P17`, `PHYS-3:U9`), hoist `let eCaptureFreeBase = posBandOffset(e.pos) + localCoreEnergy(e.pos) - fermiDeltaCapture(e.pos, e.oldPos);` immediately below `let r = 1;`, and replace the inner-loop `uFreeCand` expression with `let uFreeCand = eCaptureFreeBase - nucBandOffset(nA);`.
+  4. In `src/webgpu/evaluators.ts`:
+     - In `posBandOffsetTs`, add `if (dx >= BAND_COLLAR_WIDTH && dy >= BAND_COLLAR_WIDTH) return eSelf;` right after `const dy = Math.min(fy, 1 - fy);` (keeping `M6` verbatim).
+  5. In `tests/long/helpers/lessonContractsCollect.ts` (preserving `DEBT-20`'s `madmCrossFaceBoundPolarization` and 3-seed `MADM` `smokeGpu` block intact):
+     - Import `unpackElectrons, unpackNuclei, type ElectronArrays, type NucleusArrays` from `'../../../src/webgpu/layout.js'`.
+     - In `planContractJobs()` under `if (cfg.includeTier1BondsV14)`, stagger `estimatedCostSteps` via `v14Costs` (`'Metal|Si': [42_000, 9_600, 7_000]`, `MADM: [18_000, 14_500, 10_800]`, `NP: [8_200, 6_000, 5_000]`, `'Si|Ins': [4_500, 4_100, 3_700]`).
+     - In `runTier1BondsV14Job`, batch `V14_BATCH_STEPS = 25` `(before, after)` step copies per `await staging.mapAsync(GPUMapMode.READ)` on `1` persistent `COPY_DST | MAP_READ` buffer (`staging.unmap()` in inner `finally` and **`staging.destroy()` in outer `finally`**), checking `momentumOf` across all `2,000` steps, `snapshotEnergy` + `snapshotTotalCharge` on `step <= 50 || step % 25 === 0`, and `Si|Ins` `oxideFreeCount` at `step === 2000`.
+  6. Run pre-commit verification & refresh shifted `docs/generated/` line anchors (CRITICAL before RTX & mutation gates; report wall times + `loadavg`):
+     - `npx tsx scripts/wgsl-check.ts`
+     - `npm run headers:audit`
+     - `npm run graph:docs && npm run graph:docs -- --check`
+     - `npm run typecheck && npm test` (`<= 44 s` idle)
+     - `npm run build`
+     - `npm run test:gpu:ci` (`<= 100 s` idle)
+     - `bash scripts/test-gpu.sh` (`<= 240 s` idle)
+     - `for s in PHYS-5 GPU-ONLY-1 GPU-ONLY-2 PHYS-0D PHYS-1A PHYS-1B1 PHYS-1B2 PHYS-1C PHYS-2A PHYS-2B PHYS-3; do npm run mutation:verify -- "docs/audits/${s}-mutants.json" || exit 1; done`
+  7. Stage ONLY `src/ tests/ docs/generated/` (`0` `graphify-out/GRAPH_REPORT.md` or `docs/ladder/` files!) and commit **before** RTX & mutation gates so `gitHead` on all 11 hardened reports matches the final `src/` + `tests/` tree:
+     `git add src/ tests/ docs/generated/`
+     `GRAPH_HOOKS_SKIP=1 git commit -m "perf(PHYS-5): de-inline band-collar WGSL for D3D12 DXC and batch V14 staging"`
 
-  **Step 2 — Oracles (`M1`–`M8`), Companion Indicators & `test:long:rtx:mosfet`**
-  1. Add deterministic unit & Dawn GPU tests (updating module headers on every edited test file, including `@anti-scope`/`@invariants` of `tests/gpu/tier1-bonds.test.ts` to admit `PHYS-5` `1D-C` band-collar oracles):
-     - `tests/sim/diagnostics.test.ts` (adding SPDX + `@module` header; kills `M8`): 4-case exact-on-line `CrossingCounter(0, 5, 10, 5)` pass/bounce test (`4->5->6` => `+1`, `6->5->4` => `-1`, `4->5->4` => `0`, `6->5->6` => `0`, plus endpoint `u = 0` / `u = 1` and zero-length guard).
-     - `tests/gpu/diagnostics.test.ts` (kills `M7`): Pythagorean `(3, 4, 5)` zero-ULP `y === 5.0` GPU `recordCrossing` 4-case pass/bounce test on `12 x 12` `Metal [1, 11) x [1, 11)` (`{ ...DEFAULT_WORLD, c: 5.0, dx: 0.5, dt: 0.03125, coreRepulsion: 0, heatExchangeRate: 0, fermiPressure: 0 }`, zeroed motion/fields, isolated free electron `0` at `x = 5.5`, counter `(1, 5) -> (11, 5)`, `hosted` = count of active electrons with `y >= 5.0`):
-       - Upward pass (`y0 = 4.90625, vy = +3.0`): `gpu.runStages(['push'])`, assert `midSnap.electrons.y[0] === 5.0` and `(dc - dHosted) === 0`, second `push` to `5.09375` => net counter `+1` (`+2` under `M7`);
-       - Downward pass (`y0 = 5.09375, vy = -3.0`): Step 1 `y === 5.0`, Step 2 `4.90625` => net counter `-1` (`-2` under `M7`);
-       - Upward bounce (`y0 = 4.90625, vy = +3.0`): Step 1 `y === 5.0`, flip `vel.y` to `-3.0` via `device.queue.writeBuffer(gpu.state.buffers.electrons, 12, new Float32Array([-3.0]))`, Step 2 `4.90625` => net counter `0` (`dc - dHosted === 0`);
-       - Downward bounce (`y0 = 5.09375, vy = -3.0`): Step 1 `y === 5.0`, flip `vel.y` to `+3.0` at byte offset `12`, Step 2 `5.09375` => net counter `0` (`dc - dHosted === 0`).
-     - `tests/webgpu/evaluators.test.ts` (kills `M6`): closed-form `6 x 6` `3`-wide `Donor [0, 3) x [0, 6) | Silicon [3, 6) x [0, 6)` scene (`0` sparse ions) probing free electron at `(2.89, 2.5)` (`ux = 0.5, ax = 0.5 => U_band = 0.70 eV` vs plateau `(1.5, 2.5) => 0.05 eV`) on both `snapshotEnergy` and `subBoxEnergyAndBathPower` (`{ i0: 0, i1: 12, j0: 0, j1: 12 }` at `dx = 0.5`), plus separate `6 x 6` scenes for `Silicon [0, 3) x [0, 6) | Insulator [3, 6) x [0, 6)` at `(2.95, 2.5)` (`1.35 eV`) and `code 9` (`Silicon [0, 6) x [0, 6)` with sparse `Acceptor` at `(2, 2)` and sparse `Donor` at `(4, 2)` -> `(3, 2)` returns flat `1.35 eV` at `(3.95, 2.5)` and `(3.05, 2.5)`).
-     - `tests/gpu/tier1-bonds.test.ts` (fast `< 1 s` stage-isolated checks killing `M1`, `M2`, `M3`, `M4`, `M5`):
-       - Plateau-to-plateau homojunction crossing (matching `P10` `{ ...BOND_WORLD, dt: 0.005, fermiPressure: 0, coreRepulsion: 0, heatExchangeRate: 0 }`, `zeroMotion`, `isolateElectrons(state, [0])`, `gpu.runStages(['push'])`): `12 x 8` `Donor [2, 6) x [2, 6) | Silicon [6, 10) x [2, 6)` from `(4.5, 4.5, vx = 1.9, vy = 0)` over `300` `push` steps -> `after.electrons.x[0]! > 6.3` and `Math.abs(e1 - e0) < 1e-3` (kills `M1`, `M2`), plus `Donor [2, 6) x [2, 6) | Acceptor [6, 10) x [2, 6)` (`2.60 eV` step) from `(4.5, 4.5, vx = 2.6, vy = 0)` over `300` `push` steps -> `x > 6.3` and `Math.abs(e1 - e0) < 2e-3`.
-       - `Acceptor | code 9 | Donor` & `Silicon | Insulator` zero-bleed (`{ ...BOND_WORLD, fermiPressure: 0, coreRepulsion: 0, heatExchangeRate: 0 }`, `zeroMotion`, `isolateElectrons(state, [0])`; kills `M3`): `12 x 8` `Silicon [1, 11) x [1, 7)` with sparse `Acceptor` ions at `(4, 2), (4, 4), (4, 6)` and sparse `Donor` ions at `(6, 2), (6, 4), (6, 6)` (so column `i = 5` resolves to `code 9` = `1.35 eV` while `(6, 4)` is `Donor` = `0.05 eV`), `freeAt(state, 0, 6.08, 4.5, 0, 0)`, 1 `push` step -> `|vx| < 1e-7 && |vy| < 1e-7`; and `12 x 8` `Silicon [2, 6) x [2, 6) | Insulator [6, 10) x [2, 6)`, `freeAt(state, 0, 5.92, 4.5, 0, 0)`, 1 `push` step -> `|vx| < 1e-7 && |vy| < 1e-7`.
-       - `Metal | Donor | Silicon` T-junction crossing (`{ ...BOND_WORLD, dt: 0.005, fermiPressure: 0, coreRepulsion: 0, heatExchangeRate: 0 }`, `zeroMotion`, `isolateElectrons(state, [0])`; kills `M4`): `12 x 10` scene with `Metal [2, 5) x [2, 8)`, `Donor [5, 9) x [2, 5)`, `Silicon [5, 9) x [5, 8)`, `freeAt(state, 0, 4.2, 4.90, 2.0, 0)` (`0.10` below `y = 5` `Donor | Silicon` face where `U_band(5+, 4.90) ≈ 0.794 eV`), `200` `push` steps onto `x > 5.3` plateau -> `Math.abs(e1 - e0) < 5e-3`.
-       - Single-event `Donor`-collar freeing & capture (`12 x 8` `Donor [2, 5) x [2, 6) | Silicon [5, 9) x [2, 6)`, `{ ...BOND_WORLD, fermiPressure: 0.6, coreRepulsion: 0.45, heatExchangeRate: 0 }`, `zeroMotion`; kills `M5`): freeing (`b = boundAt(state, 4, 4)`, `isolateElectrons(state, [b])`, `(x, y, vx, vy) = (4.86, 4.5, 2.6, 0)`, `gpu.refreshFreeDensity(); gpu.runStages(['bondEvents']);` -> `Free` and `|e1 - e0| < 1e-5`) and capture (`b = boundAt(state, 4, 4)`, `detachToFree(state, b)`, `isolateElectrons(state, [b])`, `(x, y, vx, vy) = (4.84, 4.5, -0.35, 0)`, `gpu.refreshFreeDensity(); gpu.runStages(['bondEvents']);` -> `Bound` and `|e1 - e0| < 1e-5`).
-     - `tests/gpu/tier1-bonds-ensemble.test.ts` (outside `test:gpu:ci` and `tier1-bonds` mutant runs): add a `200`-step 1-seed (`seed = 1`, `dt = 0.01`, `ENSEMBLE_WORLD`) closed `16 x 8` `Donor [2, 6) | Silicon [6, 10) | Acceptor [10, 14)` (`y in [1, 7)`) trilayer smoke asserting `max |E(t) - E_0| / |E_0| <= 0.02` and `|snapshotTotalCharge| < 1e-4`.
-  2. In `tests/long/helpers/lessonContractsCollect.ts` (updating `@scope` in the module header):
-     - Update `insulatorHostedCount` (`y < 7.125`), `l04BoundRightCount` (`x > 35`), and `rcHpBoundRightCount` (`x > 48`).
-     - Export `buildMosfet70x40Planar8IonScene(seed, vDs = 6.0): Scene`, `MOSFET_70X40_OPTIONS`, `Mosfet70x40WindowSummary`, and `Mosfet70x40Summary`, add `includeMosfet70x40?: boolean` (default `false`) and `mosfet70x40?: Mosfet70x40Summary | null` (`null` when disabled), and wire the `6` flat jobs (`mosfet70x40Steady` + `mosfet70x40Sequential` across seeds `1..3`, `warmSteps = 1_600`, `1_200` steady / `600` sequential window steps, `25`-frame mid-window oxide snapshot cadence).
-  3. Add `tests/long/mosfet-70x40.test.ts` (SPDX + `@module` header, enforcing Option `1G-A` Gates `(a)`–`(d)` from Architectural §3) and `"test:long:rtx:mosfet"` in `package.json`; update `tests/gpu/lesson-contracts-collect.test.ts` (`expect(directArtifact.mosfet70x40).toBeNull()` + `6`-job `MOSFET_70X40_OPTIONS` & `126`-job default unit assertions); and add the fast 1-seed Dawn `G0_planar_8ion` `80`-step (`V_GS = 0.0 V, vDs = 6.0`) plumbing/oxide/host-code smoke in `tests/gpu/lessons-tier2.test.ts`.
-  4. Run `npm run graph:docs`, `npm run headers:audit`, `npm run typecheck && npm test` (`<= 44 s` idle), `npm run test:gpu:ci` (`<= 100 s` idle), `bash scripts/test-gpu.sh` (`<= 240 s` idle), and `npm run build` (reporting host `loadavg`).
-  5. Verify all 11 mutant specs match & compile cleanly before committing:
-     `for s in PHYS-5 GPU-ONLY-1 GPU-ONLY-2 PHYS-0D PHYS-1A PHYS-1B1 PHYS-1B2 PHYS-1C PHYS-2A PHYS-2B PHYS-3; do npm run mutation:verify -- "docs/audits/${s}-mutants.json" || exit 1; done`
-  6. Stage implementation, ADRs, generated docs, and pre-authored mutant spec, then create Commit 1:
-     `git add src/ tests/ package.json docs/adr/ docs/generated/ docs/audits/PHYS-5-mutants.json`
-     `GRAPH_HOOKS_SKIP=1 git commit -m "feat: add smooth real-host semiconductor band collar and telescoping crossing counters"`
-
-  **Step 3 — Dual RTX Suites, Hardened Mutation Gate & Closeout (Commit 2)**
-  1. Run **both** RTX gates FIRST before mutation runs (so `gitHead` on all 11 mutation reports matches the verified tree; report wall times and host `loadavg`):
-     - `timeout 10m npm run test:long:rtx:mosfet` (`6` jobs, `<= 380 s` idle gate)
-     - `timeout 20m npm run test:long:rtx` (`126` jobs, `<= 1,100 s` idle gate)
-     On any red assertion or persistent idle-host timeout, do NOT alter seeds, geometry, or thresholds — record measured per-seed values via `npx tsx scripts/ladder.ts note PHYS-5 "..." --no-clip`, run `npx tsx scripts/ladder.ts status-set PHYS-5 BLOCKED --no-clip`, and stop.
+  **Step 2 — Idle-Host Dual RTX Suites, `11`-Spec Hardened Mutation Gate & 4-Debt Closeout (Commit 2)**
+  1. Wait until host 1-min `loadavg < 1.0`, then run **both** RTX gates sequentially (record elapsed wall times and start/end `loadavg`):
+     - `timeout 10m npm run test:long:rtx:mosfet` (`6/6` tests, `6` jobs, `<= 380 s` idle gate)
+     - `timeout 20m npm run test:long:rtx` (`77/77` tests, `126` jobs, `<= 1,100 s` idle gate)
+     On any red assertion or persistent idle-host timeout, do NOT alter seeds, geometry, or thresholds — record measured values via `npx tsx scripts/ladder.ts note PHYS-5 "..." --no-clip`, run `npx tsx scripts/ladder.ts status-set PHYS-5 BLOCKED --no-clip`, and stop.
   2. Run `npm run mutation:baseline -- docs/audits/PHYS-5-mutants.json` then `npm run mutation:hardened -- docs/audits/PHYS-5-mutants.json` (`8/8 KILLED`, `0 SURVIVED`, `0 INVALID`).
-  3. Run `npm run mutation:hardened` across all `10` `Mutation Regression` specs in `1–2`-spec batches (each batch comfortably `< 600 s`):
+  3. Run `npm run mutation:hardened` across all `10` `Mutation Regression` specs in `1–2`-spec batches (`< 600 s`/batch):
      `GPU-ONLY-1`, `GPU-ONLY-2`, `PHYS-0D`, `PHYS-1A`, `PHYS-1B1`, `PHYS-1B2`, `PHYS-1C`, `PHYS-2A`, `PHYS-2B`, `PHYS-3` (`0 SURVIVED`, `0 INVALID`).
-  4. Close both debts (filling `<rProbe>`, `<rExact>`, and `<s3OverSteady>` from live `artifacts/long/mosfet-70x40.json`), record 1-hop `6C` handoff note, mark `PHYS-5` DONE, refresh semantic graph & roadmap, and create Commit 2:
-     - `npx tsx scripts/ladder.ts debt close DEBT-17 --verification "Closed in PHYS-5: 1D-C real-host upward Hermite band collar (BAND_COLLAR_WIDTH=0.22, code 9 excluded) + planar 8-ion P-Well G0_planar_8ion passing 3-seed RTX test:long:rtx:mosfet Gates (a)-(d) (<rProbe>x probe, <rExact>x exact, <s3OverSteady>% Steady-DC Step 3 non-droop, 0 oxide leakage), coupled test:long:rtx, and 8/8 hardened PHYS-5 mutants" --no-clip`
+  4. Close **all four** `PHYS-5`-owned debts (filling `<rProbe>`, `<rExact>`, `<s3OverSteady>`, `<mosfetWallS>`, and `<longWallS>` from live runs), record 1-hop `6C` interface note + `PHYS-5` timing summary note, mark `PHYS-5` DONE, refresh roadmap & semantic graph, verify Stage C audit, update `docs/logs/WORKER-LOG.md`, and create Commit 2:
+     - `npx tsx scripts/ladder.ts debt close DEBT-17 --verification "Closed in PHYS-5: 1D-C real-host upward Hermite band collar (BAND_COLLAR_WIDTH=0.22, code 9 excluded) + planar 8-ion P-Well G0_planar_8ion passing 3-seed RTX test:long:rtx:mosfet Gates (a)-(d) (<rProbe>x probe, <rExact>x exact, <s3OverSteady>% Steady-DC Step 3 non-droop, 0 oxide leakage in <mosfetWallS> s <= 380 s), coupled test:long:rtx (<longWallS> s <= 1100 s), and 8/8 hardened PHYS-5 mutants" --no-clip`
      - `npx tsx scripts/ladder.ts debt close DEBT-18 --verification "Closed in PHYS-5: exact half-plane sign-transition rule in recordCrossing (src/webgpu/stages/push.ts) and CrossingCounter.record (src/sim/diagnostics.ts) + companion half-plane alignment in lessonContractsCollect.ts + 4-case GPU/CPU pass-bounce oracles and hardened mutants M7/M8" --no-clip`
+     - `npx tsx scripts/ladder.ts debt close DEBT-20 --verification "Closed in PHYS-5: V14 MADM 2,000-step warmup baseline + 8,000-step window with madmCrossFaceBoundPolarization subtraction passing 3/3 RTX seeds (< 0.02 A) while preserving 0..2,000-step closed-box conservation across all 12 V14 jobs" --no-clip`
+     - `npx tsx scripts/ladder.ts debt close DEBT-21 --verification "Closed in PHYS-5: 0-ULP Object.is-verified single-call-site WGSL de-inlining, 1D k=0..8 effectiveHostCode loop, interior-plateau early exit, and hoisted captureChoose eCaptureFreeBase + 25-step FIFO-staged runTier1BondsV14Job and staggered V14 LPT costs; test:long:rtx 77/77 in <longWallS> s <= 1100 s, test:long:rtx:mosfet 6/6 in <mosfetWallS> s <= 380 s, 11/11 hardened mutant specs 100% KILLED" --no-clip`
      - `npx tsx scripts/ladder.ts note 6C "PHYS-5 DONE interface: buildMosfet70x40Planar8IonScene(seed, vDs = 6.0): Scene & MOSFET_70X40_OPTIONS (test:long:rtx:mosfet) verified on 70x40 G0_planar_8ion (planar P-Well [30,40)x[19,23) with 8 Acceptor ions at j in {19,21} x i in {31,34,37,39}, Vacuum flanks [24,30)x[19,21) & [40,46)x[19,21), Source Metal tie [24,35)x[17,19), 2-cell Gate Oxide [28,42)x[25,27), V_gs (10,21)->(35,28.5), V_DS=+6.0 V, V_GS=0/+2/+7/+7 V, warmSteps=1600); promote into f9-mosfet-transistor, lessons/f9-mosfet-transistor.json, and painter.ts mosfet prefab in 6C." --no-clip`
+     - `npx tsx scripts/ladder.ts note PHYS-5 "Closeout gate ledger: npm test / test:gpu:ci / test-gpu.sh / test:long:rtx:mosfet (<mosfetWallS> s) / test:long:rtx (<longWallS> s) + loadavg + 11/11 hardened mutation specs KILLED (0 SURVIVED, 0 INVALID)." --no-clip`
      - `npx tsx scripts/ladder.ts done PHYS-5 --no-clip`
-     - `npm run roadmap && npm run roadmap -- --check && npx tsx scripts/ladder.ts validate --no-clip`
+     - `npm run roadmap && npm run roadmap -- --check`
      - `GRAPHIFY_NO_AUTO_REFRESH=1 npm run graph:semantic`
-     - Stage `docs/audits/PHYS-5-mutants.json`, `docs/audits/*-mutation-report.json`, `docs/ladder/`, `docs/KNOWN-INCONSISTENCIES.md`, `docs/ROADMAP.md`, `README.md`, `docs/logs/`, and `graphify-out/`, and commit `git commit -m "chore: record PHYS-5 hardened mutation reports and closeout"`.
+     - `npx tsx scripts/ladder.ts validate --no-clip && node scripts/audit-release.mjs --stage-c`
+     - Append closeout summary to `docs/logs/WORKER-LOG.md` (keeping existing friction notes intact), stage `docs/audits/*-mutation-report.json docs/ladder/ docs/KNOWN-INCONSISTENCIES.md docs/ROADMAP.md README.md docs/logs/WORKER-LOG.md graphify-out/` (never `artifacts/long/*` or `.agent/tmp/*`), and commit `git commit -m "chore(PHYS-5): record hardened mutation reports, debt closure, and closeout"`.
   ```
 * **Missing Information / TODOs:**
   * **Goldfish Focus:** `G1, G2, G3, G4, G5` — Audit `1D-C` continuous $U_{\text{band}}(x, y)$ / $-\nabla U_{\text{band}}$ conservativity across `Semiconductor <-> Semiconductor` faces, 4-way T-junction corners, `Conductor <-> Semiconductor` `faceTransitionDelta`, and virtual `code 9` exclusion (`L08` `5 | 9 | 4` invariance); `bound == 0u`-only scope & `Donor`-collar freeing/capture energy conservation; `DEBT-18` half-plane telescoping & all `lessonContractsCollect.ts` companion indicators; `G0_planar_8ion` Option `1G-A` sign conventions & opt-in `test:long:rtx:mosfet` isolation from default `126`-job `test:long:rtx`; and `M1`–`M8` kill strength. Inspect mutant specs via `Read("docs/audits/PHYS-5-mutants.json")` or `Glob("docs/audits/*-mutants.json")` — NEVER `Glob("docs/audits/PHYS-5*")`.
-  * **[Handoff Note]:** Code-fit pass 2026-12-27: Verified push.ts/bonds.ts/evaluators.ts/diagnostics.ts headers & hook points, 8/8 Dawn storage-buffer limits (wgsl-check 9/9), 11/11 mutant prechecks (PHYS-5 M1-M8 + 10 regression specs, 0 INVALID), Dawn Tier 1 collar freeing (1.26e-6 eV)/capture (8.13e-7 eV)/code-9 zero-bleed/T-junction (1.41e-7)/DEBT-18 4-case, coupled RTX L08 (iFwd=+0.3044 A, iRev=-0.0108 A, 28.10x)/V14-NP-MADM (<=0.0086)/L04/L10-32x20/trilayer, and 6-job RTX G0_planar_8ion (338.27 s <= 380 s, rProbe=24.11x, rExact=19.00x, Step 3 1.21x Steady DC ON, 18/18 zero oxide leakage); verified opt-in test:long:rtx:mosfet keeps default test:long:rtx at 126 jobs.
+  * **[Handoff Note]:** Code-fit pass 2026-12-27: Verified push.ts/bonds.ts/evaluators.ts/diagnostics.ts headers & hook points, 8/8 Dawn storage-buffer limits (wgsl-check 9/9), 11/11 mutant prechecks (PHYS-5 M1-M8 + 10 regression specs, 0 INVALID), Dawn Tier 1 collar freeing (1.26e-6 eV)/capture (8.13e-7 eV)/code-9 zero-bleed/T-junction (1.41e-7)/DEBT-18 4-case, coupled RTX L08 (iFwd=+0.3044 A, iRev=-0.0108 A, 28.10x)/V14-NP-MADM/L04/L10-32x20/trilayer, 6-job RTX G0_planar_8ion (338.27 s <= 380 s, rProbe=24.11x, rExact=19.00x, Step 3 1.21x Steady DC ON, 18/18 zero oxide leakage), DEBT-20 3-seed RTX MADM warm-baseline + cross-face polarization ([0, 0, 0] A < 0.02 A), and DEBT-21 0-ULP Object.is WGSL de-inlining + 25-step FIFO V14 staging (Dawn cold create 9.2 s -> 1.1 s, 20/20 Object.is identical to ac4a95e, 8-worker RTX 12-job V14 2,004.9 -> 427.4 worker-s / 63.9 s pool).
   * **[Handoff Note]:** Goldfish resolved: FIX G1-1, G1-2, G1-3, G1-4, G1-5, G1-6, G1-7, G1-8, G1-9, G1-10, G1-11, G2-1, G2-2, G2-3, G2-4, G2-5, G2-6, G2-7, G3-1, G3-2, G3-3, G3-4, G3-5, G3-6, G3-7, G4-1, G4-2, G4-3, G4-4, G4-5, G4-6, G4-7, G4-8, G4-9, G5-1, G5-2, G5-3, G5-4, G5-5, G5-6, G5-7
-  * **[Handoff Note]:** BLOCKED at RTX gates after Commit 1 ac4a95e. test:long:rtx:mosfet PASS exit 0: 6/6 tests, 6 jobs, pool elapsedMs=277376, wall 286 s <=380, loadavg 2.50 3.92 2.96 -> 0.18 1.70 2.26; 3-seed steady rProbe=24.109484x, rExact=19.00x, mean n_ch(0V)=0 vs n_ch(+7V)=1.538462 (1538.46x), mean V_gs(0V)=-0.029639 V, Step 3 steady ratio=1.208931x, 18/18 zero oxide leakage. test:long:rtx FAIL exit 1: 126 jobs completed, pool elapsedMs=1182322, duration 1183.95 s, loadavg 4.74 3.74 2.97 -> 0.02 0.12 0.86; 76/77 passed, 1 failed at tests/long/lesson-contracts.test.ts:1181: tier1BondsV14 MADM seed=1 madmMeanI=0.05 A (expected <0.02; counter delta=1 over 2000 steps x dt=0.01). MADM seed1 maxDrift=0.00688970411307774 <=0.02, maxMomentumDrift=7.436507320301149e-7 <1e-4, maxCharge=0, oxideFreeCount=0; all NP/MADM maxDrift <=0.00689. First RTX attempt exited 1 after 122.9 s with CDP WebSocket error before any jobs. No mutation baseline/hardened, debt close, 6C note, or ladder done run; no Commit 2. Commit 1 ac4a95e contains source/tests/ADRs/generated docs.
-  * **[Handoff Note]:** UNBLOCK 2026-12-27 (Option A / DEBT-20): (1) Keep Commit 1 ac4a95e and src/ 100% untouched. (2) In tests/long/helpers/lessonContractsCollect.ts add madmCrossFaceBoundPolarization(state, snap, xFace = 8.0) counting (bound === ElectronBoundState.Bound && hostSiteX >= xFace && x <= xFace) - (bound === ElectronBoundState.Bound && hostSiteX < xFace && x > xFace) via spotA = state.bonds.spotA[slot >> 1] and hostSiteX = state.nuclei.siteX[spotA]! (never full boundLeftCount); in runTier1BondsV14Job keep 0..2,000 conservation untouched across all 12 jobs, change if (geometry === 'MADM' && seed === 1) to if (geometry === 'MADM') using makeTier1BondsScene('MADM', seed), run stepDrained(smokeGpu, 2000, 100) to read (cWarm, polWarm), run stepDrained(smokeGpu, 8000, 200) (0 mid-window readbacks, dt=0.01, T_win=80.0) to read (cEnd, polEnd), and set madmMeanI = Math.abs((cEnd - cWarm) - (polEnd - polWarm)) / (8000 * smokeState.world.dt); in tests/long/lesson-contracts.test.ts:1179 change if (geometry === 'MADM' && seed === 1) to if (geometry === 'MADM') asserting madmMeanI < 0.02 on all 3 seeds (verified 0.000000 A on RTX seeds 1-3). (3) Run npm run typecheck && npm test and npx vitest run --config vitest.gpu.config.ts tests/gpu/lesson-contracts-collect.test.ts, then commit ONLY tests/ via GRAPH_HOOKS_SKIP=1 git commit -m "fix(PHYS-5): warm V14 MADM current stencil and subtract cross-face bound polarization" BEFORE RTX & mutation runs. (4) Wait until 1-min loadavg < 1.0, then run timeout 10m npm run test:long:rtx:mosfet (<=380 s) and timeout 20m npm run test:long:rtx (<=1100 s) sequentially. (5) Run mutation:baseline on PHYS-5 then mutation:hardened on PHYS-5 + all 10 regression specs in 1-2 spec batches (0 SURVIVED, 0 INVALID). (6) Close ALL THREE debts (DEBT-17, DEBT-18, DEBT-20) via ladder debt close, run ladder note 6C, ladder done PHYS-5, roadmap --check, GRAPHIFY_NO_AUTO_REFRESH=1 npm run graph:semantic, ladder validate, audit-release.mjs --stage-c, append closeout to docs/logs/WORKER-LOG.md, and land Commit 2 ("chore(PHYS-5): record hardened mutation reports, debt closure, and closeout").
+  * **[Handoff Note]:** Landed commits on main (DO NOT REVERT): ac4a95e (1D-C collar, DEBT-18 counters, ADRs, unit/Dawn M1-M8 tests, mosfet-70x40; test:long:rtx:mosfet 6/6 PASS 286 s; blocked on V14 MADM s1 0.05 A) and fef1945 (DEBT-20 V14 MADM warm-baseline + cross-face bound polarization; test:long:rtx:mosfet 6/6 PASS 314.2 s <= 380 s; blocked on idle test:long:rtx EXIT=124 at 1200 s, 103/126 jobs, 0 red assertions due to ~186 s cold D3D12 DXC shader compile + 4,001 V14 readSnapshot mapAsync loops).
+  * **[Handoff Note]:** UNBLOCK 2026-12-27 (Operator Approved Option DEBT-21-A from HEAD fef1945): Apply Architectural §5 / Prompt Step 1 (0-ULP WGSL de-inlining in push.ts, bonds.ts, evaluators.ts + 25-step FIFO staging with staging.destroy() in finally & staggered v14Costs in lessonContractsCollect.ts; 0 edits to experiments.ts, lessons/*.json, painter.ts, bandProfile.ts, index.html, PHYS-5-mutants.json, or lesson-contracts-collect.test.ts), run wgsl-check, headers:audit, graph:docs + graph:docs --check, typecheck + npm test, build, test:gpu:ci (<=100 s), test-gpu.sh (<=240 s), and 11/11 mutation:verify, commit src/ + tests/ + docs/generated/ with GRAPH_HOOKS_SKIP=1 ("perf(PHYS-5): de-inline band-collar WGSL for D3D12 DXC and batch V14 staging"), then on idle host (loadavg < 1.0) run test:long:rtx:mosfet (<=380 s) + test:long:rtx (<=1100 s), PHYS-5 mutation:baseline + 11-spec mutation:hardened, close ALL FOUR debts (DEBT-17, DEBT-18, DEBT-20, DEBT-21), note 6C + PHYS-5, ladder done PHYS-5, roadmap --check, GRAPHIFY_NO_AUTO_REFRESH=1 npm run graph:semantic, ladder validate, audit-release --stage-c, WORKER-LOG.md, and Commit 2 ("chore(PHYS-5): record hardened mutation reports, debt closure, and closeout").

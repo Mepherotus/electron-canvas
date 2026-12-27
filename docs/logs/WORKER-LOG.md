@@ -937,3 +937,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Transient CDP WebSocket disconnect during RTX browser session startup/worker initialization.
 - **Proposed fix:** `scripts/gpu-session.mjs` / `scripts/cdp-visual-check.mjs` → add a bounded worker-tab WebSocket reconnect/retry for transient pool startup disconnects.
 - **Status:** open
+
+### 2026-12-27 | PHYS-5 | blocker | tests
+- **Agent:** worker · DeepSeek 4.1 Flash (dsh)
+- **Task:** Run the RTX gates for PHYS-5 after the V14 MADM warm-baseline/polarization fix (`fef1945`) and before the mutation gate.
+- **Friction:** `timeout 10m npm run test:long:rtx:mosfet` passed (`6/6` tests, `[rtx-pool] elapsedMs=314201`, wall `323 s <= 380 s`, `loadavg 0.90 1.82 1.26 -> 0.03 0.67 0.90`; `rProbe = 24.109484x`, `rExact = 19.00x`, `n_ch(+7V) = 1.538462`, `V_gs(0V) = -0.029639 V`, Step 3/steady `I_DS = 1.208931x`, `18/18` zero oxide leakage). The immediately following idle-host `timeout 20m npm run test:long:rtx` exited `124` after `1200 s`: only `103/126` jobs had logged completion, no job assertion failed before the timeout, and the 12 `tier1BondsV14` jobs took up to `264511 ms`; host `loadavg` was `0.03 0.67 0.90 -> 0.00 0.08 0.37`. Under the zero-red-assertion rule, the non-zero exit from the 20-minute timeout is a mandatory gate stop.
+- **Impact:** Phase PHYS-5 blocked again after tests-only commit `fef1945`; mutation baseline/hardened, DEBT-17/DEBT-18/DEBT-20 close, note 6C, `ladder done`, roadmap, semantic graph, audit-release, and Commit 2 were not run. No `src/` or threshold change was made.
+- **Workaround:** None — blocked for Elephant review.
+- **Suspected cause:** Extending `tier1BondsV14` MADM to all `3` seeds with `2,000` warmup + `8,000` post-warmup steps (plus the existing `2,000`-step conservation loop) pushes the default `126`-job `test:long:rtx` past its `20 min`/`1,100 s` idle gate; the previous run took `1182.322 s` pool time even before this extra work.
+- **Proposed fix:** `tests/long/helpers/lessonContractsCollect.ts` `runTier1BondsV14Job` / `package.json` `test:long:rtx` → split the 3-seed V14 MADM 8,000-step equilibrium measurement into a named RTX subset gate (mirroring `test:long:rtx:mosfet`) or rebalance the 126-job pool so default `test:long:rtx` finishes within its `1,100 s` idle budget without altering physics, seeds, or thresholds.
+- **Status:** open
