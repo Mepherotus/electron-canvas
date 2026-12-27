@@ -1,0 +1,68 @@
+{
+  "mutants": [
+    {
+      "id": "M1",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-bonds.test.ts",
+      "archetype": "Smooth real-host semiconductor homojunction transitionDelta suppression",
+      "originalSnippet": "    if (isSemiconductorCode(mFrom) && isSemiconductorCode(mTo)) {\n      return 0.0;\n    }",
+      "mutatedSnippet": "    if (isSemiconductorCode(mFrom) && isSemiconductorCode(mTo)) {\n      return computeDelta(effectiveSiteOffset(iTo, jTo), effectiveSiteOffset(iFrom, jFrom));\n    }"
+    },
+    {
+      "id": "M2",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-bonds.test.ts",
+      "archetype": "Continuous semiconductor band-offset gradient force in pushElectrons",
+      "originalSnippet": "    fe = fe + bandForceAt(e.pos);",
+      "mutatedSnippet": "    fe = fe - bandForceAt(e.pos);"
+    },
+    {
+      "id": "M3",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-bonds.test.ts",
+      "archetype": "Non-semiconductor and virtual compensated code 9 exclusion in semiNeighborOffset",
+      "originalSnippet": "  if (!isSemiconductorCode(hc)) {\n    return -1e30;\n  }\n  return matEnergyOffset(u32(hc));",
+      "mutatedSnippet": "  if (hc <= 0) {\n    return -1e30;\n  }\n  return effectiveSiteOffset(i, j);"
+    },
+    {
+      "id": "M4",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/tier1-bonds.test.ts",
+      "archetype": "Exact local U_band jump across Conductor-Semiconductor and code-9 interfaces",
+      "originalSnippet": "    if (isSemiconductorCode(mFrom) != isSemiconductorCode(mTo)) {\n      return computeDelta(\n        bandOffsetInCell(iTo, jTo, facePos),\n        bandOffsetInCell(iFrom, jFrom, facePos)\n      );\n    }",
+      "mutatedSnippet": "    if (isSemiconductorCode(mFrom) != isSemiconductorCode(mTo)) {\n      return 0.0;\n    }"
+    },
+    {
+      "id": "M5",
+      "targetFile": "src/webgpu/stages/bonds.ts",
+      "targetTest": "tests/gpu/tier1-bonds.test.ts",
+      "archetype": "Upward-only U_band(e.pos) collar lift accounting during Donor-collar freeing and capture",
+      "originalSnippet": "  let m10 = max(eSelf, semiNeighborOffset(ci + sx, cj));\n  let m01 = max(eSelf, semiNeighborOffset(ci, cj + sy));",
+      "mutatedSnippet": "  let m10 = eSelf;\n  let m01 = eSelf;"
+    },
+    {
+      "id": "M6",
+      "targetFile": "src/webgpu/evaluators.ts",
+      "targetTest": "tests/webgpu/evaluators.test.ts",
+      "archetype": "Upward-only U_band(x, y) collar lift accounting in snapshotEnergy and subBoxEnergyAndBathPower",
+      "originalSnippet": "  const m10 = Math.max(eSelf, semiNeighborOffsetTs(materials, width, height, ci + sx, cj));\n  const m01 = Math.max(eSelf, semiNeighborOffsetTs(materials, width, height, ci, cj + sy));",
+      "mutatedSnippet": "  const m10 = eSelf;\n  const m01 = eSelf;"
+    },
+    {
+      "id": "M7",
+      "targetFile": "src/webgpu/stages/push.ts",
+      "targetTest": "tests/gpu/diagnostics.test.ts",
+      "archetype": "DEBT-18 GPU recordCrossing half-plane sign-transition rule",
+      "originalSnippet": "    let crossPos = dOld < 0.0 && dNew >= 0.0;\n    let crossNeg = dOld >= 0.0 && dNew < 0.0;",
+      "mutatedSnippet": "    let crossPos = dOld <= 0.0 && dNew >= 0.0;\n    let crossNeg = dOld >= 0.0 && dNew <= 0.0;"
+    },
+    {
+      "id": "M8",
+      "targetFile": "src/sim/diagnostics.ts",
+      "targetTest": "tests/sim/diagnostics.test.ts",
+      "archetype": "DEBT-18 CrossingCounter.record half-plane sign-transition rule",
+      "originalSnippet": "    const crossPos = dOld < 0.0 && dNew >= 0.0;\n    const crossNeg = dOld >= 0.0 && dNew < 0.0;",
+      "mutatedSnippet": "    const crossPos = dOld <= 0.0 && dNew >= 0.0;\n    const crossNeg = dOld >= 0.0 && dNew <= 0.0;"
+    }
+  ]
+}
