@@ -19,6 +19,7 @@
  * - THE lesson-contracts module SHALL assert `L06` NTC ratio `>= 5.0` with monotonic step `0..2` currents and thermometer rise plus step `3` semimetal collapse, `L07` steady `rN >= 5.0`, `rP >= 3.0`, `|I_N| > 2.5 |I_P|` with full-bar `meanRhoSites` bounds and positive companion norms plus sequential storyboard bounds, and `L08` Checkpoint `6B-1` `W_dep(3)/W_dep(0) >= 1.6` alongside `W_dep(3)/W_dep(2) >= 1.6`.
  * - THE lesson-contracts module SHALL assert on 3-seed `L08` that forward-bias Step 2 collapses depletion (`W_dep(2) < 1.5`), reverse-bias Step 3 widens depletion (`W_dep(3) >= 8.0`), and `W_dep(3)/max(1.0, W_dep(2)) >= 1.6`.
  * - THE lesson-contracts module SHALL enforce the relocated 1-to-1 `PERF-1` bounds: `L06` `T(2) > T(0) + 0.25`, 3-seed `F3`/`L02` Poynting, `L07` `l07StoryboardGauss` morph/end-Gauss/bar-neutrality, `L12`/`L13` 1,920/2,200-step storyboards, `V14`/`F4`/`F7`/`F1`/`F2`/`F3` bonds and relations jobs, `sessionF2Polarity20V`, `tier1ConservationF63`, and `l08SteadyDc` `fwdFreeInVacuum === 0`, `revFreeInVacuum === 0`, and `mean(fwdNetCrossings) >= 6 * max(1, |mean(revNetCrossings)|)`, plus RTX-calibrated `tier1BondsF7` `r2 >= 0.90`.
+ * - THE lesson-contracts module SHALL assert non-null `madmMeanI < 0.02 A` on all `3` seeds of `tier1BondsV14` MADM after `2,000`-step warmup and cross-face bound polarization subtraction.
  * @see ./helpers/lessonContractsCollect.ts
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -1176,7 +1177,7 @@ describe('Multi-seed GPU-only lesson storyboard contracts & KNOWN_GAPS restateme
         if (geometry === 'Si|Ins') {
           expect(entry!.oxideFreeCount).toBe(0);
         }
-        if (geometry === 'MADM' && seed === 1) {
+        if (geometry === 'MADM') {
           expect(entry!.madmMeanI).not.toBeNull();
           expect(entry!.madmMeanI!).toBeLessThan(0.02);
         }

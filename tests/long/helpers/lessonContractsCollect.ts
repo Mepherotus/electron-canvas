@@ -13,6 +13,7 @@
  * - WHEN `advanceDcSteps` runs an unsampled DC warmup, THE collector SHALL step the active engine in chunks, advance `advanceClock` and `simTime` bookkeeping, and await `onSubmittedWorkDone` after every chunk.
  * - WHEN any relocated `PERF-1` job advances multi-step loops on Dawn, THE collector SHALL use `stepDrained` or `advanceDcSteps` in `<= 100`-step drained chunks and await `onSubmittedWorkDone` after each chunk.
  * - WHEN `l08SteadyDc` measures `f8-pn-diode`, THE collector SHALL keep `1,600`-step DC warmup + `1,000`-step window means and additionally record per-seed `fwdFreeInVacuum`, `revFreeInVacuum`, `fwdNetCrossings`, and `revNetCrossings` for the 3-seed `Decision 1A` contract.
+ * - WHEN `tier1BondsV14` measures MADM on seeds `1..3`, THE collector SHALL keep `0..2,000`-step closed-box conservation, then measure the equilibrium current over `8,000` post-warmup steps with cross-face bound polarization subtracted via `madmCrossFaceBoundPolarization`.
  * - WHEN the bilateral Ohmic, `L07`, `L08` and `L10` jobs run, THE collector SHALL use explicit canonical regimes, batched DC warmups, host-nucleus-rest-site material classification, and 3-seed ensemble means for their contract thresholds.
  * - WHEN `includeRcFeasibility` is enabled, THE collector SHALL append exactly `12` `rcAc` jobs (2 scenes x 2 frequencies x 3 seeds, `estimatedCostSteps` `17,600` at `f <= 0.01` and `4,800` otherwise) and `6` `rcDc` jobs (2 scenes x 3 seeds, `estimatedCostSteps` `16,000`) last, run them through the locked `rcFilterScenes` builders under `DEFAULT_WORLD`, compute single-tone DFT fundamental amplitudes/gains plus `Vpp_raw`, `40`-instant LP `f = 0.005` `snap.phi` gauge relative difference, DC `tau63`/`fc`/`V_out(DC)`/`sagPct`/`iInExact`/`condCrossPerStep`/`freedSlots`, and expose the aggregate as `rcFeasibility` (`null` when disabled).
  * - WHEN `includeMosfet70x40` is enabled (default `false`), THE collector SHALL append exactly `3` `mosfet70x40Steady` jobs (`estimatedCostSteps` `5_600`, `1_600` warm + `1_200` window steps at `0.0 V` and `+7.0 V` from fresh neutral starts) and `3` `mosfet70x40Sequential` jobs (`estimatedCostSteps` `8_800`, `1_600` warm + `600` window steps per step at `0.0, +2.0, +7.0, +7.0 V` on one controller) across seeds `1..3` last, keeping default `planContractJobs()` at `126` jobs and `RC_FEASIBILITY_OPTIONS` at `18` jobs, and expose `mosfet70x40` (`null` when disabled).
@@ -51,7 +52,7 @@ import {
   resolveWorldSettings,
   type WorldSettings,
 } from '../../../src/sim/world.js';
-import { advanceClock, buildSimState } from '../../../src/sim/simState.js';
+import { advanceClock, buildSimState, type SimState } from '../../../src/sim/simState.js';
 import {
   STAGE1_EXPERIMENTS,
   getExperimentById,
@@ -4262,6 +4263,24 @@ async function runRcStoryboardContractJob(
   }
 }
 
+function madmCrossFaceBoundPolarization(
+  state: SimState,
+  snap: GpuSnap,
+  xFace = 8.0,
+): number {
+  let polarization = 0;
+  for (let i = 0; i < snap.electrons.bound.length; i++) {
+    if (snap.electrons.bound[i] !== ElectronBoundState.Bound) continue;
+    const slot = snap.electrons.slot[i]!;
+    const spotA = state.bonds.spotA[slot >> 1]!;
+    const hostSiteX = state.nuclei.siteX[spotA]!;
+    const x = snap.electrons.x[i]!;
+    if (hostSiteX >= xFace && x <= xFace) polarization++;
+    else if (hostSiteX < xFace && x > xFace) polarization--;
+  }
+  return polarization;
+}
+
 async function runTier1BondsV14Job(
   geometry: Tier1BondsGeometry,
   seed: number,
@@ -4325,14 +4344,20 @@ async function runTier1BondsV14Job(
         }
       }
     }
-    if (geometry === 'MADM' && seed === 1) {
-      const smokeState = buildSimState(makeTier1BondsScene('MADM', 1), world);
+    if (geometry === 'MADM') {
+      const smokeState = buildSimState(makeTier1BondsScene('MADM', seed), world);
       smokeState.crossingCounters.push(new CrossingCounter(8, 1, 8, 7));
       const smokeGpu = await WebGPUEngine.create(device, smokeState);
       try {
         await stepDrained(smokeGpu, 2000, 100);
-        const snap = await smokeGpu.readSnapshot();
-        madmMeanI = Math.abs(snap.counters[0] ?? 0) / (2000 * smokeState.world.dt);
+        const warmSnap = await smokeGpu.readSnapshot();
+        const cWarm = warmSnap.counters[0] ?? 0;
+        const polWarm = madmCrossFaceBoundPolarization(smokeState, warmSnap);
+        await stepDrained(smokeGpu, 8000, 200);
+        const endSnap = await smokeGpu.readSnapshot();
+        const cEnd = endSnap.counters[0] ?? 0;
+        const polEnd = madmCrossFaceBoundPolarization(smokeState, endSnap);
+        madmMeanI = Math.abs((cEnd - cWarm) - (polEnd - polWarm)) / (8000 * smokeState.world.dt);
       } finally {
         smokeGpu.destroy();
       }
