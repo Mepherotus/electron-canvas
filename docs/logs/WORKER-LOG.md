@@ -947,3 +947,33 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Extending `tier1BondsV14` MADM to all `3` seeds with `2,000` warmup + `8,000` post-warmup steps (plus the existing `2,000`-step conservation loop) pushes the default `126`-job `test:long:rtx` past its `20 min`/`1,100 s` idle gate; the previous run took `1182.322 s` pool time even before this extra work.
 - **Proposed fix:** `tests/long/helpers/lessonContractsCollect.ts` `runTier1BondsV14Job` / `package.json` `test:long:rtx` → split the 3-seed V14 MADM 8,000-step equilibrium measurement into a named RTX subset gate (mirroring `test:long:rtx:mosfet`) or rebalance the 126-job pool so default `test:long:rtx` finishes within its `1,100 s` idle budget without altering physics, seeds, or thresholds.
 - **Status:** open
+
+### 2026-12-27 | PHYS-5 | minor | environment
+- **Agent:** worker · DeepSeek 4.1 Flash (dsh)
+- **Task:** Run `timeout 20m npm run test:long:rtx` on the RTX Chrome session after Commit 1 `8f1f764`.
+- **Friction:** The first invocation exited `2` after `13.94 s` with `[gpu-session] CDP Runtime.evaluate failed.` during RTX Chrome startup before any test ran (`loadavg 0.08 1.62 1.63 -> 0.06 1.54 1.60`); `scripts/gpu-session.mjs` failed while `queryVendor` evaluated the vendor expression on the new tab. A single retry completed all `126` jobs / `77` tests in `1086.04 s` wall (`[rtx-pool] elapsedMs=1078.554`, `<= 1,100 s`) at `loadavg 0.04 1.44 1.57 -> 0.02 0.08 0.51`.
+- **Impact:** One wasted `13.94 s` browser session before the successful retry.
+- **Workaround:** Retried once; the retry passed all `77` tests.
+- **Suspected cause:** Transient CDP WebSocket error during `queryVendor` RTX browser session startup, same open failure mode as the earlier 2026-12-27 PHYS-5 WebSocket entry.
+- **Proposed fix:** `scripts/gpu-session.mjs` `queryVendor` / `cdpCall` → bound-retry a transient tab WebSocket error until `VENDOR_TIMEOUT_MS` (or recreate the tab) instead of rejecting immediately.
+- **Status:** open
+
+### 2026-12-27 | PHYS-5 | minor | tests
+- **Agent:** worker · DeepSeek 4.1 Flash (dsh)
+- **Task:** Run the `npm test` and GPU wall-time gates for PHYS-5.
+- **Friction:** With zero red assertions, `npm run typecheck && npm test` passed `65` files / `1,307` tests in `56.34 s` wall (`49.26 s` Vitest) at `loadavg 0.87 4.48 4.96 -> 4.97 5.05 5.13`, above the handoff `<= 44 s` idle reference; the first run measured `49.60 s` Vitest (`57.25 s` wall) at `loadavg 0.65 0.28 0.20 -> 6.00 1.89 0.76`. The other timed gates passed: `test:gpu:ci` `77.75 s <= 100 s` (`loadavg 2.06 -> 4.22`), `bash scripts/test-gpu.sh` `210.18 s <= 240 s` (`loadavg 3.88 -> 5.67`), `test:long:rtx:mosfet` `158.11 s <= 380 s` (`loadavg 0.91 -> 0.08`), `test:long:rtx` `1086.04 s <= 1,100 s` (`loadavg 0.04 -> 0.02`).
+- **Impact:** One extra `npm test` rerun on an idle 1-min load host (~56 s) to confirm the timing was not a momentary load spike; no code or test changes.
+- **Workaround:** Recorded both measured wall times, Vitest durations, and start/end `loadavg`; relied on the zero-red-assertion invariant and SEC-1's adopted advisory-host-load policy.
+- **Suspected cause:** Shared 4c/8t host load (`loadavg` 5-min `4.48`; pre-existing heavy files `tests/ui/canvas-divergence.test.ts` ~40 s and `tests/scripts/mutation-runner.test.ts` ~35 s) on the current `65`-file / `1,307`-test tree, not PHYS-5 changes.
+- **Proposed fix:** `AGENTS.md` §1 / `.agent/tmp/phase-<ID>-handoff.md` → mark the `npm test <= 44 s` idle-host reference advisory on shared hosts (record `loadavg`) or recalibrate it for the current `65`-file suite.
+- **Status:** open
+
+### 2026-12-27 | PHYS-5 | none | other
+- **Agent:** worker · DeepSeek 4.1 Flash (dsh)
+- **Task:** Complete PHYS-5 DEBT-21-A implementation, gates, debt closure, and closeout.
+- **Friction:** No additional friction at closeout beyond the two minor environment/test entries above. Commit 1 `8f1f764` changed `src/webgpu/stages/push.ts`, `src/webgpu/stages/bonds.ts`, `src/webgpu/evaluators.ts`, `tests/long/helpers/lessonContractsCollect.ts`, and `docs/generated/WGSL-INDEX.md`; gates passed: `typecheck`, `npm test` 65/1307, `test:gpu:ci` 20/146 (`77.75 s`), `test-gpu.sh` 33/248 (`210.18 s`), `test:long:rtx:mosfet` 6/6 (`158.11 s`), `test:long:rtx` 77/77 126 jobs (`1086.04 s`), `headers:audit`, `wgsl-check`, `graph:docs --check`, `build`, `ladder validate`, `audit-release --stage-c` (0 findings), `graph:semantic` `finalized`; hardened mutation 143/143 KILLED (PHYS-5 8/8 + 135 regression, 0 SURVIVED, 0 INVALID); DEBT-17/18/20/21 closed and `PHYS-5` marked DONE with the `6C` interface note recorded.
+- **Impact:** None.
+- **Workaround:** Collected the backgrounded RTX gate with `job_output`; ran hardened mutation specs individually in 1–2-spec batches.
+- **Suspected cause:** N/A.
+- **Proposed fix:** None.
+- **Status:** open

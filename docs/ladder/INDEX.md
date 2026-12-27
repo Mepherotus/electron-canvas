@@ -87,8 +87,8 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **41** | **`6.0`** | `DONE` | GPU RC-Filter Feasibility Check (`L12` / `L13`) | `5A`–`5F`, `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `6D`, `7A` | Gemini 4 Neon | `Normal` | `High` |
 | **42** | **`6B`** | `DONE` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7`, `PHYS-3` | `6C`, `6D`, `REL-0`, `PHYS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **43** | **`PHYS-4`** | `DONE` | Reverse-Bias PN Diode Depletion Visualization, Sublattice Band Filtering & Polarity UX | `PHYS-3`, `6B`, `UX-1`, `7A` | `6C`, `8.1`, `SEC-1`, `PHYS-5` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **44** | **`PHYS-5`** | `READY` | MOSFET Surface-Channel Barrier Coupling, Depletion Balance & Telescoping Crossing Counters | `PHYS-4`, `SEC-1` | `6C`, `8.1` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **45** | **`6C`** | `BLOCKED` | Curriculum Block C: MOSFET (`Lesson L10`) | `5A`–`5F`, `6B`, `PHYS-3`, `PHYS-4`, `SEC-1`, `PHYS-5`, `PERF-2` | `SCI-1`, `UX-2`, `8.1` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **44** | **`PHYS-5`** | `DONE` | MOSFET Surface-Channel Barrier Coupling, Depletion Balance & Telescoping Crossing Counters | `PHYS-4`, `SEC-1` | `6C`, `8.1` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **45** | **`6C`** | `READY` | Curriculum Block C: MOSFET (`Lesson L10`) | `5A`–`5F`, `6B`, `PHYS-3`, `PHYS-4`, `SEC-1`, `PHYS-5`, `PERF-2` | `SCI-1`, `UX-2`, `8.1` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **46** | **`6D`** | `DONE` | Curriculum Block D: RC Filters (`Lessons L12–L13`) | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-3` | `7A`, `REL-0` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **47** | **`TOOLS-4`** | `DONE` | Long-Running Intel Browser (`browser:up` / `browser:down`), Goldfish Guard Scope & Live Quota Sync | `TOOLS-2` | `UX-0` | Gemini 4 Hydrogen | `Normal` | `Extra` |
 | **48** | **`UX-0`** | `DONE` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1`, `TOOLS-4`, `PHYS-3` | `UX-1`, `7A` | Gemini Helium | `Normal` | `XHigh` |

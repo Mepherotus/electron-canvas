@@ -1,0 +1,211 @@
+{
+  "schemaVersion": 2,
+  "runner": 3,
+  "mutantsSpec": "docs/audits/PHYS-5-mutants.json",
+  "mutantsSha256": "5c16f338cfeb30dd94fe563cacf0c3eacca88909af53ca27d148af2f09b1634f",
+  "gitHead": "8f1f7643ee478eb27afb173069fb8e9f06ced022",
+  "updatedAt": "2026-12-27T20:45:10.410Z",
+  "srcTreeClean": true,
+  "stages": {
+    "baseline": {
+      "timestamp": "2026-12-27T20:43:12.976Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 8,
+        "KILLED": 8,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "M1",
+          "archetype": "Smooth real-host semiconductor homojunction transitionDelta suppression",
+          "targetFile": "src/webgpu/stages/push.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "8fc935c3b364",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 5.327420234680176 to be greater than 6.3 | at runCrossing (tests/gpu/tier1-bonds.test.ts:1012:41) | at tests/gpu/tier1-bonds.test.ts:1018:7 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14)",
+          "durationMs": 30201
+        },
+        {
+          "id": "M2",
+          "archetype": "Continuous semiconductor band-offset gradient force in pushElectrons",
+          "targetFile": "src/webgpu/stages/push.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "a011466c3876",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 2.6007114071449764 to be less than 0.001 | at runCrossing (tests/gpu/tier1-bonds.test.ts:1013:37) | at tests/gpu/tier1-bonds.test.ts:1018:7 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14)",
+          "durationMs": 29542
+        },
+        {
+          "id": "M3",
+          "archetype": "Non-semiconductor and virtual compensated code 9 exclusion in semiNeighborOffset",
+          "targetFile": "src/webgpu/stages/push.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "d24a76f0388b",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.20493651926517487 to be less than 1e-7 | at tests/gpu/tier1-bonds.test.ts:1060:34 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:1024:5",
+          "durationMs": 31047
+        },
+        {
+          "id": "M4",
+          "archetype": "Exact local U_band jump across Conductor-Semiconductor and code-9 interfaces",
+          "targetFile": "src/webgpu/stages/push.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "6cc61bbd7ed0",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 2.5 to be less than 0 | at tests/gpu/tier1-bonds.test.ts:578:30 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:577:5",
+          "durationMs": 28862
+        },
+        {
+          "id": "M5",
+          "archetype": "Upward-only U_band(e.pos) collar lift accounting during Donor-collar freeing and capture",
+          "targetFile": "src/webgpu/stages/bonds.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "fffb983351de",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.39068374637786896 to be less than 0.00001 | at tests/gpu/tier1-bonds.test.ts:1140:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:1105:5",
+          "durationMs": 34423
+        },
+        {
+          "id": "M6",
+          "archetype": "Upward-only U_band(x, y) collar lift accounting in snapshotEnergy and subBoxEnergyAndBathPower",
+          "targetFile": "src/webgpu/evaluators.ts",
+          "targetTest": "tests/webgpu/evaluators.test.ts",
+          "diffHash": "ac2fdb598c38",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.05 to be close to 0.7, received difference is 0.6499999999999999, but expected 0.000005 | at tests/webgpu/evaluators.test.ts:920:40 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1123
+        },
+        {
+          "id": "M7",
+          "archetype": "DEBT-18 GPU recordCrossing half-plane sign-transition rule",
+          "targetFile": "src/webgpu/stages/push.ts",
+          "targetTest": "tests/gpu/diagnostics.test.ts",
+          "diffHash": "66e837628f5a",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 2 to be 1 // Object.is equality | at tests/gpu/diagnostics.test.ts:392:37 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/diagnostics.test.ts:310:5",
+          "durationMs": 7847
+        },
+        {
+          "id": "M8",
+          "archetype": "DEBT-18 CrossingCounter.record half-plane sign-transition rule",
+          "targetFile": "src/sim/diagnostics.ts",
+          "targetTest": "tests/sim/diagnostics.test.ts",
+          "diffHash": "29818a77ce59",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 2 to be 1 // Object.is equality | at tests/sim/diagnostics.test.ts:46:33 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 989
+        }
+      ]
+    },
+    "hardened": {
+      "timestamp": "2026-12-27T20:45:10.410Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 8,
+        "KILLED": 8,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "M1",
+          "archetype": "Smooth real-host semiconductor homojunction transitionDelta suppression",
+          "targetFile": "src/webgpu/stages/push.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "8fc935c3b364",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 5.327420234680176 to be greater than 6.3 | at runCrossing (tests/gpu/tier1-bonds.test.ts:1012:41) | at tests/gpu/tier1-bonds.test.ts:1018:7 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14)",
+          "durationMs": 23621
+        },
+        {
+          "id": "M2",
+          "archetype": "Continuous semiconductor band-offset gradient force in pushElectrons",
+          "targetFile": "src/webgpu/stages/push.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "a011466c3876",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 2.6007114071449764 to be less than 0.001 | at runCrossing (tests/gpu/tier1-bonds.test.ts:1013:37) | at tests/gpu/tier1-bonds.test.ts:1018:7 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14)",
+          "durationMs": 23672
+        },
+        {
+          "id": "M3",
+          "archetype": "Non-semiconductor and virtual compensated code 9 exclusion in semiNeighborOffset",
+          "targetFile": "src/webgpu/stages/push.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "d24a76f0388b",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.20493651926517487 to be less than 1e-7 | at tests/gpu/tier1-bonds.test.ts:1060:34 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:1024:5",
+          "durationMs": 24004
+        },
+        {
+          "id": "M4",
+          "archetype": "Exact local U_band jump across Conductor-Semiconductor and code-9 interfaces",
+          "targetFile": "src/webgpu/stages/push.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "6cc61bbd7ed0",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 2.5 to be less than 0 | at tests/gpu/tier1-bonds.test.ts:578:30 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:577:5",
+          "durationMs": 23905
+        },
+        {
+          "id": "M5",
+          "archetype": "Upward-only U_band(e.pos) collar lift accounting during Donor-collar freeing and capture",
+          "targetFile": "src/webgpu/stages/bonds.ts",
+          "targetTest": "tests/gpu/tier1-bonds.test.ts",
+          "diffHash": "fffb983351de",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.39068374637786896 to be less than 0.00001 | at tests/gpu/tier1-bonds.test.ts:1140:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/tier1-bonds.test.ts:1105:5",
+          "durationMs": 24199
+        },
+        {
+          "id": "M6",
+          "archetype": "Upward-only U_band(x, y) collar lift accounting in snapshotEnergy and subBoxEnergyAndBathPower",
+          "targetFile": "src/webgpu/evaluators.ts",
+          "targetTest": "tests/webgpu/evaluators.test.ts",
+          "diffHash": "ac2fdb598c38",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0.05 to be close to 0.7, received difference is 0.6499999999999999, but expected 0.000005 | at tests/webgpu/evaluators.test.ts:920:40 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1406
+        },
+        {
+          "id": "M7",
+          "archetype": "DEBT-18 GPU recordCrossing half-plane sign-transition rule",
+          "targetFile": "src/webgpu/stages/push.ts",
+          "targetTest": "tests/gpu/diagnostics.test.ts",
+          "diffHash": "66e837628f5a",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 2 to be 1 // Object.is equality | at tests/gpu/diagnostics.test.ts:392:37 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/diagnostics.test.ts:310:5",
+          "durationMs": 3386
+        },
+        {
+          "id": "M8",
+          "archetype": "DEBT-18 CrossingCounter.record half-plane sign-transition rule",
+          "targetFile": "src/sim/diagnostics.ts",
+          "targetTest": "tests/sim/diagnostics.test.ts",
+          "diffHash": "29818a77ce59",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 2 to be 1 // Object.is equality | at tests/sim/diagnostics.test.ts:46:33 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1197
+        }
+      ]
+    }
+  }
+}
