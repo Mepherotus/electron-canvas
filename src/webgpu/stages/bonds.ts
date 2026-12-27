@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/stages/bonds.ts — Executes GPU compute passes for conservative valence-bond freeing, deterministic `atomicMin` slot capture, and vacancy hopping with exact total energy + relativistic momentum conservation including local nuclear core and Fermi chemical potentials.
- * @scope Owns `WGSL_BOND_HELPERS` (`isConductorCode`, `isSemiconductorCode`, `spotOrbitalParams`, `orbitalPotential`, `velFromMom`, `electronMom`, `electronKe`, `localCoreEnergy`, `fermiSitePass`, `fermiNodeInvA`, `snapSelfWeight`, `fermiDeltaFreeing`, `fermiDeltaCapture`, `claimNucleus`, `wonNucleus`, `claimNeighborhood3x3`, `wonNeighborhood3x3`, `capturePartnerOf`, `latticeSinkPairs`, `pairKickNuclei`, `solveCmVel`), `WGSL_BONDS` (`resetClaims`, `freeingChoose`, `freeingApply`, `captureChoose`, `captureApply`, `hopChoose`, `hopApply`) and `BondStage`.
+ * @scope Owns `WGSL_BOND_HELPERS` (`isConductorCode`, `isSemiconductorCode`, `semiNeighborOffset`, `BAND_COLLAR_WIDTH`, `spotOrbitalParams`, `orbitalPotential`, `velFromMom`, `electronMom`, `electronKe`, `localCoreEnergy`, `fermiSitePass`, `fermiNodeInvA`, `snapSelfWeight`, `fermiDeltaFreeing`, `fermiDeltaCapture`, `claimNucleus`, `wonNucleus`, `claimNeighborhood3x3`, `wonNeighborhood3x3`, `capturePartnerOf`, `latticeSinkPairs`, `pairKickNuclei`, `solveCmVel`), `WGSL_BONDS` (`resetClaims`, `freeingChoose`, `freeingApply`, `captureChoose`, `captureApply`, `hopChoose`, `hopApply`) and `BondStage`.
  * @anti-scope Must never resolve concurrent slot claims using non-deterministic `atomicExchange`; `isOhmicCondToP` is a conservative Lie–Trotter capture-geometry bypass, never a `fromConductor` gate; must never snap electron positions (`e.pos`) onto target anchors or across cells during hopping, freeing, or capture; must never bind more than 8 storage buffers; must never read `params.surroundingsT`, `fieldPhi`, or `fieldEB`, and must never reintroduce heuristic temperature/field ionization gates (`thermoScale`, `efScale`, `isSemiSpot`, `vTarget`, `fromConductor`, `bestVacFEdotU`, `2.5` stiffness gates).
  * @invariants
  * - THE stages/bonds module SHALL initialize all entries in `claims` to `NO_CLAIM` (`0xFFFFFFFFu`) via `resetClaims` before the freeing and hop choose passes, retaining `freeing` slot/nucleus/3x3 claims across `captureChoose` so an overlapping same-step capture defers by one step.
  * - THE stages/bonds module SHALL maintain continuous phase-space coordinates without snapping `e.pos` across grid cells during bond events, compatible with cell-centered `(i + 0.5, j + 0.5)` neutral initialization (`rho === 0` at `t = 0`).
  * - WHEN multiple electron threads compete for the same empty bond slot `s`, `3x3` Fermi/core neighborhood, or host nucleus claim, THE stages/bonds module SHALL arbitrate ownership via `atomicMin(&claims[...], i)` so the lowest electron index `i` wins deterministically.
- * - WHEN `freeingChoose` / `freeingApply` evaluate a `dir == 4u` on-site orbital, THE stages/bonds module SHALL use `spotOrbitalParams` (live `matBondStiffness` / `matBindingEnergy` for intrinsic host orbitals, baked `spotStiffness` / `spotFreeingEnergy` for dopant spots), the Option S potential `orbitalPotential`, the local `3x3` Gaussian core potential `localCoreEnergy`, and the `rho[nRho .. 2 * nRho)` Fermi chemical potential `fermiDeltaFreeing`, then conserve exact total energy and relativistic electron-plus-nucleus momentum in the 4-step Newton recoil solve.
+ * - WHEN `freeingChoose` / `freeingApply` evaluate a `dir == 4u` on-site orbital, THE stages/bonds module SHALL use `spotOrbitalParams` (live `matBondStiffness` / `matBindingEnergy` for intrinsic host orbitals, baked `spotStiffness` / `spotFreeingEnergy` for dopant spots), the Option S potential `orbitalPotential`, the local `3x3` Gaussian core potential `localCoreEnergy`, the continuous upward-only `posBandOffset` collar (`BAND_COLLAR_WIDTH`, real `isSemiconductorCode` hosts excluding virtual code `9`), and the `rho[nRho .. 2 * nRho)` Fermi chemical potential `fermiDeltaFreeing`, then conserve exact total energy and relativistic electron-plus-nucleus momentum in the 4-step Newton recoil solve.
  * - WHEN `captureChoose` / `captureApply` capture a free electron, THE stages/bonds module SHALL use the unconditional `r = 1` 3x3 stencil, block cross-interface valence transfer with `blocksCrossInterfaceValence`, require `dot(dVec, dv) <= 0` with `electronKe(dv) + orbitalPotential(...) < 0` except for the `isOhmicCondToP` post-reflection bypass, require the universal `dErelease >= 0` gate, subtract the capturing electron's own pre-push snapped CIC weights plus `fermiNodeDeficit` (`fermiDeltaCapture`), and deposit the exact released energy as momentum-free pair kicks.
  * - WHEN `hopChoose` / `hopApply` move a bound electron to a vacant adjacent slot, THE stages/bonds module SHALL require the heterogeneous host-aware Option S potential not to increase (`uNew <= uCurr`) with the Wigner reactive-flux gate `dot(e.vel - 0.5 * (currAnc.vel + vacAnc.vel), hopAxis) >= 0`, skip the electron's own nucleus, and deposit the released `dEhop` as a momentum-free pair kick between claimed nuclei without modifying `e.pos` or `e.vel`.
  * @see ../../../docs/adr/0001-slowed-light-speed-yee-maxwell-fdtd.md
@@ -243,8 +243,52 @@ fn siteStepOffset(i: i32, j: i32) -> f32 {
   return matEnergyOffset(u32(code));
 }
 
+const BAND_COLLAR_WIDTH: f32 = 0.22;
+
+fn semiNeighborOffset(i: i32, j: i32) -> f32 {
+  if (i < 0 || i >= i32(params.sceneW) || j < 0 || j >= i32(params.sceneH)) {
+    return -1e30;
+  }
+  let hc = effectiveHostCode(i, j);
+  if (!isSemiconductorCode(hc)) {
+    return -1e30;
+  }
+  return matEnergyOffset(u32(hc));
+}
+
 fn posBandOffset(pos: vec2<f32>) -> f32 {
-  return siteStepOffset(i32(floor(pos.x)), i32(floor(pos.y)));
+  let ci = i32(floor(pos.x));
+  let cj = i32(floor(pos.y));
+  let hc = effectiveHostCode(ci, cj);
+  if (
+    ci < 0 || ci >= i32(params.sceneW) ||
+    cj < 0 || cj >= i32(params.sceneH) ||
+    !isSemiconductorCode(hc)
+  ) {
+    return siteStepOffset(ci, cj);
+  }
+  let eSelf = matEnergyOffset(u32(hc));
+  let fx = clamp(pos.x - f32(ci), 0.0, 1.0);
+  let fy = clamp(pos.y - f32(cj), 0.0, 1.0);
+  let sx = select(-1, 1, fx >= 0.5);
+  let sy = select(-1, 1, fy >= 0.5);
+  let dx = min(fx, 1.0 - fx);
+  let dy = min(fy, 1.0 - fy);
+  let ux = clamp((BAND_COLLAR_WIDTH - dx) / BAND_COLLAR_WIDTH, 0.0, 1.0);
+  let uy = clamp((BAND_COLLAR_WIDTH - dy) / BAND_COLLAR_WIDTH, 0.0, 1.0);
+  let ax = ux * ux * (3.0 - 2.0 * ux);
+  let ay = uy * uy * (3.0 - 2.0 * uy);
+  let m00 = eSelf;
+  let m10 = max(eSelf, semiNeighborOffset(ci + sx, cj));
+  let m01 = max(eSelf, semiNeighborOffset(ci, cj + sy));
+  let m11 = max(max(m10, m01), semiNeighborOffset(ci + sx, cj + sy));
+  if (m10 == m00 && m01 == m00 && m11 == m00) {
+    return m00;
+  }
+  return (1.0 - ax) * (1.0 - ay) * m00
+    + ax * (1.0 - ay) * m10
+    + (1.0 - ax) * ay * m01
+    + ax * ay * m11;
 }
 
 fn nucBandOffset(nA: i32) -> f32 {

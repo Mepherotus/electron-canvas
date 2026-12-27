@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/stages/push.ts — Executes GPU compute passes for electron/nucleus force accumulation, adjoint Esirkepov electric gather, relativistic Boris velocity integration, and 4-momentum material boundary crossings.
- * @scope Owns `WGSL_PUSH` (`effectiveHostCode`, `isSparseDopantIon`, `isEmbeddedDopantIon`, `effectiveSiteOffset`, `fermiSiteDeficit`, `contactSaddleBoost`, `isBoundImpassable`, `spotOrbitalParams`, `pushElectrons`, `pushNuclei`, `sampleNucleusForceE`) and `PushStage`.
- * @anti-scope Must never accumulate reaction forces onto nuclei without `FORCE_SCALE` (`65536.0`) fixed-point atomic scaling; must never violate Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in `'full'` or `'displacementOnly'` modes; must never clamp free-electron coordinate speed to an ad-hoc ceiling below `params.c`; must never allow reflected coordinates to round onto an impassable cell boundary in `f32`.
+ * @scope Owns `WGSL_PUSH` (`BAND_COLLAR_WIDTH`, `effectiveHostCode`, `isSparseDopantIon`, `isEmbeddedDopantIon`, `effectiveSiteOffset`, `semiNeighborOffset`, `bandOffsetInCell`, `bandForceAt`, `faceTransitionDelta`, `fermiSiteDeficit`, `contactSaddleBoost`, `isBoundImpassable`, `spotOrbitalParams`, `pushElectrons`, `pushNuclei`, `sampleNucleusForceE`) and `PushStage`.
+ * @anti-scope Must never accumulate reaction forces onto nuclei without `FORCE_SCALE` (`65536.0`) fixed-point atomic scaling; must never violate Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in `'full'` or `'displacementOnly'` modes; must never clamp free-electron coordinate speed to an ad-hoc ceiling below `params.c`; must never allow reflected coordinates to round onto an impassable cell boundary in `f32`; must never apply the continuous band collar to `bound == 1u` valence electrons or to virtual compensated `code 9` cells.
  * @invariants
+ * - WHEN `pushElectrons` evaluates a `bound == 0u` free electron in or next to a real semiconductor host (`isSemiconductorCode`, excluding virtual code `9`), THE stages/push module SHALL apply the upward-only C1 Hermite band collar `bandOffsetInCell` / `bandForceAt` (collar width `BAND_COLLAR_WIDTH`) and the clamped `faceTransitionDelta` across non-semiconductor faces, while `bound == 1u` valence electrons stay on `effectiveSiteOffset`.
+ * - WHEN `recordCrossing` evaluates a directed counter segment, THE stages/push module SHALL apply the DEBT-18 half-plane sign-transition rule (`+1` iff `dOld < 0 && dNew >= 0`, `-1` iff `dOld >= 0 && dNew < 0`, `u in [0, 1]`) so endpoint landings telescope without double counting.
  * - THE stages/push module SHALL accumulate electron-on-nucleus bond and core reaction forces enforcing exact Hamiltonian canonical forces (`Fn = -dU/dR_k = -fR`) in both `'full'` and `'displacementOnly'` modes into `nucleusForce` using `atomicAdd` scaled by `FORCE_SCALE = 65536.0`, divide back (with `atomicExchange` zeroing) in `pushNuclei`, and gather nuclear electrostatic forces via `sampleNucleusForceE` (a purely position-dependent C^1 `smoothstep` collar of half-width `0.15` Yee cells around integer Yee grid nodes matching `sampleForceE` outside the collar and canceling self-field jumps at equilibrium site centers).
  * - WHEN `pushElectrons` integrates an electron (`bound != 2u`), THE stages/push module SHALL gather bulk electric forces everywhere via `sampleForceE(e.pos)`, advance velocity via relativistic `borisPush(..., params.c)` preserving `|v| < params.c`, and resolve potential-step boundary crossings via 4-momentum conservation (`crossBarrier4Mom`) with 1-ULP specular reflection (`oneUlpBelow` / `reflectIntoCell`).
  * - THE stages/push module SHALL perform specular boundary reflection (`vn -> -vn`) in `crossMaterialBoundary` (including `1e30` Vacuum barrier confinement when `paramDampedWall()` is true), scale reflected velocity components by `paramWallRestitution()` (defaulting to `1.0` in both damped and specular regimes unless explicitly overridden via `wallRestitution`), and when `paramDampedWall()` is true enforce fallback material confinement (`confineToMaterial`) for any electron landing in a `Vacuum` (`code <= 0`) cell.
@@ -131,6 +133,8 @@ fn isSemiconductorCode(code: i32) -> bool {
   return matBondSlots(u) > 0u && matBondStiffness(u) > 0.0 && matBindingEnergy(u) < 3.5;
 }
 
+const BAND_COLLAR_WIDTH: f32 = 0.22;
+
 fn isNDopedCode(code: i32) -> bool {
   if (code <= 0 || code > 8) {
     return false;
@@ -255,6 +259,86 @@ fn effectiveSiteOffset(i: i32, j: i32) -> f32 {
   return matEnergyOffset(u32(hc));
 }
 
+fn semiNeighborOffset(i: i32, j: i32) -> f32 {
+  if (i < 0 || i >= i32(params.sceneW) || j < 0 || j >= i32(params.sceneH)) {
+    return -1e30;
+  }
+  let hc = effectiveHostCode(i, j);
+  if (!isSemiconductorCode(hc)) {
+    return -1e30;
+  }
+  return matEnergyOffset(u32(hc));
+}
+
+fn bandOffsetInCell(ci: i32, cj: i32, pos: vec2<f32>) -> f32 {
+  let hc = effectiveHostCode(ci, cj);
+  if (
+    ci < 0 || ci >= i32(params.sceneW) ||
+    cj < 0 || cj >= i32(params.sceneH) ||
+    !isSemiconductorCode(hc)
+  ) {
+    return effectiveSiteOffset(ci, cj);
+  }
+  let eSelf = matEnergyOffset(u32(hc));
+  let fx = clamp(pos.x - f32(ci), 0.0, 1.0);
+  let fy = clamp(pos.y - f32(cj), 0.0, 1.0);
+  let sx = select(-1, 1, fx >= 0.5);
+  let sy = select(-1, 1, fy >= 0.5);
+  let dx = min(fx, 1.0 - fx);
+  let dy = min(fy, 1.0 - fy);
+  let ux = clamp((BAND_COLLAR_WIDTH - dx) / BAND_COLLAR_WIDTH, 0.0, 1.0);
+  let uy = clamp((BAND_COLLAR_WIDTH - dy) / BAND_COLLAR_WIDTH, 0.0, 1.0);
+  let ax = ux * ux * (3.0 - 2.0 * ux);
+  let ay = uy * uy * (3.0 - 2.0 * uy);
+  let m00 = eSelf;
+  let m10 = max(eSelf, semiNeighborOffset(ci + sx, cj));
+  let m01 = max(eSelf, semiNeighborOffset(ci, cj + sy));
+  let m11 = max(max(m10, m01), semiNeighborOffset(ci + sx, cj + sy));
+  if (m10 == m00 && m01 == m00 && m11 == m00) {
+    return m00;
+  }
+  return (1.0 - ax) * (1.0 - ay) * m00
+    + ax * (1.0 - ay) * m10
+    + (1.0 - ax) * ay * m01
+    + ax * ay * m11;
+}
+
+fn bandForceAt(pos: vec2<f32>) -> vec2<f32> {
+  let ci = i32(floor(pos.x));
+  let cj = i32(floor(pos.y));
+  let hc = effectiveHostCode(ci, cj);
+  if (
+    ci < 0 || ci >= i32(params.sceneW) ||
+    cj < 0 || cj >= i32(params.sceneH) ||
+    !isSemiconductorCode(hc)
+  ) {
+    return vec2<f32>(0.0, 0.0);
+  }
+  let eSelf = matEnergyOffset(u32(hc));
+  let fx = clamp(pos.x - f32(ci), 0.0, 1.0);
+  let fy = clamp(pos.y - f32(cj), 0.0, 1.0);
+  let sx = select(-1, 1, fx >= 0.5);
+  let sy = select(-1, 1, fy >= 0.5);
+  let dx = min(fx, 1.0 - fx);
+  let dy = min(fy, 1.0 - fy);
+  let ux = clamp((BAND_COLLAR_WIDTH - dx) / BAND_COLLAR_WIDTH, 0.0, 1.0);
+  let uy = clamp((BAND_COLLAR_WIDTH - dy) / BAND_COLLAR_WIDTH, 0.0, 1.0);
+  let ax = ux * ux * (3.0 - 2.0 * ux);
+  let ay = uy * uy * (3.0 - 2.0 * uy);
+  let m00 = eSelf;
+  let m10 = max(eSelf, semiNeighborOffset(ci + sx, cj));
+  let m01 = max(eSelf, semiNeighborOffset(ci, cj + sy));
+  let m11 = max(max(m10, m01), semiNeighborOffset(ci + sx, cj + sy));
+  if (m10 == m00 && m01 == m00 && m11 == m00) {
+    return vec2<f32>(0.0, 0.0);
+  }
+  let dax = f32(sx) * (6.0 * ux * (1.0 - ux)) / BAND_COLLAR_WIDTH;
+  let day = f32(sy) * (6.0 * uy * (1.0 - uy)) / BAND_COLLAR_WIDTH;
+  let dUdx = dax * ((1.0 - ay) * (m10 - m00) + ay * (m11 - m01));
+  let dUdy = day * ((1.0 - ax) * (m01 - m00) + ax * (m11 - m10));
+  return vec2<f32>(-dUdx, -dUdy);
+}
+
 fn fermiSiteDeficit(i: i32, j: i32) -> f32 {
   let code = effectiveHostCode(i, j);
   if (code == 9) {
@@ -312,11 +396,43 @@ fn transitionDelta(iFrom: i32, jFrom: i32, iTo: i32, jTo: i32) -> f32 {
     if (mFrom == mTo) {
       return 0.0;
     }
+    if (isSemiconductorCode(mFrom) && isSemiconductorCode(mTo)) {
+      return 0.0;
+    }
     if (paramDampedWall() && mFrom > 0 && mTo <= 0) {
       return 1e30;
     }
   }
   return computeDelta(effectiveSiteOffset(iTo, jTo), effectiveSiteOffset(iFrom, jFrom));
+}
+
+fn faceTransitionDelta(
+  iFrom: i32,
+  jFrom: i32,
+  iTo: i32,
+  jTo: i32,
+  facePos: vec2<f32>
+) -> f32 {
+  let base = transitionDelta(iFrom, jFrom, iTo, jTo);
+  if (base >= 1e20) {
+    return base;
+  }
+  if (
+    iFrom >= 0 && iFrom < i32(params.sceneW) &&
+    jFrom >= 0 && jFrom < i32(params.sceneH) &&
+    iTo >= 0 && iTo < i32(params.sceneW) &&
+    jTo >= 0 && jTo < i32(params.sceneH)
+  ) {
+    let mFrom = effectiveHostCode(iFrom, jFrom);
+    let mTo = effectiveHostCode(iTo, jTo);
+    if (isSemiconductorCode(mFrom) != isSemiconductorCode(mTo)) {
+      return computeDelta(
+        bandOffsetInCell(iTo, jTo, facePos),
+        bandOffsetInCell(iFrom, jFrom, facePos)
+      );
+    }
+  }
+  return base;
 }
 
 fn crossBarrier4Mom(
@@ -360,11 +476,18 @@ fn handleXCrossing(
   jCurrent: i32,
   iNew: i32,
   xEdge: f32,
+  yCross: f32,
   pv: ParticlePV,
   m: f32
 ) -> ParticlePV {
   var res = pv;
-  let delta = transitionDelta(iOld, jCurrent, iNew, jCurrent);
+  let delta = faceTransitionDelta(
+    iOld,
+    jCurrent,
+    iNew,
+    jCurrent,
+    vec2<f32>(xEdge, yCross)
+  );
   let saddle = contactSaddleBoost(iOld, jCurrent, iNew, jCurrent);
 
   if (delta == 0.0 && saddle == 0.0) {
@@ -385,11 +508,18 @@ fn handleYCrossing(
   jOld: i32,
   jNew: i32,
   yEdge: f32,
+  xCross: f32,
   pv: ParticlePV,
   m: f32
 ) -> ParticlePV {
   var res = pv;
-  let delta = transitionDelta(iCurrent, jOld, iCurrent, jNew);
+  let delta = faceTransitionDelta(
+    iCurrent,
+    jOld,
+    iCurrent,
+    jNew,
+    vec2<f32>(xCross, yEdge)
+  );
   let saddle = contactSaddleBoost(iCurrent, jOld, iCurrent, jNew);
 
   if (delta == 0.0 && saddle == 0.0) {
@@ -432,41 +562,55 @@ fn crossMaterialBoundary(
     let xEdge = select(floor(xOld), floor(xOld) + 1.0, pv.pos.x > xOld);
     let yEdge = select(floor(yOld), floor(yOld) + 1.0, pv.pos.y > yOld);
 
-    if (crossedX && !crossedY) {
-      pv = handleXCrossing(iOld, jOld, iNew, xEdge, pv, m);
-    } else if (crossedY && !crossedX) {
-      pv = handleYCrossing(iOld, jOld, jNew, yEdge, pv, m);
-    } else {
-      let dx = pv.pos.x - xOld;
-      let dy = pv.pos.y - yOld;
-      let tx = select(0.0, (xEdge - xOld) / dx, dx != 0.0);
-      let ty = select(0.0, (yEdge - yOld) / dy, dy != 0.0);
+    let dx = pv.pos.x - xOld;
+    let dy = pv.pos.y - yOld;
+    let tx = select(0.0, clamp((xEdge - xOld) / dx, 0.0, 1.0), dx != 0.0);
+    let ty = select(0.0, clamp((yEdge - yOld) / dy, 0.0, 1.0), dy != 0.0);
+    let yAtX = yOld + tx * dy;
+    let xAtY = xOld + ty * dx;
 
+    if (crossedX && !crossedY) {
+      pv = handleXCrossing(iOld, jOld, iNew, xEdge, yAtX, pv, m);
+    } else if (crossedY && !crossedX) {
+      pv = handleYCrossing(iOld, jOld, jNew, yEdge, xAtY, pv, m);
+    } else {
       if (tx <= ty) {
-        pv = handleXCrossing(iOld, jOld, iNew, xEdge, pv, m);
+        pv = handleXCrossing(iOld, jOld, iNew, xEdge, yAtX, pv, m);
         let iInter = i32(floor(pv.pos.x));
-        pv = handleYCrossing(iInter, jOld, jNew, yEdge, pv, m);
+        let xAtY2 = select(
+          xAtY,
+          clamp(2.0 * xEdge - xAtY, f32(iOld), oneUlpBelow(f32(iOld + 1))),
+          iInter == iOld
+        );
+        pv = handleYCrossing(iInter, jOld, jNew, yEdge, xAtY2, pv, m);
       } else {
-        pv = handleYCrossing(iOld, jOld, jNew, yEdge, pv, m);
+        pv = handleYCrossing(iOld, jOld, jNew, yEdge, xAtY, pv, m);
         let jInter = i32(floor(pv.pos.y));
-        pv = handleXCrossing(iOld, jInter, iNew, xEdge, pv, m);
+        let yAtX2 = select(
+          yAtX,
+          clamp(2.0 * yEdge - yAtX, f32(jOld), oneUlpBelow(f32(jOld + 1))),
+          jInter == jOld
+        );
+        pv = handleXCrossing(iOld, jInter, iNew, xEdge, yAtX2, pv, m);
       }
     }
 
     let iFinal = i32(floor(pv.pos.x));
     let jFinal = i32(floor(pv.pos.y));
-    if (iFinal != iOld || jFinal != jOld) {
-      let stepFinal = transitionDelta(iOld, jOld, iFinal, jFinal);
+    if (iFinal != iOld && jFinal != jOld) {
+      let stepFinal = faceTransitionDelta(
+        iOld,
+        jOld,
+        iFinal,
+        jFinal,
+        vec2<f32>(xEdge, yEdge)
+      );
       // crossBarrier4Mom already applied the saddle crest on the crossed face;
       // re-adding the boost here would make that crest redundant.
       let deltaFinal = max(0.0, stepFinal);
       if (deltaFinal > initialEkin) {
-        if (iFinal != iOld) {
-          pv.vel.x = -pv.vel.x;
-        }
-        if (jFinal != jOld) {
-          pv.vel.y = -pv.vel.y;
-        }
+        pv.vel.x = -pvIn.vel.x;
+        pv.vel.y = -pvIn.vel.y;
         pv.pos.x = reflectIntoCell(pv.pos.x, iOld);
         pv.pos.y = reflectIntoCell(pv.pos.y, jOld);
       }
@@ -619,28 +763,29 @@ fn recordCrossing(xOld: f32, yOld: f32, xNew: f32, yNew: f32) {
   let count = params.counterCount;
   for (var k = 0u; k < count; k = k + 1u) {
     let line = counterLines.lines[k];
-    let x0 = line.x;
-    let y0 = line.y;
-    let x1 = line.z;
-    let y1 = line.w;
-
-    let dx = x1 - x0;
-    let dy = y1 - y0;
-    let sx = xNew - xOld;
-    let sy = yNew - yOld;
-    let D = dx * sy - dy * sx;
-
-    if (abs(D) >= 1e-7) {
-      let px0 = xOld - x0;
-      let py0 = yOld - y0;
-
-      let u = (px0 * sy - py0 * sx) / D;
-      let t = (px0 * dy - py0 * dx) / D;
-
-      if (u >= 0.0 && u <= 1.0 && t >= 0.0 && t <= 1.0) {
-        let inc = select(-1, 1, D > 0.0);
-        atomicAdd(&counterAcc[k], inc);
-      }
+    let ax = line.x;
+    let ay = line.y;
+    let abx = line.z - ax;
+    let aby = line.w - ay;
+    let abLenSq = abx * abx + aby * aby;
+    if (!(abLenSq > 0.0)) {
+      continue;
+    }
+    let dOld = abx * (yOld - ay) - aby * (xOld - ax);
+    let dNew = abx * (yNew - ay) - aby * (xNew - ax);
+    let crossPos = dOld < 0.0 && dNew >= 0.0;
+    let crossNeg = dOld >= 0.0 && dNew < 0.0;
+    if (!(crossPos || crossNeg)) {
+      continue;
+    }
+    let denom = dNew - dOld;
+    let t = clamp(-dOld / denom, 0.0, 1.0);
+    let ix = xOld + t * (xNew - xOld) - ax;
+    let iy = yOld + t * (yNew - yOld) - ay;
+    let u = (ix * abx + iy * aby) / abLenSq;
+    if (u >= 0.0 && u <= 1.0) {
+      let inc: i32 = select(-1, 1, crossPos);
+      atomicAdd(&counterAcc[k], inc);
     }
   }
 }
@@ -827,6 +972,7 @@ fn pushElectrons(@builtin(global_invocation_id) id: vec3<u32>) {
       let ddy = ((1.0 - fx) * (d01 - d00) + fx * (d11 - d10)) * fk;
       fe = fe - params.fermiPressure * vec2<f32>(ddx, ddy);
     }
+    fe = fe + bandForceAt(e.pos);
   }
 
   let qm = -1.0 / params.electronMass;

@@ -7,6 +7,7 @@
  * - THE diagnostics module SHALL operate as a pure read-only observer over `SetupGrid` and `Nuclei` state (except when recording segments into a `CrossingCounter` instance).
  * - WHEN `regionTemperature` is evaluated over a region containing `N > 1` nuclei, THE diagnostics module SHALL subtract the center-of-mass drift velocity `(meanVx, meanVy)` before computing kinetic temperature `T = (1 / (2 * (N - 1))) * sum(M_i * |v_i - v_mean|^2)`, returning 0 for `N <= 1`.
  * - WHEN `voltageBetween` is evaluated between points `(ax, ay)` and `(bx, by)`, THE diagnostics module SHALL integrate `-int E . dl` using midpoint sampling across `samples` segments (default `200`), and WHEN `voltmeterSampleCount(segmentLength)` is called, THE diagnostics module SHALL return `max(200, ceil(8 * segmentLength))`.
+ * - WHEN `CrossingCounter.record` evaluates a directed segment moved to `(xNew, yNew)`, THE diagnostics module SHALL apply the DEBT-18 half-plane sign-transition rule (`+1` iff `dOld < 0 && dNew >= 0`, `-1` iff `dOld >= 0 && dNew < 0`, `u in [0, 1]`, skipping zero-length segments) so endpoint landings telescope without double counting.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0013-gaussian-spatial-band-averaging-for-ammeters.md
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
@@ -120,25 +121,30 @@ export class CrossingCounter {
   }
 
   record(xOld: number, yOld: number, xNew: number, yNew: number): void {
-    const sx = xNew - xOld;
-    const sy = yNew - yOld;
-    const D = this.dx * sy - this.dy * sx;
-    if (Math.abs(D) < 1e-14) {
+    const abx = this.dx;
+    const aby = this.dy;
+    const abLenSq = abx * abx + aby * aby;
+    if (!(abLenSq > 0)) {
       return;
     }
-
     const px0 = xOld - this.x0;
     const py0 = yOld - this.y0;
-
-    const u = (px0 * sy - py0 * sx) / D;
-    const t = (px0 * this.dy - py0 * this.dx) / D;
-
-    if (u >= 0 && u <= 1 && t >= 0 && t <= 1) {
-      if (D > 0) {
-        this.electronCount++;
-      } else {
-        this.electronCount--;
-      }
+    const px1 = xNew - this.x0;
+    const py1 = yNew - this.y0;
+    const dOld = abx * py0 - aby * px0;
+    const dNew = abx * py1 - aby * px1;
+    const crossPos = dOld < 0.0 && dNew >= 0.0;
+    const crossNeg = dOld >= 0.0 && dNew < 0.0;
+    if (!(crossPos || crossNeg)) {
+      return;
+    }
+    const denom = dNew - dOld;
+    const t = Math.max(0, Math.min(1, -dOld / denom));
+    const ix = xOld + t * (xNew - xOld) - this.x0;
+    const iy = yOld + t * (yNew - yOld) - this.y0;
+    const u = (ix * abx + iy * aby) / abLenSq;
+    if (u >= 0 && u <= 1) {
+      this.electronCount += crossPos ? 1 : -1;
     }
   }
 

@@ -1,10 +1,11 @@
 /**
  * @module tests/gpu/tier1-bonds-ensemble.test.ts — Fast Dawn smoke checks retained from the Tier 1 bond ensemble suite: 1-seed 200-step `V14` closed-box conservation, 1-seed `F4` permittivity ratio, and the zero `params.surroundingsT` source contract in `WGSL_BONDS`; the full 3-seed `V14`/`F4`/`F7` and `MADM` zero-bias contracts live in `tests/long/lesson-contracts.test.ts`.
- * @scope Verifies the retained `V14` 1-seed `Metal|Si` and `Si|Ins` closed-box energy/momentum/charge smoke and zero `Si|Ins` oxide free electrons, the retained `F4` 1-seed `56x38` capacitor Insulator/Vacuum left-assembly charge ratio `>= 1.30x`, and `WGSL_BONDS` never reading `params.surroundingsT`.
+ * @scope Verifies the retained `V14` 1-seed `Metal|Si` and `Si|Ins` closed-box energy/momentum/charge smoke and zero `Si|Ins` oxide free electrons, the PHYS-5 `1D-C` 200-step closed `16x8` `Donor | Silicon | Acceptor` trilayer energy/charge smoke, the retained `F4` 1-seed `56x38` capacitor Insulator/Vacuum left-assembly charge ratio `>= 1.30x`, and `WGSL_BONDS` never reading `params.surroundingsT`.
  * @anti-scope Must never store coupled multi-step run output as a reference; must never import lesson presets, `Engine`, or CPU solver routines; full 3-seed ensemble sweeps live in `tests/long/lesson-contracts.test.ts`.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
  * - WHEN the 200-step closed-box `Metal|Si`/`Si|Ins` smoke runs, THE coupled push+bondEvents+deposit cycle SHALL conserve `snapshotEnergy.total` with `max |E(t) - E_0| / |E_0| <= 0.02`, conserve relativistic `snapshotMomentum` across every `bondEvents` pass within `1e-4`, keep `|snapshotTotalCharge| < 1e-4`, and leave zero `Si|Ins` free electrons in the oxide.
+ * - WHEN the PHYS-5 200-step closed `16x8` `Donor | Silicon | Acceptor` trilayer smoke runs, THE coupled push+bondEvents+deposit cycle SHALL conserve `snapshotEnergy.total` with `max |E(t) - E_0| / |E_0| <= 0.02` and keep `|snapshotTotalCharge| < 1e-4`.
  * - WHEN the 1-seed `F4` 56x38 parallel-plate capacitor runs, THE Insulator-gap left-assembly charge SHALL be at least `1.30x` the Vacuum-gap charge.
  * - THE `WGSL_BONDS` source SHALL never read `params.surroundingsT`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -126,6 +127,50 @@ describe('Tier 1 bond ensemble conservation', () => {
         } finally {
           gpu.destroy();
         }
+      }
+    });
+  }, 300_000);
+
+  it('PHYS-5 trilayer smoke: 200-step closed 16x8 Donor | Silicon | Acceptor conserves energy and charge', async () => {
+    const world: Partial<WorldSettings> = {
+      ...ENSEMBLE_WORLD,
+      dt: 0.01,
+      surroundingsTemperature: 0.25,
+      heatExchangeRate: 0,
+    };
+    await withValidationScope(device, async () => {
+      const scene = createScene(16, 8, 1);
+      scene.fieldBoundary = 'conducting';
+      paintRect(scene, 2, 1, 6, 7, MaterialCode.Donor);
+      paintRect(scene, 6, 1, 10, 7, MaterialCode.Silicon);
+      paintRect(scene, 10, 1, 14, 7, MaterialCode.Acceptor);
+      const state = buildSimState(scene, world);
+      state.grid.ex.fill(0);
+      state.grid.ey.fill(0);
+      state.grid.bz.fill(0);
+      const ctx = evaluatorContext(state);
+      const gpu = await WebGPUEngine.create(device, state);
+      try {
+        const initial = await gpu.readSnapshot();
+        const energy0 = snapshotEnergy(initial, ctx).total;
+        expectPositiveNorm('trilayer energy0', energy0);
+        let maxDrift = 0;
+        let maxCharge = 0;
+        for (let step = 1; step <= 200; step++) {
+          gpu.runStages(['push']);
+          gpu.runStages(['bondEvents']);
+          if (step <= 50 || step % 25 === 0) {
+            const snap = await gpu.readSnapshot();
+            const total = snapshotEnergy(snap, ctx).total;
+            maxDrift = Math.max(maxDrift, Math.abs(total - energy0) / Math.abs(energy0));
+            maxCharge = Math.max(maxCharge, Math.abs(snapshotTotalCharge(snap)));
+          }
+          gpu.runStages(['deposit']);
+        }
+        expect(maxDrift).toBeLessThanOrEqual(0.02);
+        expect(maxCharge).toBeLessThan(1e-4);
+      } finally {
+        gpu.destroy();
       }
     });
   }, 300_000);

@@ -1,3 +1,13 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * @module tests/sim/diagnostics.test.ts — Unit tests for `src/sim/diagnostics.ts` voltmeter quadrature, `lineCurrent` directionality, pump polarity, and the DEBT-18 half-plane `CrossingCounter` rule.
+ * @scope Verifies closed-form `voltageBetween` integration in a uniform field, signed `CrossingCounter` half-plane sign transitions including exact-on-line endpoint landings, bounce and zero-length guards, `lineCurrent` axis-aligned flux normalization, and `ElectronPump` reverse polarity.
+ * @anti-scope Must never import WebGPU modules, UI modules, or advance simulation time.
+ * @invariants
+ * - WHEN `CrossingCounter.record` evaluates exact-on-line pass-throughs, bounces, endpoint intersections, and zero-length segments, THE diagnostics tests SHALL assert the DEBT-18 sign-transition results (`+1`, `-1`, `0`, `u = 0` / `u = 1` inclusive, and zero-length no-op).
+ * - THE diagnostics tests SHALL pair every zero-current assertion with a positive companion crossing count.
+ * @see ../../src/sim/diagnostics.ts
+ */
 import { describe, test, expect } from 'vitest';
 import { SetupGrid } from '../../src/sim/setupGrid.js';
 import { DEFAULT_WORLD } from '../../src/sim/world.js';
@@ -23,6 +33,33 @@ describe('Diagnostics, pump, and switch', () => {
     expect(c.electronCount).toBe(1);
     c.record(4.8, 3, 5.2, 3);
     expect(c.electronCount).toBe(0);
+  });
+
+  test('DEBT-18 half-plane CrossingCounter telescopes exact-on-line pass-throughs, bounces, endpoints, and zero length', () => {
+    const countRun = (ys: number[]): number => {
+      const c = new CrossingCounter(0, 5, 10, 5);
+      for (let k = 0; k + 1 < ys.length; k++) {
+        c.record(5, ys[k]!, 5, ys[k + 1]!);
+      }
+      return c.electronCount;
+    };
+    expect(countRun([4, 5, 6])).toBe(1);
+    expect(countRun([6, 5, 4])).toBe(-1);
+    expect(countRun([4, 5, 4])).toBe(0);
+    expect(countRun([6, 5, 6])).toBe(0);
+
+    const endpoint = new CrossingCounter(0, 5, 10, 5);
+    endpoint.record(0, 4, 0, 6);
+    expect(endpoint.electronCount).toBe(1);
+    endpoint.record(10, 4, 10, 6);
+    expect(endpoint.electronCount).toBe(2);
+    endpoint.record(-1, 4, -1, 6);
+    endpoint.record(11, 4, 11, 6);
+    expect(endpoint.electronCount).toBe(2);
+
+    const zeroLength = new CrossingCounter(5, 5, 5, 5);
+    zeroLength.record(4, 4, 6, 6);
+    expect(zeroLength.electronCount).toBe(0);
   });
 
   test('lineCurrent integrates J across a line', () => {

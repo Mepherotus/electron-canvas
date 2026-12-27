@@ -1,6 +1,6 @@
 /**
  * @module tests/scripts/measure.test.ts — Unit and smoke tests for the `npm run measure` GPU-only CLI, browser runner, RTX worker pool, non-finite JSON encoding, and browser bundle safety.
- * @scope Verifies `parseMeasureArgs` flag parsing and validation (including `--backend dawn|chrome`), `parseRtxWorkers` bounds (`DEFAULT_RTX_WORKERS`, `MAX_RTX_WORKERS`), `runAppMeasurement` and `replayLessonSteps` seed aggregation, pure-DC `warm > 1024` batching with AC and `wantPump` non-batching controls, storyboard replay, and multi-frame `depletionWidthCells` averaging via `createFakeGpuEngine`, `stringifyWithNonFinite` / `parseWithNonFinite` round-trip encoding, the `l04AcStep3` full result shape (`iAcRms`, `iAcFundAmp`, `vCapFundAmp`, `vCapMaxAbs`, `freedSlots`) (`NaN`, `Infinity`, `-Infinity`, `-0`), `runInChromeTab` CDP orchestration (including transient readiness-error retries, persistent-error timeout, and non-transient error propagation) and `AbortSignal` cancellation, `runChromeLessonContracts` persistent LPT worker-tab pool (`DEFAULT_WORKER_POLL_MS`), and esbuild browser-bundle verification of `scripts/measure-core.ts` and `tests/long/helpers/lessonContractsCollect.ts`.
+ * @scope Verifies `parseMeasureArgs` flag parsing and validation (including `--backend dawn|chrome`), `parseRtxWorkers` bounds (`DEFAULT_RTX_WORKERS`, `MAX_RTX_WORKERS`), `runAppMeasurement` and `replayLessonSteps` seed aggregation, pure-DC `warm > 1024` batching with AC and `wantPump` non-batching controls, storyboard replay, and multi-frame `depletionWidthCells` averaging via `createFakeGpuEngine`, `stringifyWithNonFinite` / `parseWithNonFinite` round-trip encoding, the `l04AcStep3` full result shape (`iAcRms`, `iAcFundAmp`, `vCapFundAmp`, `vCapMaxAbs`, `freedSlots`) (`NaN`, `Infinity`, `-Infinity`, `-0`), `runInChromeTab` CDP orchestration (including transient readiness-error retries, persistent-error timeout, and non-transient error propagation) and `AbortSignal` cancellation, `runChromeLessonContracts` persistent LPT worker-tab pool (`DEFAULT_WORKER_POLL_MS`), contract-job result fakes for the `mosfet70x40Steady` / `mosfet70x40Sequential` kinds, and esbuild browser-bundle verification of `scripts/measure-core.ts` and `tests/long/helpers/lessonContractsCollect.ts`.
  * @anti-scope Does not assert physical magnitudes; lesson targets live in `tests/ui/lessons.test.ts`, `tests/gpu/lessons-tier2.test.ts`, and `tests/long/lesson-contracts.test.ts`.
  * @invariants
  * - THE measure CLI tests SHALL use tiny step counts (< 10 steps per phase) so the suite stays fast, except for the single fast fake-GPU `warm > 1024` warmup-batching unit test (and its AC / `wantPump` non-batching negative controls).
@@ -1107,6 +1107,24 @@ describe('parseRtxWorkers', () => {
 });
 
 function buildFakeContractJobResult(job: ContractJob): ContractJobResult {
+  const windowSummary = (vgs: number) => ({
+    vgs,
+    warmSteps: 1_600,
+    windowSteps: vgs === 7 ? 1_200 : 600,
+    iDsProbe: vgs === 7 ? 0.2 : 0.01,
+    iDsExact: vgs === 7 ? 0.2 : 0,
+    iCh: vgs === 7 ? 0.2 : 0,
+    chCrossDelta: 0,
+    vChannel: 6.0,
+    vGs: vgs,
+    freeOx: 0,
+    freedOx: 0,
+    semiInOxOrGate: 0,
+    iGate25125: 0,
+    iGate269375: 0,
+    pBodyHolesEnd: 8,
+    channelFreeMean: vgs === 7 ? 1 : 0,
+  });
   switch (job.kind) {
     case 'preset': {
       const planned = planPresetSteps(getExperimentById(job.presetId));
@@ -1447,6 +1465,19 @@ function buildFakeContractJobResult(job: ContractJob): ContractJobResult {
         condCrossPerStep: 0,
         sagPct: 0.5,
         freedSlots: 0,
+      };
+    case 'mosfet70x40Steady':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'mosfet70x40Steady',
+        off: windowSummary(0.0),
+        on: windowSummary(7.0),
+      };
+    case 'mosfet70x40Sequential':
+      return {
+        jobIndex: job.jobIndex,
+        kind: 'mosfet70x40Sequential',
+        steps: [0.0, 2.0, 7.0, 7.0].map(windowSummary),
       };
   }
 }

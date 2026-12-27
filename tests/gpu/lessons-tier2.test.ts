@@ -4,6 +4,7 @@
  * - Conduction electron delocalization (`> 98%`) and collective wire drift (`meanDx > 0.06`, `stdTvy < 0.08`, single-site stuck fraction `< 0.15`) in `f2-field-before-flow` and `f1-wide-vs-narrow` on `WebGPUEngine`.
  * - `L01` (`f1-materials-first-principles`): Steps 0..3 fast `15`-frame (`60`-step) smoke within `1.15x` voltmeter bounds (`<= 6.90 V` on Step 1, `<= 4.60 V` on Step 2, `<= 6.90 V` on Step 3) and explicit `6 V` Metal-vs-Insulator conduction contrast (`|I_bar(Metal, 6 V)| > 0.25 A` and `> 5 * |I_bar(Insulator, 6 V)|`).
  * - `L05` (`f5-inductor`) `L05_CORE_BOX` bridge-share setup check (`subBoxBridgeShare < 0.02`) and `F3` (`f3-energy-through-field`) `topHalo` bridge-share setup check (`subBoxBridgeShare < 0.05`).
+ * - `L10` (`f9-mosfet-transistor` `G0_planar_8ion` `70x40`, seed 1, `vDs = 6.0`, `V_GS = 0.0 V`, `20` frames = `80` steps): fast plumbing/oxide/host-code smoke asserting finite `V_channel`/`V_gs`/`I_DS`, zero `freeOx`/`freedOx`/`semiInOxOrGate`, zero `iGate25125`/`iGate269375`, `40/40` P-Well `effectiveHostCode == 5`, and `20/20` channel `effectiveHostCode == 3`.
  * - `L12` (`f10-rc-lowpass`, seed 1, `spf = 4`, `visitSteps = [0, 1, 2, 3, 0]`, `10` frames/visit = `200` steps): fast plumbing smoke asserting `scopeAvgSteps === 64`, `scopeTimePerDiv`, live `hasAcElectrode` sync, `checkStability`, finite positive `V_in`, and `96` active Insulator slots with `freedSlots === 0`.
  * - `L13` (`f11-rc-highpass`, seed 1, `spf = 4`, `visitSteps = [0, 1, 2, 3, 0]`, `10` frames/visit = `200` steps): fast plumbing smoke asserting `scopeAvgSteps === 64`, `scopeTimePerDiv`, live `hasAcElectrode` sync, `checkStability`, finite positive `V_in`, and `140` active Insulator slots with `freedSlots === 0`.
  * @anti-scope
@@ -12,6 +13,7 @@
  * @invariants
  * - EVERY GPU test in this file SHALL reuse the shared `GPUDevice` from `./helpers/device.ts` and execute inside `withValidationScope(device, ...)`.
  * - THE Block D smoke tests SHALL step `10` frames per visit with drains before/after every `applyLessonStep` and at the end of each `<= 100`-step visit, asserting live `hasAcElectrode` sync and `countActiveInsulatorSlots` positive total slots with `freedSlots === 0`.
+ * - WHEN the `G0_planar_8ion` `L10` smoke runs, THE test SHALL assert `40/40` P-Well cells resolve to `Acceptor` (`5`) and `20/20` channel cells to `Silicon` (`3`) via `resolveSparseHostCode`, finite probe means, and zero mid-oxide gate counts and currents over `80` steps.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/KNOWN-INCONSISTENCIES.md
  */
@@ -19,17 +21,27 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { resetMaterialsToDefault } from '../../src/sim/materials.js';
 import { MaterialCode, computeMaxFreeDensity } from '../../src/sim/scene.js';
+import { resolveSparseHostCode } from '../../src/sim/bonds.js';
+import { ElectronBoundState } from '../../src/sim/particles.js';
 import { evaluateProbe } from '../../src/ui/probes.js';
 import { SimulationController, SimulationSession } from '../../src/ui/sessionController.js';
 import { buildElectrodeDriveData } from '../../src/sim/psu.js';
 import type { Scene } from '../../src/sim/scene.js';
-import { checkStability, type WorldSettings } from '../../src/sim/world.js';
+import {
+  CANONICAL_LESSON_WORLD,
+  DEFAULT_WORLD,
+  checkStability,
+  resolveWorldSettings,
+  type WorldSettings,
+} from '../../src/sim/world.js';
 import { hasActiveAcElectrode } from '../../src/webgpu/layout.js';
 import type { YeeSubBox } from '../../src/webgpu/evaluators.js';
+import type { GpuSnapshot } from '../../src/webgpu/state.js';
 import { getTestDevice, releaseTestDevice } from './helpers/device.js';
 import { expectPositiveNorm, withValidationScope } from './helpers/guard.js';
 import {
   L05_CORE_BOX,
+  buildMosfet70x40Planar8IonScene,
   countActiveInsulatorSlots,
 } from '../long/helpers/lessonContractsCollect.js';
 
@@ -378,6 +390,158 @@ describe('Single-seed GPU Tier 2 lesson contracts & Block A checks (L01–L05)',
     const box: YeeSubBox = { i0: 38, i1: 102, j0: 49, j1: 57 };
     expect(subBoxBridgeShare(session.scene, session.world, box)).toBeLessThan(0.05);
   });
+
+  it('L10 (f9-mosfet-transistor) G0_planar_8ion fast smoke: finite probes, zero oxide leakage, and host-code counts', async () => {
+    await withValidationScope(device, async () => {
+      const scene = buildMosfet70x40Planar8IonScene(1, 6.0);
+      let pWellCode5 = 0;
+      for (let j = 19; j < 23; j++) {
+        for (let i = 30; i < 40; i++) {
+          const m = scene.materials[j * scene.width + i] as MaterialCode;
+          if (resolveSparseHostCode(scene, i, j, m) === MaterialCode.Acceptor) pWellCode5++;
+        }
+      }
+      expect(pWellCode5).toBe(40);
+      let channelCode3 = 0;
+      for (let j = 23; j < 25; j++) {
+        for (let i = 30; i < 40; i++) {
+          const m = scene.materials[j * scene.width + i] as MaterialCode;
+          if (resolveSparseHostCode(scene, i, j, m) === MaterialCode.Silicon) channelCode3++;
+        }
+      }
+      expect(channelCode3).toBe(20);
+
+      const session = new SimulationSession('f9-mosfet-transistor');
+      session.scene = scene;
+      session.world = resolveWorldSettings({ ...DEFAULT_WORLD, ...CANONICAL_LESSON_WORLD });
+      session.lastGateVoltage = 0.0;
+      session.stepsPerFrame = 4;
+      session.probes = [
+        { id: 'v-channel', type: 'voltmeter', label: 'V_channel', ax: 26, ay: 24, bx: 44, by: 24 },
+        { id: 'v-gs', type: 'voltmeter', label: 'V_gs', ax: 10, ay: 21, bx: 35, by: 28.5 },
+        { id: 'i-ds', type: 'ammeter', label: 'I_DS', x0: 51, y0: 25, x1: 51, y1: 21 },
+        { id: 'ch-35', type: 'ammeter', label: 'I_ch', x0: 35, y0: 23, x1: 35, y1: 25 },
+        { id: 'ox-lo', type: 'ammeter', label: 'I_G_lo', x0: 0, y0: 25.125, x1: 70, y1: 25.125 },
+        { id: 'ox-hi', type: 'ammeter', label: 'I_G_hi', x0: 0, y0: 26.9375, x1: 70, y1: 26.9375 },
+      ];
+      const ctrl = new SimulationController({ session });
+      try {
+        await ctrl.rebuildEngines(device);
+        ctrl.session.running = true;
+        ctrl.setGateVoltage(0.0);
+        const engine = ctrl.gpuEngine!;
+        const probes = ctrl.session.probes;
+        const probeIdx = (label: string): number =>
+          probes.findIndex((probe) => probe.label === label);
+        const ammeterIdx = (id: string): number =>
+          probes.filter((probe) => probe.type === 'ammeter').findIndex((probe) => probe.id === id);
+        const iDsIdx = probeIdx('I_DS');
+        const vChannelIdx = probeIdx('V_channel');
+        const vGsIdx = probeIdx('V_gs');
+        const oxLoIdx = ammeterIdx('ox-lo');
+        const oxHiIdx = ammeterIdx('ox-hi');
+        const hostMaterialOfSlot = (
+          snap: GpuSnapshot,
+          slot: number,
+        ): number | undefined => {
+          if (slot < 0) return undefined;
+          const spotA = ctrl.state.bonds.spotA[slot >> 1];
+          if (spotA === undefined) return undefined;
+          const hostSite = ctrl.state.nuclei.site[spotA];
+          return hostSite === undefined ? undefined : scene.materials[hostSite];
+        };
+        const insulatorHostedAbove = (snap: GpuSnapshot, yLine: number): number => {
+          let count = 0;
+          for (let i = 0; i < snap.electrons.bound.length; i++) {
+            if (snap.electrons.bound[i] !== ElectronBoundState.Bound) continue;
+            if (snap.electrons.y[i]! < yLine) continue;
+            if (hostMaterialOfSlot(snap, snap.electrons.slot[i]!) === MaterialCode.Insulator) count++;
+          }
+          return count;
+        };
+        const oxideCounts = (snap: GpuSnapshot) => {
+          let freeOx = 0;
+          let semiInOxOrGate = 0;
+          for (let i = 0; i < snap.electrons.bound.length; i++) {
+            const bound = snap.electrons.bound[i]!;
+            const x = snap.electrons.x[i]!;
+            const y = snap.electrons.y[i]!;
+            if (bound === ElectronBoundState.Free) {
+              if (x >= 28 && x < 42 && y >= 25 && y < 27) freeOx++;
+              continue;
+            }
+            if (bound !== ElectronBoundState.Bound) continue;
+            if (y >= 25.0 && x >= 27 && x < 43) {
+              if (hostMaterialOfSlot(snap, snap.electrons.slot[i]!) !== MaterialCode.Insulator) {
+                semiInOxOrGate++;
+              }
+            }
+          }
+          let freedOx = 0;
+          const bonds = ctrl.state.bonds;
+          for (let sp = 0; sp < bonds.spotCount; sp++) {
+            const hostSite = ctrl.state.nuclei.site[bonds.spotA[sp]!]!;
+            const si = hostSite % scene.width;
+            const sj = Math.floor(hostSite / scene.width);
+            if (si < 28 || si >= 42 || sj < 25 || sj >= 27) continue;
+            if (scene.materials[hostSite] !== MaterialCode.Insulator) continue;
+            const capacity = bonds.spotCapacity?.[sp] ?? 0;
+            for (let sub = 0; sub < capacity; sub++) {
+              if (snap.slotOccupant[2 * sp + sub]! < 0) freedOx++;
+            }
+          }
+          return { freeOx, freedOx, semiInOxOrGate };
+        };
+
+        const startSnap = await engine.readSnapshot();
+        const cLoStart = startSnap.counters[oxLoIdx]!;
+        const cHiStart = startSnap.counters[oxHiIdx]!;
+        const insLoStart = insulatorHostedAbove(startSnap, 25.125);
+        const insHiStart = insulatorHostedAbove(startSnap, 26.9375);
+        let freeOx = 0;
+        let freedOx = 0;
+        let semiInOxOrGate = 0;
+        const startCounts = oxideCounts(startSnap);
+        freeOx = Math.max(freeOx, startCounts.freeOx);
+        freedOx = Math.max(freedOx, startCounts.freedOx);
+        semiInOxOrGate = Math.max(semiInOxOrGate, startCounts.semiInOxOrGate);
+
+        let sumIDs = 0;
+        let sumVChannel = 0;
+        let sumVGs = 0;
+        for (let f = 0; f < 20; f++) {
+          const diag = await ctrl.stepFrameSettled();
+          sumIDs += evaluateProbe(probes[iDsIdx]!, ctrl.state, diag, iDsIdx);
+          sumVChannel += evaluateProbe(probes[vChannelIdx]!, ctrl.state, diag, vChannelIdx);
+          sumVGs += evaluateProbe(probes[vGsIdx]!, ctrl.state, diag, vGsIdx);
+        }
+        const endSnap = await engine.readSnapshot();
+        const endCounts = oxideCounts(endSnap);
+        freeOx = Math.max(freeOx, endCounts.freeOx);
+        freedOx = Math.max(freedOx, endCounts.freedOx);
+        semiInOxOrGate = Math.max(semiInOxOrGate, endCounts.semiInOxOrGate);
+        const dtWin = 20 * 4 * ctrl.state.world.dt;
+        const dInsLo = insulatorHostedAbove(endSnap, 25.125) - insLoStart;
+        const dInsHi = insulatorHostedAbove(endSnap, 26.9375) - insHiStart;
+        const iGate25125 =
+          Math.abs(endSnap.counters[oxLoIdx]! - cLoStart - dInsLo) / dtWin;
+        const iGate269375 =
+          Math.abs(endSnap.counters[oxHiIdx]! - cHiStart - dInsHi) / dtWin;
+
+        expect(Number.isFinite(sumIDs / 20)).toBe(true);
+        expect(Number.isFinite(sumVChannel / 20)).toBe(true);
+        expect(Number.isFinite(sumVGs / 20)).toBe(true);
+        expect(freeOx).toBe(0);
+        expect(freedOx).toBe(0);
+        expect(semiInOxOrGate).toBe(0);
+        expect(iGate25125).toBe(0);
+        expect(iGate269375).toBe(0);
+      } finally {
+        ctrl.gpuEngine?.destroy();
+        resetMaterialsToDefault();
+      }
+    });
+  }, 120_000);
 
   it('L12 (f10-rc-lowpass) fast plumbing smoke: scope sync, live AC flag, finite positive V_in, and 96 Insulator slots', async () => {
     await runRcPlumbingSmoke('L12');

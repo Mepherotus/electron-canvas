@@ -1,10 +1,10 @@
 /**
  * @module tests/webgpu/evaluators.test.ts — Pure closed-form unit tests for standalone GPU evaluators (`snapshotEnergy`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, `continuityResidual`, `yeeSubBoxInwardPoyntingPower`, `yeeSubBoxEmEnergy`, `yeeSubBoxMagneticFlux`, `yeeSubBoxMagneticEnergy`, `yeeSubBoxElectricCirculation`, `subBoxEnergyAndBathPower`) and silent-zero test guards.
- * @scope Verifies analytical oracles for energy terms, charge, momentum, 9-point Mehrstellen residual, integer continuity residual, dual-Yee-face Poynting flux, boundary-trapezoid sub-box field energy, discrete Faraday sub-box flux/circulation, magnetic energy `0.5 * eps0 * c^2 * sum Bz^2 * dx^2`, Langevin bath power, and guard helpers without requiring a Dawn device.
+ * @scope Verifies analytical oracles for energy terms, charge, momentum, 9-point Mehrstellen residual, integer continuity residual, dual-Yee-face Poynting flux, boundary-trapezoid sub-box field energy, discrete Faraday sub-box flux/circulation, magnetic energy `0.5 * eps0 * c^2 * sum Bz^2 * dx^2`, Langevin bath power, PHYS-5 closed-form `posBandOffsetTs` band-collar energies, and guard helpers without requiring a Dawn device.
  * @anti-scope Does not execute WebGPU compute pipelines or step coupled simulations.
  * @invariants
  * - EVERY zero-target assertion SHALL pair with a strictly positive companion norm via `expectPositiveNorm`.
- * - EVERY mutant in `docs/audits/GPU-ONLY-1-mutants.json`, `docs/audits/PHYS-0D-mutants.json`, `docs/audits/PHYS-1A-mutants.json`, `docs/audits/PHYS-1B1-mutants.json`, and `docs/audits/PHYS-1C-mutants.json` targeting `tests/webgpu/evaluators.test.ts` SHALL fail an analytical assertion in this file.
+ * - EVERY mutant in `docs/audits/GPU-ONLY-1-mutants.json`, `docs/audits/PHYS-0D-mutants.json`, `docs/audits/PHYS-1A-mutants.json`, `docs/audits/PHYS-1B1-mutants.json`, `docs/audits/PHYS-1C-mutants.json`, and `docs/audits/PHYS-5-mutants.json` targeting `tests/webgpu/evaluators.test.ts` SHALL fail an analytical assertion in this file.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
 
@@ -886,6 +886,64 @@ describe('Yee sub-box Poynting, field energy and Langevin bath oracles', () => {
     expect(subBoxEnergyAndBathPower(snap, ctx, box).bathPower).toBe(0);
     expect(() => yeeSubBoxEmEnergy(snap, ctx, { i0: 0, i1: 5, j0: 2, j1: 5 })).toThrow(/YeeSubBox/);
     expect(() => yeeSubBoxInwardPoyntingPower(snap, ctx, { i0: 2, i1: 2, j0: 2, j1: 5 })).toThrow(/YeeSubBox/);
+  });
+});
+
+describe('PHYS-5 1D-C band-collar closed-form oracles', () => {
+  const bandFixtureAt = (scene: ReturnType<typeof createScene>, x: number, y: number) => {
+    const { snap, ctx } = makeEmptyFixture({
+      width: scene.width,
+      height: scene.height,
+      eCount: 1,
+      world: {
+        fermiPressure: 0,
+        coreRepulsion: 0,
+        nucleusSpring: 0,
+        heatExchangeRate: 0,
+      },
+    });
+    snap.electrons.bound[0] = ElectronBoundState.Free;
+    snap.electrons.x[0] = x;
+    snap.electrons.y[0] = y;
+    ctx.materials = scene.materials;
+    ctx.switchOpen = false;
+    return { snap, ctx };
+  };
+
+  it('M6: Donor | Silicon collar U_band(x,y) matches 0.70 eV at (2.89,2.5) vs 0.05 eV plateau in both energy evaluators', () => {
+    const scene = createScene(6, 6, 1);
+    paintRect(scene, 0, 0, 3, 6, MaterialCode.Donor);
+    paintRect(scene, 3, 0, 6, 6, MaterialCode.Silicon);
+    const box = { i0: 1, i1: 11, j0: 1, j1: 11 };
+    const collar = bandFixtureAt(scene, 2.89, 2.5);
+    const collarEnergy = snapshotEnergy(collar.snap, collar.ctx);
+    expect(collarEnergy.bondPotential).toBeCloseTo(0.70, 5);
+    const collarSubBox = subBoxEnergyAndBathPower(collar.snap, collar.ctx, box);
+    expect(collarSubBox.bondPotential).toBeCloseTo(0.70, 5);
+
+    const plateau = bandFixtureAt(scene, 1.5, 2.5);
+    const plateauEnergy = snapshotEnergy(plateau.snap, plateau.ctx);
+    expect(plateauEnergy.bondPotential).toBeCloseTo(0.05, 6);
+  });
+
+  it('Silicon | Insulator and code 9 scenes stay on flat 1.35 eV without collar bleed', () => {
+    const siliconInsulator = createScene(6, 6, 2);
+    paintRect(siliconInsulator, 0, 0, 3, 6, MaterialCode.Silicon);
+    paintRect(siliconInsulator, 3, 0, 6, 6, MaterialCode.Insulator);
+    const box = { i0: 1, i1: 11, j0: 1, j1: 11 };
+    const siBoundary = bandFixtureAt(siliconInsulator, 2.95, 2.5);
+    expect(snapshotEnergy(siBoundary.snap, siBoundary.ctx).bondPotential).toBeCloseTo(1.35, 6);
+    expect(subBoxEnergyAndBathPower(siBoundary.snap, siBoundary.ctx, box).bondPotential).toBeCloseTo(1.35, 6);
+
+    const code9Scene = createScene(6, 6, 3);
+    paintRect(code9Scene, 0, 0, 6, 6, MaterialCode.Silicon);
+    code9Scene.materials[2 * 6 + 2] = MaterialCode.Acceptor;
+    code9Scene.materials[2 * 6 + 4] = MaterialCode.Donor;
+    for (const x of [3.05, 3.95]) {
+      const code9 = bandFixtureAt(code9Scene, x, 2.5);
+      expect(snapshotEnergy(code9.snap, code9.ctx).bondPotential).toBeCloseTo(1.35, 6);
+      expect(subBoxEnergyAndBathPower(code9.snap, code9.ctx, box).bondPotential).toBeCloseTo(1.35, 6);
+    }
   });
 });
 

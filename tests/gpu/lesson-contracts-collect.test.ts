@@ -1,10 +1,10 @@
 /**
  * @module tests/gpu/lesson-contracts-collect.test.ts — Unit and Dawn GPU tests for `tests/long/helpers/lessonContractsCollect.ts` job planning, LPT ordering, pure summarization, and bit-identical equivalence.
- * @scope Verifies `planContractJobs` (including default 126-job decomposition with 3 `l04AcStep3` jobs, exact `18`-job opt-in `RC_FEASIBILITY_OPTIONS` plan, `presetIds` predicates, `includeSandboxSmoke` independence, and `seeds: []` non-`null` derived summary behaviour), `orderJobsLongestFirst`, `summarizeLessonContracts` input validation, closed-form `meanRhoSites` trapezoidal weighting, and field-by-field `Object.is` equivalence between `collectLessonContracts` and `runContractJob` + `summarizeLessonContracts` on Dawn (`f2-field-before-flow` + `f7-silicon-temperature`, `seeds: [1, 2]`, `warm: 40`, `window: 60`).
+ * @scope Verifies `planContractJobs` (including default 126-job decomposition with 3 `l04AcStep3` jobs, exact `18`-job opt-in `RC_FEASIBILITY_OPTIONS` plan, exact 6-job `MOSFET_70X40_OPTIONS` plan, `presetIds` predicates, `includeSandboxSmoke` independence, and `seeds: []` non-`null` derived summary behaviour), `orderJobsLongestFirst`, `summarizeLessonContracts` input validation, closed-form `meanRhoSites` trapezoidal weighting, and field-by-field `Object.is` equivalence between `collectLessonContracts` and `runContractJob` + `summarizeLessonContracts` on Dawn (`f2-field-before-flow` + `f7-silicon-temperature`, `seeds: [1, 2]`, `warm: 40`, `window: 60`).
  * @anti-scope Does not run the full multi-seed long suite (`tests/long/lesson-contracts.test.ts`).
  * @invariants
  * - THE collector test SHALL verify exact `planContractJobs` counts/costs/predicates, non-mutating `orderJobsLongestFirst` ordering, and error throwing on missing, duplicate, unexpected, or mismatched `summarizeLessonContracts` entries.
- * - THE collector test SHALL verify the default plan is exactly `126` jobs (`39` preset jobs) with `3` `l04AcStep3` jobs of `2_400` cost, `includeL04Matrix` emits `21` jobs without duplicating the `3` AC jobs and `summarizeLessonContracts` consumes the `18` `l04DcMatrix` results before the `3` `l04AcStep3` results into `l04Matrix.conditions` and `l04Matrix.acStep3`, `RC_FEASIBILITY_OPTIONS` stays `18` jobs, narrow `presetIds` subsets stay unchanged, and `meanRhoSites` reproduces any bilinear `rho(x,y)` at its rectangle centre within `1e-12`.
+ * - THE collector test SHALL verify the default plan is exactly `126` jobs (`39` preset jobs) with `3` `l04AcStep3` jobs of `2_400` cost, `includeL04Matrix` emits `21` jobs without duplicating the `3` AC jobs and `summarizeLessonContracts` consumes the `18` `l04DcMatrix` results before the `3` `l04AcStep3` results into `l04Matrix.conditions` and `l04Matrix.acStep3`, `RC_FEASIBILITY_OPTIONS` stays `18` jobs, `MOSFET_70X40_OPTIONS` is exactly `6` jobs (`3` `mosfet70x40Steady` of `5_600` cost + `3` `mosfet70x40Sequential` of `8_800` cost) across seeds `1..3`, narrow `presetIds` subsets stay unchanged, and `meanRhoSites` reproduces any bilinear `rho(x,y)` at its rectangle centre within `1e-12`.
  * - THE Dawn GPU test SHALL verify that `collectLessonContracts` and out-of-order (`LPT` and reversed) `runContractJob` + `summarizeLessonContracts` produce field-by-field `Object.is`-identical artifacts (apart from `generatedAt`) with finite channel means, expected `edges` / `siliconTempSweep` population, and `null` disabled sweeps.
  * @see ../long/helpers/lessonContractsCollect.ts
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -13,6 +13,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getAdapterInfo, getAdapterString } from '../../scripts/measure-core.js';
 import {
+  MOSFET_70X40_OPTIONS,
   RC_FEASIBILITY_OPTIONS,
   collectLessonContracts,
   meanRhoSites,
@@ -255,6 +256,98 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
       ['f11-rc-highpass', 1, 0, 16_000],
       ['f11-rc-highpass', 2, 1, 16_000],
       ['f11-rc-highpass', 3, 2, 16_000],
+    ]);
+  });
+
+  it('plans exactly 6 MOSFET 70x40 jobs under MOSFET_70X40_OPTIONS (3 steady + 3 sequential) with exact costs and seeds', () => {
+    const jobs = planContractJobs(MOSFET_70X40_OPTIONS);
+    expect(jobs).toHaveLength(6);
+    expect(jobs.map((j) => j.jobIndex)).toEqual([0, 1, 2, 3, 4, 5]);
+    const steady = jobs.filter((j) => j.kind === 'mosfet70x40Steady');
+    const sequential = jobs.filter((j) => j.kind === 'mosfet70x40Sequential');
+    expect(steady).toHaveLength(3);
+    expect(sequential).toHaveLength(3);
+    expect(
+      steady.map((j) =>
+        j.kind === 'mosfet70x40Steady' ? [j.seed, j.seedIndex, j.estimatedCostSteps] : [],
+      ),
+    ).toEqual([
+      [1, 0, 5_600],
+      [2, 1, 5_600],
+      [3, 2, 5_600],
+    ]);
+    expect(
+      sequential.map((j) =>
+        j.kind === 'mosfet70x40Sequential' ? [j.seed, j.seedIndex, j.estimatedCostSteps] : [],
+      ),
+    ).toEqual([
+      [1, 0, 8_800],
+      [2, 1, 8_800],
+      [3, 2, 8_800],
+    ]);
+    expect(planContractJobs()).toHaveLength(126);
+    expect(planContractJobs(RC_FEASIBILITY_OPTIONS)).toHaveLength(18);
+
+    const window = (vgs: number) => ({
+      vgs,
+      warmSteps: 1_600,
+      windowSteps: vgs === 7.0 ? 1_200 : 600,
+      iDsProbe: 0.01 + vgs * 0.02,
+      iDsExact: 0.02 * vgs,
+      iCh: 0.01 * vgs,
+      chCrossDelta: 0,
+      vChannel: 6.0,
+      vGs: vgs,
+      freeOx: 0,
+      freedOx: 0,
+      semiInOxOrGate: 0,
+      iGate25125: 0,
+      iGate269375: 0,
+      pBodyHolesEnd: 8,
+      channelFreeMean: vgs >= 7.0 ? 1.5 : 0,
+    });
+    const results: ContractJobResult[] = jobs.map((job): ContractJobResult => {
+      if (job.kind === 'mosfet70x40Steady') {
+        return {
+          jobIndex: job.jobIndex,
+          kind: 'mosfet70x40Steady',
+          off: window(0.0),
+          on: window(7.0),
+        };
+      }
+      if (job.kind === 'mosfet70x40Sequential') {
+        return {
+          jobIndex: job.jobIndex,
+          kind: 'mosfet70x40Sequential',
+          steps: [0.0, 2.0, 7.0, 7.0].map(window),
+        };
+      }
+      throw new Error(`unexpected MOSFET plan job kind: ${job.kind}`);
+    });
+    const mSummary = summarizeLessonContracts(results, {
+      jobs,
+      opts: MOSFET_70X40_OPTIONS,
+      adapter: 'mock',
+      adapterInfo: { vendor: 'mock', architecture: '', description: '' },
+      generatedAt: '2026-12-27T00:00:00.000Z',
+    });
+    expect(mSummary.mosfet70x40).not.toBeNull();
+    expect(mSummary.mosfet70x40!.seeds).toEqual([1, 2, 3]);
+    expect(mSummary.mosfet70x40!.steady.map((entry) => entry.seed)).toEqual([1, 2, 3]);
+    expect(
+      mSummary.mosfet70x40!.steady.map((entry) => [entry.off.vgs, entry.on.vgs]),
+    ).toEqual([
+      [0, 7],
+      [0, 7],
+      [0, 7],
+    ]);
+    expect(mSummary.mosfet70x40!.sequential.map((entry) => entry.seed)).toEqual([1, 2, 3]);
+    expect(
+      mSummary.mosfet70x40!.sequential.map((entry) => entry.steps.map((s) => s.vgs)),
+    ).toEqual([
+      [0, 2, 7, 7],
+      [0, 2, 7, 7],
+      [0, 2, 7, 7],
     ]);
   });
 
@@ -512,6 +605,7 @@ describe('collectLessonContracts Dawn GPU equivalence with decomposed LPT job ex
     expect(directArtifact.l10Mosfet).toBeNull();
     expect(directArtifact.metalTempSweep).toBeNull();
     expect(directArtifact.rcFeasibility).toBeNull();
+    expect(directArtifact.mosfet70x40).toBeNull();
     expect(typeof directArtifact.adapter).toBe('string');
     expect(directArtifact.adapter.length).toBeGreaterThan(0);
     expect(directArtifact.adapterInfo).toBeDefined();

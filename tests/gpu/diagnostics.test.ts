@@ -1,11 +1,12 @@
 /**
  * @module tests/gpu/diagnostics.test.ts — Headless Dawn WebGPU verification of GPU-native diagnostic reductions and non-blocking double-buffered staging readbacks.
- * @scope Verifies GPU voltmeter line integrals on prescribed fields, thermometer kinetic temperature against the `(N / (N - 1)) * m * <v^2> / 2` closed form on zero-mean velocities, ammeter crossing counters (`diag.counters[0]` and `snap.counters[0]`) on prescribed crossing trajectories, simultaneous mixed-probe reductions, and non-blocking 2-buffer staging ring transitions on `buildSimState` scenes.
+ * @scope Verifies GPU voltmeter line integrals on prescribed fields, thermometer kinetic temperature against the `(N / (N - 1)) * m * <v^2> / 2` closed form on zero-mean velocities, ammeter crossing counters (`diag.counters[0]` and `snap.counters[0]`) on prescribed crossing trajectories, simultaneous mixed-probe reductions, the DEBT-18 zero-ULP Pythagorean `recordCrossing` pass/bounce rule, and non-blocking 2-buffer staging ring transitions on `buildSimState` scenes.
  * @anti-scope Must never import `Engine`, `voltageBetween`, `regionTemperature`, or `evaluateProbe`.
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
  * - WHEN `reduceDiagnostics` evaluates voltmeter, thermometer, or ammeter probes, THE diagnostics tests SHALL verify readings against closed-form analytical expressions and pair zero-target assertions with `expectPositiveNorm`.
  * - WHEN `pollDiagnostics()` is invoked, THE diagnostics tests SHALL verify that `pollDiagnostics()` is strictly non-blocking and respects the 2-buffer staging ring state transitions.
+ * - WHEN the DEBT-18 GPU `recordCrossing` oracle runs a `(3, 4, 5)` zero-ULP `y === 5.0` pass or bounce, THE diagnostics tests SHALL assert exact mid-step landing, counter-minus-hosted agreement, and net `+1` / `-1` / `0` / `0` counters with a positive companion norm.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0017-gpu-native-diagnostics-and-cpu-lockstep-retirement.md
  */
@@ -19,6 +20,7 @@ import { CrossingCounter } from '../../src/sim/diagnostics.js';
 import { WebGPUEngine } from '../../src/webgpu/engine.js';
 import { DEFAULT_WORLD } from '../../src/sim/world.js';
 import { loopWithSwitchScene, MID_WIRE_LINE } from '../sim/helpers.js';
+import { ElectronBoundState } from '../../src/sim/particles.js';
 
 let device: GPUDevice;
 
@@ -301,6 +303,116 @@ describe('GPU-native diagnostic reductions and non-blocking readbacks', () => {
       } finally {
         gpu.destroy();
       }
+    });
+  });
+
+  it('DEBT-18: zero-ULP y === 5.0 GPU pass-throughs count once and exact-line bounces telescope', async () => {
+    await withValidationScope(device, async () => {
+      const runCase = async (
+        y0: number,
+        vy: number,
+        flipVy?: number,
+      ): Promise<{
+        midY: number;
+        midDiff: number;
+        endY: number;
+        endCounter: number;
+        endDiff: number;
+      }> => {
+        const scene = createScene(12, 12, 77);
+        paintRect(scene, 1, 1, 11, 11, MaterialCode.Metal);
+        const state = buildSimState(scene, {
+          ...DEFAULT_WORLD,
+          c: 5.0,
+          dx: 0.5,
+          dt: 0.03125,
+          coreRepulsion: 0,
+          heatExchangeRate: 0,
+          fermiPressure: 0,
+        });
+        state.grid.ex.fill(0);
+        state.grid.ey.fill(0);
+        state.grid.bz.fill(0);
+        state.nuclei.vx.fill(0);
+        state.nuclei.vy.fill(0);
+        for (let i = 0; i < state.electrons.count; i++) {
+          state.electrons.bound[i] = ElectronBoundState.Inactive;
+          state.electrons.slot[i] = -1;
+          state.electrons.vx[i] = 0;
+          state.electrons.vy[i] = 0;
+        }
+        state.electrons.bound[0] = ElectronBoundState.Free;
+        state.electrons.slot[0] = -1;
+        state.electrons.x[0] = 5.5;
+        state.electrons.y[0] = y0;
+        state.electrons.vx[0] = 0;
+        state.electrons.vy[0] = vy;
+        state.crossingCounters.push(new CrossingCounter(1, 5, 11, 5));
+        const gpu = await WebGPUEngine.create(device, state);
+        try {
+          const hostedOf = (snap: { electrons: { bound: ArrayLike<number>; y: ArrayLike<number> } }) => {
+            let hosted = 0;
+            for (let i = 0; i < snap.electrons.bound.length; i++) {
+              if (snap.electrons.bound[i] !== ElectronBoundState.Inactive && snap.electrons.y[i]! >= 5.0) {
+                hosted++;
+              }
+            }
+            return hosted;
+          };
+          const hostedInitial = y0 >= 5.0 ? 1 : 0;
+          gpu.runStages(['push']);
+          const mid = await gpu.readSnapshot();
+          if (flipVy !== undefined) {
+            device.queue.writeBuffer(
+              gpu.state.buffers.electrons,
+              12,
+              new Float32Array([flipVy]),
+            );
+          }
+          gpu.runStages(['push']);
+          const end = await gpu.readSnapshot();
+          const midDiff = mid.counters[0]! - (hostedOf(mid) - hostedInitial);
+          const endDiff = end.counters[0]! - (hostedOf(end) - hostedInitial);
+          return {
+            midY: mid.electrons.y[0]!,
+            midDiff,
+            endY: end.electrons.y[0]!,
+            endCounter: end.counters[0]!,
+            endDiff,
+          };
+        } finally {
+          gpu.destroy();
+        }
+      };
+
+      const upwardPass = await runCase(4.90625, 3.0);
+      expect(upwardPass.midY).toBe(5.0);
+      expect(upwardPass.midDiff).toBe(0);
+      expect(upwardPass.endY).toBe(5.09375);
+      expect(upwardPass.endCounter).toBe(1);
+      expect(upwardPass.endDiff).toBe(0);
+
+      const downwardPass = await runCase(5.09375, -3.0);
+      expect(downwardPass.midY).toBe(5.0);
+      expect(downwardPass.midDiff).toBe(0);
+      expect(downwardPass.endY).toBe(4.90625);
+      expect(downwardPass.endCounter).toBe(-1);
+      expect(downwardPass.endDiff).toBe(0);
+
+      const upwardBounce = await runCase(4.90625, 3.0, -3.0);
+      expect(upwardBounce.midY).toBe(5.0);
+      expect(upwardBounce.midDiff).toBe(0);
+      expect(upwardBounce.endY).toBe(4.90625);
+      expect(upwardBounce.endCounter).toBe(0);
+      expect(upwardBounce.endDiff).toBe(0);
+
+      const downwardBounce = await runCase(5.09375, -3.0, 3.0);
+      expect(downwardBounce.midY).toBe(5.0);
+      expect(downwardBounce.midDiff).toBe(0);
+      expect(downwardBounce.endY).toBe(5.09375);
+      expect(downwardBounce.endCounter).toBe(0);
+      expect(downwardBounce.endDiff).toBe(0);
+      expectPositiveNorm('upward pass counter', upwardPass.endCounter);
     });
   });
 

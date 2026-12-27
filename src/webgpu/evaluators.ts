@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/evaluators.ts — Standalone Float64 GPU snapshot and stencil evaluators for energy, total charge, momentum, 9-point Mehrstellen Poisson residuals, and integer Esirkepov continuity residuals.
- * @scope Owns `EvaluatorContext`, `evaluatorContext`, `SnapshotEnergy`, `SnapshotMomentum`, `YeeSubBox`, `SubBoxEnergyAndBath`, `snapshotEnergy`, `fermiEnergy`, `yeeSubBoxInwardPoyntingPower`, `yeeSubBoxEmEnergy`, `yeeSubBoxMagneticFlux`, `yeeSubBoxMagneticEnergy`, `yeeSubBoxElectricCirculation`, `subBoxEnergyAndBathPower`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, and `continuityResidual`.
+ * @scope Owns `EvaluatorContext`, `evaluatorContext`, `SnapshotEnergy`, `SnapshotMomentum`, `YeeSubBox`, `SubBoxEnergyAndBath`, `snapshotEnergy`, `fermiEnergy`, `yeeSubBoxInwardPoyntingPower`, `yeeSubBoxEmEnergy`, `yeeSubBoxMagneticFlux`, `yeeSubBoxMagneticEnergy`, `yeeSubBoxElectricCirculation`, `subBoxEnergyAndBathPower`, `snapshotTotalCharge`, `snapshotMomentum`, `poissonResidual`, `continuityResidual`, `BAND_COLLAR_WIDTH`, `semiNeighborOffsetTs`, and `posBandOffsetTs`.
  * @anti-scope Must never import `Engine` or `coreInteraction` from `src/sim/`; must never run during interactive browser playback frames.
  * @invariants
  * - WHEN `evaluatorContext(state)` is called on a `SimState`, THE evaluators module SHALL expose `world`, `materials`, `switchOpen`, and `bonds` via live getters on `state` so a context created before `morphSceneCells` or switch changes reflects the live topology.
- * - WHEN `snapshotEnergy` is called on a `GpuSnapshot` and `EvaluatorContext` with live materials, THE evaluators module SHALL add `siteStepOffsetTs(floor(x), floor(y))` for every free electron to `bondPotential`, subtract `hostOff = siteStepOffsetTs(host) + fermiPressure` from every active vacant slot, and evaluate the Fermi pair energy with the linear `+2 * Q_g * defNode_g` reference-deficit term.
+ * - WHEN `snapshotEnergy` is called on a `GpuSnapshot` and `EvaluatorContext` with live materials, THE evaluators module SHALL add `posBandOffsetTs(materials, width, height, x, y, switchOpen)` for every free electron to `bondPotential` (the upward-only C1 Hermite band collar over real semiconductor hosts excluding virtual code `9`), subtract `hostOff = siteStepOffsetTs(host) + fermiPressure` from every active vacant slot, and evaluate the Fermi pair energy with the linear `+2 * Q_g * defNode_g` reference-deficit term.
  * - WHEN `snapshotEnergy` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL accumulate the Option S slot-referenced positive-definite bond potential (occupied active slot `Ef * (1 - exp(-springU / Ef))`, active vacant slot `+Ef` for `sub < spotCapacity[sp]`, never unused second slots on `1`-slot spots), cancellation-free relativistic `kineticElectrons` (`(gamma * gamma * me * v^2) / (gamma + 1)` with `gamma = 1 / sqrt(max(1e-7, 1 - v^2 / c^2))` when `c > 0`), Newtonian `kineticNuclei`, `nucleusSprings`, `bondPotential`, `corePotential`, `field`, `fermi` (`0` when `materials` is absent or `fermiPressure <= 0`, otherwise `K/2 * sum_g invA_g * (Q_g^2 - sum_p w_pg^2)` over free electrons with snapped CIC weights), and `total` in `Float64`, throwing a `RangeError` if a bound electron's `slot` is at or above `2 * bonds.spotCount`.
  * - WHEN `snapshotTotalCharge` is called on a `GpuSnapshot`, THE evaluators module SHALL return the sum of nuclear charges minus the count of non-`Inactive` electrons plus continuous pad reservoir charge `sum(rhoPad) * dx^2` when `snap.rhoPad` and `snap.dx > 0` are present.
  * - WHEN `snapshotMomentum` is called on a `GpuSnapshot` and `EvaluatorContext`, THE evaluators module SHALL return relativistic electron momentum (`gamma * me * v`) and Newtonian nuclear momentum (`M * v`) components excluding `Inactive` electrons.
@@ -208,7 +208,7 @@ export function snapshotEnergy(snap: GpuSnapshot, ctx: EvaluatorContext): Snapsh
     const ex = electrons.x[i];
     const ey = electrons.y[i];
     if (ctx.materials) {
-      bondPotential += siteStepOffsetTs(ctx.materials, width, height, Math.floor(ex), Math.floor(ey), !!ctx.switchOpen);
+      bondPotential += posBandOffsetTs(ctx.materials, width, height, ex, ey, !!ctx.switchOpen);
     }
     if (!coreActive) continue;
     const siteI = Math.floor(ex);
@@ -602,7 +602,7 @@ export function subBoxEnergyAndBathPower(
       }
     } else if (bState === ElectronBoundState.Free) {
       if (ctx.materials) {
-        bondPotential += siteStepOffsetTs(ctx.materials, width, height, Math.floor(ex), Math.floor(ey), !!ctx.switchOpen);
+        bondPotential += posBandOffsetTs(ctx.materials, width, height, ex, ey, !!ctx.switchOpen);
       }
       if (U0 > 0 && world.coreRadius > 0) {
         const siteI = Math.floor(ex);
@@ -805,6 +805,66 @@ function siteStepOffsetTs(
     return 0.5 * (MATERIALS[MaterialCode.Donor].energyOffset + MATERIALS[MaterialCode.Acceptor].energyOffset);
   }
   return MATERIALS[code as MaterialCode]?.energyOffset ?? 0;
+}
+
+const BAND_COLLAR_WIDTH = 0.22;
+
+function semiNeighborOffsetTs(
+  materials: Uint8Array,
+  width: number,
+  height: number,
+  i: number,
+  j: number,
+): number {
+  if (i < 0 || i >= width || j < 0 || j >= height) return -1e30;
+  const hc = effectiveHostCodeTs(materials, width, height, i, j);
+  if (!isSemiconductorCodeTs(hc)) return -1e30;
+  return MATERIALS[hc as MaterialCode]?.energyOffset ?? 0;
+}
+
+function posBandOffsetTs(
+  materials: Uint8Array,
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  switchOpen: boolean,
+): number {
+  const ci = Math.floor(x);
+  const cj = Math.floor(y);
+  const hc = effectiveHostCodeTs(materials, width, height, ci, cj);
+  if (
+    ci < 0 || ci >= width ||
+    cj < 0 || cj >= height ||
+    !isSemiconductorCodeTs(hc)
+  ) {
+    return siteStepOffsetTs(materials, width, height, ci, cj, switchOpen);
+  }
+  const eSelf = MATERIALS[hc as MaterialCode]!.energyOffset;
+  const fx = Math.max(0, Math.min(1, x - ci));
+  const fy = Math.max(0, Math.min(1, y - cj));
+  const sx = fx >= 0.5 ? 1 : -1;
+  const sy = fy >= 0.5 ? 1 : -1;
+  const dx = Math.min(fx, 1 - fx);
+  const dy = Math.min(fy, 1 - fy);
+  const ux = Math.max(0, Math.min(1, (BAND_COLLAR_WIDTH - dx) / BAND_COLLAR_WIDTH));
+  const uy = Math.max(0, Math.min(1, (BAND_COLLAR_WIDTH - dy) / BAND_COLLAR_WIDTH));
+  const ax = ux * ux * (3 - 2 * ux);
+  const ay = uy * uy * (3 - 2 * uy);
+  const m00 = eSelf;
+  const m10 = Math.max(eSelf, semiNeighborOffsetTs(materials, width, height, ci + sx, cj));
+  const m01 = Math.max(eSelf, semiNeighborOffsetTs(materials, width, height, ci, cj + sy));
+  const m11 = Math.max(
+    Math.max(m10, m01),
+    semiNeighborOffsetTs(materials, width, height, ci + sx, cj + sy),
+  );
+  if (m10 === m00 && m01 === m00 && m11 === m00) return m00;
+  return (
+    (1 - ax) * (1 - ay) * m00 +
+    ax * (1 - ay) * m10 +
+    (1 - ax) * ay * m01 +
+    ax * ay * m11
+  );
 }
 
 function fermiSiteDeficitTs(

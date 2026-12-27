@@ -1,6 +1,6 @@
 /**
  * @module tests/long/helpers/lessonContractsCollect.ts — Browser-safe atomic GPU replay collector and pure summarizer for `tests/long/lesson-contracts.test.ts` and `tests/gpu/lesson-contracts-collect.test.ts`.
- * @scope Owns `SEEDS`, `WARM_STEPS`, `L02_INDUCTIVE_WARM_STEPS`, `DEFAULT_PRESET_WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `L05_CORE_BOX`, `L04_DC_STEP1_WARM_STEPS`, `L04_DC_STEP1_WINDOW_STEPS`, `L04_DC_STEPS_PER_FRAME`, `L04_AC_STEP3_WARM_FRAMES`, `L04_AC_STEP3_WINDOW_FRAMES`, `L04_AC_STEPS_PER_FRAME`, `L04_MID_AMMETER`, `L04_DC_MATRIX_CONDITIONS`, `RC_AC_WARM_STEPS`, `RC_AC_LOW_FREQ_WINDOW_STEPS`, `RC_AC_HIGH_FREQ_WINDOW_STEPS`, `RC_AC_LOW_FREQ_STEPS_PER_FRAME`, `RC_AC_HIGH_FREQ_STEPS_PER_FRAME`, `RC_DC_STEPS_PER_FRAME`, `RC_DC_WARM_FRAMES`, `RC_DC_BLOCK_FRAMES`, `RC_DC_BLOCK_STEPS`, `RC_DC_COST_STEPS`, `RC_TAU63_TARGET`, `RC_FEASIBILITY_OPTIONS`, `TIER1_ZERO_BIAS_SCENE_IDS`, `CANONICAL_BILATERAL_WORLD`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `L03NeckScalingContractSummary`, `L04DcConditionSummary`, `L04MatrixConditionSummary`, `L04AcStep3Summary`, `L04MatrixSummary`, `RcAcSummary`, `RcDcSummary`, `RcFeasibilitySummary`, `Tier1ZeroBiasEquilibriumSummary`, `Tier1BilateralOhmicSummary`, `L07ExtrinsicDopingSummary`, `L08SteadyDcSummary`, `F3EnergyThroughFieldSummary`, `L02PoyntingSmoothnessSummary`, `L07StoryboardGaussSummary`, `L12StoryboardContractSummary`, `L13StoryboardContractSummary`, `Tier1BondsV14JobSummary`, `Tier1BondsF4Summary`, `Tier1BondsF7Summary`, `Tier1RelationsF1Summary`, `Tier1RelationsF2Summary`, `Tier1RelationsF3Summary`, `SessionF2Polarity20VSummary`, `Tier1ConservationF63Summary`, `L10MosfetSummary`, `MetalTempSweepSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `meanRhoSites`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `advanceDcSteps`, `countActiveInsulatorSlots`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runL04DcCondition`, `runL04AcStep3`, `runRcAcJob`, `runRcDcJob`, `stepDrained`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
+ * @scope Owns `SEEDS`, `WARM_STEPS`, `L02_INDUCTIVE_WARM_STEPS`, `DEFAULT_PRESET_WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `L05_CORE_BOX`, `L04_DC_STEP1_WARM_STEPS`, `L04_DC_STEP1_WINDOW_STEPS`, `L04_DC_STEPS_PER_FRAME`, `L04_AC_STEP3_WARM_FRAMES`, `L04_AC_STEP3_WINDOW_FRAMES`, `L04_AC_STEPS_PER_FRAME`, `L04_MID_AMMETER`, `L04_DC_MATRIX_CONDITIONS`, `RC_AC_WARM_STEPS`, `RC_AC_LOW_FREQ_WINDOW_STEPS`, `RC_AC_HIGH_FREQ_WINDOW_STEPS`, `RC_AC_LOW_FREQ_STEPS_PER_FRAME`, `RC_AC_HIGH_FREQ_STEPS_PER_FRAME`, `RC_DC_STEPS_PER_FRAME`, `RC_DC_WARM_FRAMES`, `RC_DC_BLOCK_FRAMES`, `RC_DC_BLOCK_STEPS`, `RC_DC_COST_STEPS`, `RC_TAU63_TARGET`, `RC_FEASIBILITY_OPTIONS`, `MOSFET_70X40_OPTIONS`, `TIER1_ZERO_BIAS_SCENE_IDS`, `CANONICAL_BILATERAL_WORLD`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `L03NeckScalingContractSummary`, `L04DcConditionSummary`, `L04MatrixConditionSummary`, `L04AcStep3Summary`, `L04MatrixSummary`, `RcAcSummary`, `RcDcSummary`, `RcFeasibilitySummary`, `Tier1ZeroBiasEquilibriumSummary`, `Tier1BilateralOhmicSummary`, `L07ExtrinsicDopingSummary`, `L08SteadyDcSummary`, `F3EnergyThroughFieldSummary`, `L02PoyntingSmoothnessSummary`, `L07StoryboardGaussSummary`, `L12StoryboardContractSummary`, `L13StoryboardContractSummary`, `Tier1BondsV14JobSummary`, `Tier1BondsF4Summary`, `Tier1BondsF7Summary`, `Tier1RelationsF1Summary`, `Tier1RelationsF2Summary`, `Tier1RelationsF3Summary`, `SessionF2Polarity20VSummary`, `Tier1ConservationF63Summary`, `L10MosfetSummary`, `Mosfet70x40WindowSummary`, `Mosfet70x40Summary`, `MetalTempSweepSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `meanRhoSites`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `advanceDcSteps`, `countActiveInsulatorSlots`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runL04DcCondition`, `runL04AcStep3`, `buildMosfet70x40Planar8IonScene`, `runRcAcJob`, `runRcDcJob`, `stepDrained`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
  * @anti-scope Must never import `node:*`, `fs`, `path`, `vitest`, the `webgpu` package, or `tests/gpu/helpers/device.ts`, and must never reference `process`.
  * @invariants
  * - THE collector SHALL decompose every requested preset replay and optional sweep into deterministic atomic `(task, seed)` `ContractJob` entries via `planContractJobs` (126 default jobs, including the 13 relocated RTX job kinds `f3EnergyThroughField`, `l02PoyntingSmoothness`, `l07StoryboardGauss`, `l12StoryboardContract`, `l13StoryboardContract`, `tier1BondsV14`, `tier1BondsF4`, `tier1BondsF7`, `tier1RelationsF1`, `tier1RelationsF2`, `tier1RelationsF3`, `sessionF2Polarity20V`, `tier1ConservationF63` defaulting to `opts.presetIds === undefined` and explicitly disabled in `RC_FEASIBILITY_OPTIONS`, `L04_MATRIX_OPTIONS`, and `gpuOpts`; with `siliconTempSweep` derived from `f7-silicon-temperature` preset step 0/2 windows instead of standalone jobs), sort non-mutating copies via `orderJobsLongestFirst`, execute individual jobs sequentially on a `GPUDevice` via `runContractJob` with `resetMaterialsToDefault()` cleanup, and aggregate `ContractJobResult` entries in canonical preset/step/seed order via pure `summarizeLessonContracts`.
@@ -15,6 +15,9 @@
  * - WHEN `l08SteadyDc` measures `f8-pn-diode`, THE collector SHALL keep `1,600`-step DC warmup + `1,000`-step window means and additionally record per-seed `fwdFreeInVacuum`, `revFreeInVacuum`, `fwdNetCrossings`, and `revNetCrossings` for the 3-seed `Decision 1A` contract.
  * - WHEN the bilateral Ohmic, `L07`, `L08` and `L10` jobs run, THE collector SHALL use explicit canonical regimes, batched DC warmups, host-nucleus-rest-site material classification, and 3-seed ensemble means for their contract thresholds.
  * - WHEN `includeRcFeasibility` is enabled, THE collector SHALL append exactly `12` `rcAc` jobs (2 scenes x 2 frequencies x 3 seeds, `estimatedCostSteps` `17,600` at `f <= 0.01` and `4,800` otherwise) and `6` `rcDc` jobs (2 scenes x 3 seeds, `estimatedCostSteps` `16,000`) last, run them through the locked `rcFilterScenes` builders under `DEFAULT_WORLD`, compute single-tone DFT fundamental amplitudes/gains plus `Vpp_raw`, `40`-instant LP `f = 0.005` `snap.phi` gauge relative difference, DC `tau63`/`fc`/`V_out(DC)`/`sagPct`/`iInExact`/`condCrossPerStep`/`freedSlots`, and expose the aggregate as `rcFeasibility` (`null` when disabled).
+ * - WHEN `includeMosfet70x40` is enabled (default `false`), THE collector SHALL append exactly `3` `mosfet70x40Steady` jobs (`estimatedCostSteps` `5_600`, `1_600` warm + `1_200` window steps at `0.0 V` and `+7.0 V` from fresh neutral starts) and `3` `mosfet70x40Sequential` jobs (`estimatedCostSteps` `8_800`, `1_600` warm + `600` window steps per step at `0.0, +2.0, +7.0, +7.0 V` on one controller) across seeds `1..3` last, keeping default `planContractJobs()` at `126` jobs and `RC_FEASIBILITY_OPTIONS` at `18` jobs, and expose `mosfet70x40` (`null` when disabled).
+ * - WHEN a `mosfet70x40` job measures a window, THE collector SHALL replay `buildMosfet70x40Planar8IonScene` (`70x40`, `CANONICAL_LESSON_WORLD`, `DEFAULT_MATERIALS`, `V_DS = +6.0 V`) through `SimulationSession`/`SimulationController` (`stepsPerFrame = 4`) with `V_channel (26, 24) -> (44, 24)`, `V_gs (10, 21) -> (35, 28.5)`, `I_DS` (`i-ds`, `(51, 25) -> (51, 21)`), `iCh` (`ch-35`, `(35, 23) -> (35, 25)`), and mid-oxide counters `ox-lo` at `y = 25.125` and `ox-hi` at `y = 26.9375`, sampling `channelFreeMean` over `startSnap` plus `(f + 1) % 25 === 0` snapshots and taking `Math.max` of `freeOx`, `freedOx`, and `semiInOxOrGate` over start, mid-window, and end snapshots.
+ * - THE collector SHALL align bound-carrier companion indicators with the DEBT-18 half-plane partition: `insulatorHostedCount` keeps `y >= 7.125`, `l04BoundRightCount` keeps `x > 35`, `rcHpBoundRightCount` keeps `x > 48`, and the `mosfet70x40` oxide counters keep `y >= 25.125` and `y >= 26.9375`.
  * - THE collector SHALL populate `adapter` and `adapterInfo` (`vendor`, `architecture`, `description`) from `device.adapterInfo` and any caller-supplied `adapterInfo` fallback.
  * @see ../../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -123,6 +126,40 @@ export function sampleFano(values: readonly number[]): number {
 }
 
 export const SEEDS = [1, 2, 3] as const;
+
+/** Builds the locked `G0_planar_8ion` 70x40 N-MOSFET scene (`V_DS = +6.0 V`). */
+export function buildMosfet70x40Planar8IonScene(seed: number, vDs = 6.0): Scene {
+  const scene = createScene(70, 40, seed);
+  paintRect(scene, 24, 19, 30, 21, MaterialCode.Vacuum);
+  paintRect(scene, 40, 19, 46, 21, MaterialCode.Vacuum);
+  paintRect(scene, 6, 17, 14, 25, MaterialCode.ContactMinus);
+  paintRect(scene, 14, 17, 24, 25, MaterialCode.Metal);
+  paintRect(scene, 24, 17, 35, 19, MaterialCode.Metal);
+  paintRect(scene, 30, 19, 40, 23, MaterialCode.Silicon);
+  for (const j of [19, 21]) {
+    for (const i of [31, 34, 37, 39]) {
+      scene.materials[j * scene.width + i] = MaterialCode.Acceptor;
+    }
+  }
+  paintRect(scene, 24, 21, 30, 25, MaterialCode.Donor);
+  paintRect(scene, 40, 21, 46, 25, MaterialCode.Donor);
+  paintRect(scene, 30, 23, 40, 25, MaterialCode.Silicon);
+  paintRect(scene, 46, 21, 56, 25, MaterialCode.Metal);
+  paintRect(scene, 56, 17, 64, 25, MaterialCode.ContactPlus);
+  paintRect(scene, 28, 25, 42, 27, MaterialCode.Insulator);
+  paintRect(scene, 29, 27, 41, 30, MaterialCode.ContactPlus);
+  scene.source = { voltage: vDs, on: true };
+  return scene;
+}
+
+const MOSFET_70X40_PROBES: readonly Probe[] = [
+  { id: 'v-channel', type: 'voltmeter', label: 'V_channel', ax: 26, ay: 24, bx: 44, by: 24 },
+  { id: 'v-gs', type: 'voltmeter', label: 'V_gs', ax: 10, ay: 21, bx: 35, by: 28.5 },
+  { id: 'i-ds', type: 'ammeter', label: 'I_DS', x0: 51, y0: 25, x1: 51, y1: 21 },
+  { id: 'ch-35', type: 'ammeter', label: 'I_ch', x0: 35, y0: 23, x1: 35, y1: 25 },
+  { id: 'ox-lo', type: 'ammeter', label: 'I_G_lo', x0: 0, y0: 25.125, x1: 70, y1: 25.125 },
+  { id: 'ox-hi', type: 'ammeter', label: 'I_G_hi', x0: 0, y0: 26.9375, x1: 70, y1: 26.9375 },
+];
 export const WARM_STEPS = 400;
 export const L02_INDUCTIVE_WARM_STEPS = 800;
 export const DEFAULT_PRESET_WARM_STEPS: Readonly<Record<string, number>> = {
@@ -450,6 +487,35 @@ export interface L10MosfetSummary {
   netOxRateSeedMeans: number[];
 }
 
+export interface Mosfet70x40WindowSummary {
+  vgs: number;
+  warmSteps: number;
+  windowSteps: number;
+  iDsProbe: number;
+  iDsExact: number;
+  iCh: number;
+  chCrossDelta: number;
+  vChannel: number;
+  vGs: number;
+  freeOx: number;
+  freedOx: number;
+  semiInOxOrGate: number;
+  iGate25125: number;
+  iGate269375: number;
+  pBodyHolesEnd: number;
+  channelFreeMean: number;
+}
+
+export interface Mosfet70x40Summary {
+  seeds: number[];
+  steady: Array<{
+    seed: number;
+    off: Mosfet70x40WindowSummary;
+    on: Mosfet70x40WindowSummary;
+  }>;
+  sequential: Array<{ seed: number; steps: Mosfet70x40WindowSummary[] }>;
+}
+
 export interface MetalTempSweepSummary {
   iColdSeedMeans: number[];
   iHotSeedMeans: number[];
@@ -628,6 +694,7 @@ export interface LessonContractsArtifact {
   l10Mosfet: L10MosfetSummary | null;
   metalTempSweep: MetalTempSweepSummary | null;
   rcFeasibility?: RcFeasibilitySummary | null;
+  mosfet70x40?: Mosfet70x40Summary | null;
 }
 
 export interface PlannedStep {
@@ -673,6 +740,7 @@ export interface CollectLessonContractsOptions {
   includeTier1RelationsF3?: boolean;
   includeSessionF2Polarity20V?: boolean;
   includeTier1ConservationF63?: boolean;
+  includeMosfet70x40?: boolean;
   adapterInfo?: Partial<AdapterInfoSummary>;
 }
 
@@ -709,6 +777,42 @@ export const RC_FEASIBILITY_OPTIONS: CollectLessonContractsOptions = {
   includeTier1RelationsF3: false,
   includeSessionF2Polarity20V: false,
   includeTier1ConservationF63: false,
+};
+
+/** Exact opt-in MOSFET 70x40 options: all non-MOSFET switches disabled, `6` flat jobs. */
+export const MOSFET_70X40_OPTIONS: CollectLessonContractsOptions = {
+  presetIds: [],
+  includeSandboxSmoke: false,
+  includeSiliconSweep: false,
+  includeInductorTransient: false,
+  includeEdgeDensity: false,
+  includePsuWaveContract: false,
+  includeZeroBiasContract: false,
+  includeL03NeckScaling: false,
+  includeL04DcStep1: false,
+  includeL04Matrix: false,
+  includeL04AcStep3: false,
+  includeTier1ZeroBiasEquilibrium: false,
+  includeTier1BilateralOhmic: false,
+  includeL07ExtrinsicDoping: false,
+  includeL08SteadyDc: false,
+  includeL10Mosfet: false,
+  includeMetalTempSweep: false,
+  includeRcFeasibility: false,
+  includeF3EnergyThroughField: false,
+  includeL02PoyntingSmoothness: false,
+  includeL07StoryboardGauss: false,
+  includeL12StoryboardContract: false,
+  includeL13StoryboardContract: false,
+  includeTier1BondsV14: false,
+  includeTier1BondsF4: false,
+  includeTier1BondsF7: false,
+  includeTier1RelationsF1: false,
+  includeTier1RelationsF2: false,
+  includeTier1RelationsF3: false,
+  includeSessionF2Polarity20V: false,
+  includeTier1ConservationF63: false,
+  includeMosfet70x40: true,
 };
 
 export type ContractJob =
@@ -929,6 +1033,20 @@ export type ContractJob =
       estimatedCostSteps: number;
       kind: 'rcDc';
       scene: RcSceneId;
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'mosfet70x40Steady';
+      seed: number;
+      seedIndex: number;
+    }
+  | {
+      jobIndex: number;
+      estimatedCostSteps: number;
+      kind: 'mosfet70x40Sequential';
       seed: number;
       seedIndex: number;
     };
@@ -1205,6 +1323,17 @@ export type ContractJobResult =
       condCrossPerStep: number;
       sagPct: number;
       freedSlots: number;
+    }
+  | {
+      jobIndex: number;
+      kind: 'mosfet70x40Steady';
+      off: Mosfet70x40WindowSummary;
+      on: Mosfet70x40WindowSummary;
+    }
+  | {
+      jobIndex: number;
+      kind: 'mosfet70x40Sequential';
+      steps: Mosfet70x40WindowSummary[];
     };
 
 export interface SummarizeLessonContractsMeta {
@@ -1583,6 +1712,7 @@ interface ResolvedCollectorConfig {
   includeTier1RelationsF3: boolean;
   includeSessionF2Polarity20V: boolean;
   includeTier1ConservationF63: boolean;
+  includeMosfet70x40: boolean;
 }
 
 function resolveCollectorConfig(opts: CollectLessonContractsOptions = {}): ResolvedCollectorConfig {
@@ -1641,6 +1771,7 @@ function resolveCollectorConfig(opts: CollectLessonContractsOptions = {}): Resol
       opts.includeSessionF2Polarity20V ?? (opts.presetIds === undefined),
     includeTier1ConservationF63:
       opts.includeTier1ConservationF63 ?? (opts.presetIds === undefined),
+    includeMosfet70x40: opts.includeMosfet70x40 ?? false,
   };
 }
 
@@ -2058,6 +2189,27 @@ export function planContractJobs(opts: CollectLessonContractsOptions = {}): Cont
     }
   }
 
+  if (cfg.includeMosfet70x40) {
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps: 5_600,
+        kind: 'mosfet70x40Steady',
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+      });
+    }
+    for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
+      jobs.push({
+        jobIndex: jobs.length,
+        estimatedCostSteps: 8_800,
+        kind: 'mosfet70x40Sequential',
+        seed: cfg.seeds[seedIndex]!,
+        seedIndex,
+      });
+    }
+  }
+
   return jobs;
 }
 
@@ -2185,7 +2337,7 @@ function l04BoundRightCount(snap: {
   for (let i = 0; i < snap.electrons.bound.length; i++) {
     if (
       snap.electrons.bound[i] === 1 &&
-      snap.electrons.x[i]! >= 35 &&
+      snap.electrons.x[i]! > 35 &&
       snap.electrons.y[i]! >= 15 &&
       snap.electrons.y[i]! <= 25
     ) {
@@ -2554,7 +2706,7 @@ function insulatorHostedCount(state: SimulationController['state'], snap: GpuSna
   let count = 0;
   for (let i = 0; i < snap.electrons.bound.length; i++) {
     if (snap.electrons.bound[i] !== ElectronBoundState.Bound) continue;
-    if (snap.electrons.y[i]! <= 7.125) continue;
+    if (snap.electrons.y[i]! < 7.125) continue;
     if (hostMaterialOfSlot(state, snap.electrons.slot[i]!) === MaterialCode.Insulator) count++;
   }
   return count;
@@ -2986,6 +3138,236 @@ async function runL10MosfetSeed(
   };
 }
 
+function countFreeElectronsInRect(
+  snap: GpuSnap,
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+): number {
+  let count = 0;
+  for (let i = 0; i < snap.electrons.bound.length; i++) {
+    if (snap.electrons.bound[i] !== ElectronBoundState.Free) continue;
+    const x = snap.electrons.x[i]!;
+    const y = snap.electrons.y[i]!;
+    if (x >= x0 && x < x1 && y >= y0 && y < y1) count++;
+  }
+  return count;
+}
+
+function countVacantActiveSlotsInRect(
+  state: SimulationController['state'],
+  snap: { slotOccupant: ArrayLike<number> },
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+): number {
+  const width = state.scene.width;
+  const bonds = state.bonds;
+  let count = 0;
+  for (let sp = 0; sp < bonds.spotCount; sp++) {
+    const hostSite = state.nuclei.site[bonds.spotA[sp]!]!;
+    const si = hostSite % width;
+    const sj = Math.floor(hostSite / width);
+    if (si < x0 || si >= x1 || sj < y0 || sj >= y1) continue;
+    const capacity = bonds.spotCapacity?.[sp] ?? 0;
+    for (let sub = 0; sub < capacity; sub++) {
+      if (snap.slotOccupant[2 * sp + sub]! < 0) count++;
+    }
+  }
+  return count;
+}
+
+function insulatorHostedAboveCount(
+  state: SimulationController['state'],
+  snap: GpuSnap,
+  yLine: number,
+): number {
+  let count = 0;
+  for (let i = 0; i < snap.electrons.bound.length; i++) {
+    if (snap.electrons.bound[i] !== ElectronBoundState.Bound) continue;
+    if (snap.electrons.y[i]! < yLine) continue;
+    if (hostMaterialOfSlot(state, snap.electrons.slot[i]!) === MaterialCode.Insulator) count++;
+  }
+  return count;
+}
+
+function mosfet70x40OxideCounts(
+  state: SimulationController['state'],
+  snap: GpuSnap,
+): { freeOx: number; freedOx: number; semiInOxOrGate: number } {
+  let freeOx = 0;
+  let semiInOxOrGate = 0;
+  for (let i = 0; i < snap.electrons.bound.length; i++) {
+    const bound = snap.electrons.bound[i]!;
+    const x = snap.electrons.x[i]!;
+    const y = snap.electrons.y[i]!;
+    if (bound === ElectronBoundState.Free) {
+      if (x >= 28 && x < 42 && y >= 25 && y < 27) freeOx++;
+      continue;
+    }
+    if (bound !== ElectronBoundState.Bound) continue;
+    if (y >= 25.0 && x >= 27 && x < 43) {
+      const hostMat = hostMaterialOfSlot(state, snap.electrons.slot[i]!);
+      if (hostMat !== MaterialCode.Insulator) semiInOxOrGate++;
+    }
+  }
+  const freedOx = countVacantActiveSlotsInRect(state, snap, 28, 42, 25, 27);
+  return { freeOx, freedOx, semiInOxOrGate };
+}
+
+function makeMosfet70x40Session(seed: number, vDs: number): SimulationSession {
+  const session = new SimulationSession('f9-mosfet-transistor');
+  session.scene = buildMosfet70x40Planar8IonScene(seed, vDs);
+  session.world = resolveWorldSettings({ ...DEFAULT_WORLD, ...CANONICAL_LESSON_WORLD });
+  session.probes = MOSFET_70X40_PROBES.map((probe) => ({ ...probe }));
+  session.lastGateVoltage = 0.0;
+  session.stepsPerFrame = 4;
+  session.running = false;
+  return session;
+}
+
+async function runMosfet70x40Window(
+  ctrl: SimulationController,
+  vgs: number,
+  warmSteps: number,
+  windowSteps: number,
+): Promise<Mosfet70x40WindowSummary> {
+  ctrl.session.running = true;
+  ctrl.setGateVoltage(vgs);
+  if (warmSteps > 0) await advanceDcSteps(ctrl, warmSteps, 100);
+
+  const engine = ctrl.gpuEngine!;
+  const spf = Math.max(1, ctrl.session.stepsPerFrame);
+  const windowFrames = Math.ceil(windowSteps / spf);
+  const dt = ctrl.state.world.dt;
+  const dtWin = windowFrames * spf * dt;
+  const probes = ctrl.session.probes;
+  const vChannelIdx = probes.findIndex((p) => p.label === 'V_channel');
+  const vGsIdx = probes.findIndex((p) => p.label === 'V_gs');
+  const iDsProbeIdx = probes.findIndex((p) => p.id === 'i-ds');
+  const ammeterIndex = (id: string): number =>
+    probes.filter((p) => p.type === 'ammeter').findIndex((p) => p.id === id);
+  const iDsAmmeterIdx = ammeterIndex('i-ds');
+  const chAmmeterIdx = ammeterIndex('ch-35');
+  const oxLoAmmeterIdx = ammeterIndex('ox-lo');
+  const oxHiAmmeterIdx = ammeterIndex('ox-hi');
+
+  const startSnap = await engine.readSnapshot();
+  const cIdsStart = startSnap.counters[iDsAmmeterIdx]!;
+  const cChStart = startSnap.counters[chAmmeterIdx]!;
+  const cOxLoStart = startSnap.counters[oxLoAmmeterIdx]!;
+  const cOxHiStart = startSnap.counters[oxHiAmmeterIdx]!;
+  const insLoStart = insulatorHostedAboveCount(ctrl.state, startSnap, 25.125);
+  const insHiStart = insulatorHostedAboveCount(ctrl.state, startSnap, 26.9375);
+
+  let freeOx = 0;
+  let freedOx = 0;
+  let semiInOxOrGate = 0;
+  const startCounts = mosfet70x40OxideCounts(ctrl.state, startSnap);
+  freeOx = Math.max(freeOx, startCounts.freeOx);
+  freedOx = Math.max(freedOx, startCounts.freedOx);
+  semiInOxOrGate = Math.max(semiInOxOrGate, startCounts.semiInOxOrGate);
+  let channelFreeSum = countFreeElectronsInRect(startSnap, 30, 40, 23, 25);
+  let channelFreeSamples = 1;
+
+  let sumIDs = 0;
+  let sumVChannel = 0;
+  let sumVGs = 0;
+  for (let f = 0; f < windowFrames; f++) {
+    const diag = await ctrl.stepFrameSettled();
+    sumIDs += evaluateProbe(probes[iDsProbeIdx]!, ctrl.state, diag, iDsProbeIdx);
+    sumVChannel += evaluateProbe(probes[vChannelIdx]!, ctrl.state, diag, vChannelIdx);
+    sumVGs += evaluateProbe(probes[vGsIdx]!, ctrl.state, diag, vGsIdx);
+    if ((f + 1) % 25 === 0) {
+      const snap = await engine.readSnapshot();
+      channelFreeSum += countFreeElectronsInRect(snap, 30, 40, 23, 25);
+      channelFreeSamples++;
+      const counts = mosfet70x40OxideCounts(ctrl.state, snap);
+      freeOx = Math.max(freeOx, counts.freeOx);
+      freedOx = Math.max(freedOx, counts.freedOx);
+      semiInOxOrGate = Math.max(semiInOxOrGate, counts.semiInOxOrGate);
+    }
+  }
+
+  const endSnap = await engine.readSnapshot();
+  const endCounts = mosfet70x40OxideCounts(ctrl.state, endSnap);
+  freeOx = Math.max(freeOx, endCounts.freeOx);
+  freedOx = Math.max(freedOx, endCounts.freedOx);
+  semiInOxOrGate = Math.max(semiInOxOrGate, endCounts.semiInOxOrGate);
+  const cIdsEnd = endSnap.counters[iDsAmmeterIdx]!;
+  const cChEnd = endSnap.counters[chAmmeterIdx]!;
+  const cOxLoEnd = endSnap.counters[oxLoAmmeterIdx]!;
+  const cOxHiEnd = endSnap.counters[oxHiAmmeterIdx]!;
+  const chCrossDelta = cChEnd - cChStart;
+  const iDsExact = (cIdsEnd - cIdsStart) / dtWin;
+  const iCh = -chCrossDelta / dtWin;
+  const dInsLo = insulatorHostedAboveCount(ctrl.state, endSnap, 25.125) - insLoStart;
+  const dInsHi = insulatorHostedAboveCount(ctrl.state, endSnap, 26.9375) - insHiStart;
+  const iGate25125 = Math.abs((cOxLoEnd - cOxLoStart) - dInsLo) / dtWin;
+  const iGate269375 = Math.abs((cOxHiEnd - cOxHiStart) - dInsHi) / dtWin;
+  const pBodyHolesEnd = countVacantActiveSlotsInRect(ctrl.state, endSnap, 30, 40, 19, 23);
+
+  return {
+    vgs,
+    warmSteps,
+    windowSteps,
+    iDsProbe: sumIDs / Math.max(1, windowFrames),
+    iDsExact,
+    iCh,
+    chCrossDelta,
+    vChannel: sumVChannel / Math.max(1, windowFrames),
+    vGs: sumVGs / Math.max(1, windowFrames),
+    freeOx,
+    freedOx,
+    semiInOxOrGate,
+    iGate25125,
+    iGate269375,
+    pBodyHolesEnd,
+    channelFreeMean: channelFreeSum / Math.max(1, channelFreeSamples),
+  };
+}
+
+async function runMosfet70x40SteadySeed(
+  seed: number,
+  device: GPUDevice,
+): Promise<{ off: Mosfet70x40WindowSummary; on: Mosfet70x40WindowSummary }> {
+  const run = async (vgs: number): Promise<Mosfet70x40WindowSummary> => {
+    const session = makeMosfet70x40Session(seed, 6.0);
+    const ctrl = new SimulationController({ session });
+    try {
+      await ctrl.rebuildEngines(device);
+      return await runMosfet70x40Window(ctrl, vgs, 1_600, 1_200);
+    } finally {
+      ctrl.gpuEngine?.destroy();
+      resetMaterialsToDefault();
+    }
+  };
+  const off = await run(0.0);
+  const on = await run(7.0);
+  return { off, on };
+}
+
+async function runMosfet70x40SequentialSeed(
+  seed: number,
+  device: GPUDevice,
+): Promise<{ steps: Mosfet70x40WindowSummary[] }> {
+  const session = makeMosfet70x40Session(seed, 6.0);
+  const ctrl = new SimulationController({ session });
+  try {
+    await ctrl.rebuildEngines(device);
+    const steps: Mosfet70x40WindowSummary[] = [];
+    for (const vgs of [0.0, 2.0, 7.0, 7.0]) {
+      steps.push(await runMosfet70x40Window(ctrl, vgs, 1_600, 600));
+    }
+    return { steps };
+  } finally {
+    ctrl.gpuEngine?.destroy();
+    resetMaterialsToDefault();
+  }
+}
+
 async function runMetalTempSweepSeed(
   seed: number,
   device: GPUDevice,
@@ -3123,7 +3505,7 @@ function rcHpBoundRightCount(snap: GpuSnap): number {
     if (snap.electrons.bound[i] !== ElectronBoundState.Bound) continue;
     const x = snap.electrons.x[i]!;
     const y = snap.electrons.y[i]!;
-    if (x >= 48 && y >= 27 && y <= 37) count++;
+    if (x > 48 && y >= 27 && y <= 37) count++;
   }
   return count;
 }
@@ -4560,6 +4942,14 @@ export async function runContractJob(
         ...res,
       };
     }
+    case 'mosfet70x40Steady': {
+      const res = await runMosfet70x40SteadySeed(job.seed, device);
+      return { jobIndex: job.jobIndex, kind: 'mosfet70x40Steady', ...res };
+    }
+    case 'mosfet70x40Sequential': {
+      const res = await runMosfet70x40SequentialSeed(job.seed, device);
+      return { jobIndex: job.jobIndex, kind: 'mosfet70x40Sequential', ...res };
+    }
   }
 }
 
@@ -5517,6 +5907,29 @@ export function summarizeLessonContracts(
     rcFeasibility = { ac, dc };
   }
 
+  let mosfet70x40: Mosfet70x40Summary | null = null;
+  if (cfg.includeMosfet70x40) {
+    const steady: Mosfet70x40Summary['steady'] = [];
+    const sequential: Mosfet70x40Summary['sequential'] = [];
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const steadyRes = nextResult(
+        'mosfet70x40Steady',
+        (j) => j.seed === seed && j.seedIndex === k,
+      );
+      steady.push({ seed, off: steadyRes.off, on: steadyRes.on });
+    }
+    for (let k = 0; k < cfg.seeds.length; k++) {
+      const seed = cfg.seeds[k]!;
+      const seqRes = nextResult(
+        'mosfet70x40Sequential',
+        (j) => j.seed === seed && j.seedIndex === k,
+      );
+      sequential.push({ seed, steps: seqRes.steps });
+    }
+    mosfet70x40 = { seeds: [...cfg.seeds], steady, sequential };
+  }
+
   if (cursor !== meta.jobs.length) {
     throw new Error(
       `meta.jobs disagrees with meta.opts: consumed ${cursor} of ${meta.jobs.length} jobs`,
@@ -5560,6 +5973,7 @@ export function summarizeLessonContracts(
     l10Mosfet,
     metalTempSweep,
     rcFeasibility,
+    mosfet70x40,
   };
 }
 

@@ -7,11 +7,11 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 | Module | File | Entry points | Composed storage buffers |
 | :--- | :--- | :--- | ---: |
 | `WGSL_BOND_HELPERS` | `src/webgpu/stages/bonds.ts:28` | 0 | 0 |
-| `WGSL_BONDS` | `src/webgpu/stages/bonds.ts:613` | 7 | 8 |
+| `WGSL_BONDS` | `src/webgpu/stages/bonds.ts:657` | 7 | 8 |
 | `WGSL_DEPOSIT` | `src/webgpu/stages/deposit.ts:19` | 4 | 5 |
 | `WGSL_FIELDS` | `src/webgpu/stages/fields.ts:23` | 10 | 8 |
 | `WGSL_PUMP` | `src/webgpu/stages/pump.ts:20` | 1 | 5 |
-| `WGSL_PUSH` | `src/webgpu/stages/push.ts:34` | 2 | 8 |
+| `WGSL_PUSH` | `src/webgpu/stages/push.ts:36` | 2 | 8 |
 | `WGSL_THERMOSTAT` | `src/webgpu/stages/thermostat.ts:21` | 4 | 7 |
 | `WGSL_STRUCTS` | `src/webgpu/wgsl/common.ts:18` | 0 | 0 |
 | `WGSL_GROUP0` | `src/webgpu/wgsl/common.ts:124` | 0 | 0 |
@@ -31,13 +31,14 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 ### Constants of `WGSL_BOND_HELPERS`
 
+- `BAND_COLLAR_WIDTH: f32 = 0.22`
 - `FREEING_FLAG: u32 = 0x80000000u`
 
 ### Functions of `WGSL_BOND_HELPERS`
 
-`isConductorCode`, `isSemiconductorCode`, `isNDopedCode`, `isPAcceptorCode`, `isIntrinsicHostCode`, `isSparseDopantIon`, `effectiveHostCode`, `isEmbeddedDopantIon`, `spotOrbitalParams`, `orbitalPotential`, `velFromMom`, `electronMom`, `electronKe`, `localCoreEnergy`, `siteStepOffset`, `posBandOffset`, `nucBandOffset`, `semiContactDoping`, `blocksCrossInterfaceValence`, `fermiSiteDeficit`, `fermiSitePass`, `fermiNodeInvA`, `fermiNodeDeficit`, `snappedNodeWeight`, `snapSelfWeight`, `fermiDeltaFreeing`, `fermiDeltaCapture`, `claimNucleus`, `claimFreeingNucleus`, `wonNucleus`, `claimNeighborhood3x3`, `claimFreeingNeighborhood3x3`, `freeingNeighborhoodFlagged`, `wonNeighborhood3x3`, `capturePartnerOf`, `latticeSinkPairs`, `pairKickNuclei`, `solveCmVel`
+`isConductorCode`, `isSemiconductorCode`, `isNDopedCode`, `isPAcceptorCode`, `isIntrinsicHostCode`, `isSparseDopantIon`, `effectiveHostCode`, `isEmbeddedDopantIon`, `spotOrbitalParams`, `orbitalPotential`, `velFromMom`, `electronMom`, `electronKe`, `localCoreEnergy`, `siteStepOffset`, `semiNeighborOffset`, `posBandOffset`, `nucBandOffset`, `semiContactDoping`, `blocksCrossInterfaceValence`, `fermiSiteDeficit`, `fermiSitePass`, `fermiNodeInvA`, `fermiNodeDeficit`, `snappedNodeWeight`, `snapSelfWeight`, `fermiDeltaFreeing`, `fermiDeltaCapture`, `claimNucleus`, `claimFreeingNucleus`, `wonNucleus`, `claimNeighborhood3x3`, `claimFreeingNeighborhood3x3`, `freeingNeighborhoodFlagged`, `wonNeighborhood3x3`, `capturePartnerOf`, `latticeSinkPairs`, `pairKickNuclei`, `solveCmVel`
 
-## `WGSL_BONDS` — `src/webgpu/stages/bonds.ts:613`
+## `WGSL_BONDS` — `src/webgpu/stages/bonds.ts:657`
 
 - Host: `src/webgpu/stages/bonds.ts::WGSL_BONDS` in [src/webgpu/stages/bonds.ts](../../src/webgpu/stages/bonds.ts)
 - Includes: `WGSL_STRUCTS`, `WGSL_GROUP0`, `WGSL_SITES`, `WGSL_SLOT_ANCHOR`, `WGSL_BOND_HELPERS`
@@ -166,7 +167,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `oneUlpBelow`, `nibbleSum`, `denseWFixedForPad`, `sampleMaxwellJuttnerVel`, `applyReservoirCicDelta`
 
-## `WGSL_PUSH` — `src/webgpu/stages/push.ts:34`
+## `WGSL_PUSH` — `src/webgpu/stages/push.ts:36`
 
 - Host: `src/webgpu/stages/push.ts::WGSL_PUSH` in [src/webgpu/stages/push.ts](../../src/webgpu/stages/push.ts)
 - Includes: `WGSL_STRUCTS`, `WGSL_GROUP0`, `WGSL_FIXED`, `WGSL_SITES`, `WGSL_FIELD_SAMPLE`, `WGSL_SLOT_ANCHOR`
@@ -200,9 +201,13 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 - `reflected: u32, // offset 8, size 4`
 - `_pad: u32, // offset 12, size 4 -> total stride: 16 bytes`
 
+### Constants of `WGSL_PUSH`
+
+- `BAND_COLLAR_WIDTH: f32 = 0.22`
+
 ### Functions of `WGSL_PUSH`
 
-`oneUlpBelow`, `reflectIntoCell`, `borisPush`, `computeDelta`, `isConductorCode`, `isSemiconductorCode`, `isNDopedCode`, `isPAcceptorCode`, `isIntrinsicHostCode`, `isSparseDopantIon`, `effectiveHostCode`, `isEmbeddedDopantIon`, `spotOrbitalParams`, `effectiveSiteOffset`, `fermiSiteDeficit`, `semiContactDoping`, `contactSaddleBoost`, `transitionDelta`, `crossBarrier4Mom`, `handleXCrossing`, `handleYCrossing`, `fermiSitePass`, `crossMaterialBoundary`, `reflectDomain`, `siteMatSafe`, `isBoundImpassable`, `confineToMaterial`, `recordCrossing`, `sampleNucleusForceE`
+`oneUlpBelow`, `reflectIntoCell`, `borisPush`, `computeDelta`, `isConductorCode`, `isSemiconductorCode`, `isNDopedCode`, `isPAcceptorCode`, `isIntrinsicHostCode`, `isSparseDopantIon`, `effectiveHostCode`, `isEmbeddedDopantIon`, `spotOrbitalParams`, `effectiveSiteOffset`, `semiNeighborOffset`, `bandOffsetInCell`, `bandForceAt`, `fermiSiteDeficit`, `semiContactDoping`, `contactSaddleBoost`, `transitionDelta`, `faceTransitionDelta`, `crossBarrier4Mom`, `handleXCrossing`, `handleYCrossing`, `fermiSitePass`, `crossMaterialBoundary`, `reflectDomain`, `siteMatSafe`, `isBoundImpassable`, `confineToMaterial`, `recordCrossing`, `sampleNucleusForceE`
 
 ## `WGSL_THERMOSTAT` — `src/webgpu/stages/thermostat.ts:21`
 

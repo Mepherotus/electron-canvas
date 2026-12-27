@@ -1,11 +1,12 @@
 /**
  * @module tests/gpu/tier1-bonds.test.ts — ADR-0021 Tier 1 first-principles oracles for the conservative valence-bond Hamiltonian: stage-isolated push reaction, single-event freeing/capture/hop energy and relativistic momentum conservation, concurrent `atomicMin` claim arbitration, and `T = 0` closed-form saddle-point dielectric breakdown.
- * @scope Verifies `PushStage` host-orbital reaction (`V2`), `BondStage` `freeingChoose`/`freeingApply` (`V7`, `V9`, `V11`), `captureChoose`/`captureApply` (`V8`, `V12`), `hopChoose`/`hopApply` (`V13`), simultaneous 2-electron freeing contention (`V10`), the `E_crit = sqrt(k * Eb / e)` Gaussian orbital saddle-point breakdown (`V1`) on homogeneous single-material dampedWall Silicon blocks, and the `T = 0.25 eV` discrete integer-`siteX` `±0.50` P-type vacancy-drift micro-oracle.
- * @anti-scope Must never import `Engine`, lesson presets, or CPU solver routines; must never store coupled multi-step run output as a reference; heterogeneous `energyOffset` potential accounting belongs to `PHYS-2B`.
+ * @scope Verifies `PushStage` host-orbital reaction (`V2`), `BondStage` `freeingChoose`/`freeingApply` (`V7`, `V9`, `V11`), `captureChoose`/`captureApply` (`V8`, `V12`), `hopChoose`/`hopApply` (`V13`), simultaneous 2-electron freeing contention (`V10`), the `E_crit = sqrt(k * Eb / e)` Gaussian orbital saddle-point breakdown (`V1`) on homogeneous single-material dampedWall Silicon blocks, the `T = 0.25 eV` discrete integer-`siteX` `±0.50` P-type vacancy-drift micro-oracle, and the PHYS-5 `1D-C` band-collar plateau crossings, code-9 / Insulator zero-bleed, Metal | Donor | Silicon T-junction, and Donor-collar freeing/capture oracles.
+ * @anti-scope Must never import `Engine`, lesson presets, or CPU solver routines; must never store coupled multi-step run output as a reference; heterogeneous `energyOffset` potential accounting belongs to `PHYS-2B` and `PHYS-5` (continuous `1D-C` band collar oracles).
  * @invariants
  * - EVERY GPU test in this file SHALL execute inside `withValidationScope(device, ...)`.
  * - EVERY conservation, zero-target, or count assertion SHALL pair with a strictly positive companion norm via `expectPositiveNorm`.
  * - WHEN a single bond event runs on a homogeneous single-material block with `0` `energyOffset` steps and `mirrorBoundaryCore: false`, THE bond stage SHALL conserve `snapshotEnergy.total` with `|Delta E| < 1e-5` eV and relativistic `snapshotMomentum` with `|Delta P| < 1e-5`.
+ * - WHEN PHYS-5 `1D-C` band-collar micro-oracles run, THE tier1-bonds tests SHALL assert plateau-to-plateau homojunction energy conservation, code 9 / Insulator zero collar bleed, Metal | Donor | Silicon T-junction conservation, and single-event Donor-collar freeing/capture conservation while keeping M1–M5 kill coverage.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../docs/adr/0008-deterministic-atomic-min-arbitration-for-bond-events.md
@@ -14,7 +15,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { getTestDevice, releaseTestDevice } from './helpers/device.js';
 import { withValidationScope, expectPositiveNorm } from './helpers/guard.js';
-import { createScene, paintRect, MaterialCode } from '../../src/sim/scene.js';
+import { createScene, paintRect, MaterialCode, type Scene } from '../../src/sim/scene.js';
 import { buildSimState, type SimState } from '../../src/sim/simState.js';
 import { ElectronBoundState } from '../../src/sim/particles.js';
 import { slotAnchor } from '../../src/sim/bonds.js';
@@ -948,4 +949,221 @@ describe('Tier 1 PHYS-3 F8 discrete-siteX P-type vacancy drift', () => {
     },
     120_000,
   );
+});
+
+describe('Tier 1 PHYS-5 1D-C band-collar micro-oracles', () => {
+  const crossingWorld: Partial<WorldSettings> = {
+    ...BOND_WORLD,
+    dt: 0.004,
+    fermiPressure: 0,
+    coreRepulsion: 0,
+    heatExchangeRate: 0,
+  };
+
+  function isolateElectrons(state: SimState, keep: number[]): void {
+    for (let k = 0; k < state.electrons.count; k++) {
+      if (keep.includes(k)) continue;
+      state.electrons.bound[k] = ElectronBoundState.Inactive;
+      state.electrons.slot[k] = -1;
+    }
+  }
+
+  function freeAt(
+    state: SimState,
+    idx: number,
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+  ): void {
+    state.electrons.bound[idx] = ElectronBoundState.Free;
+    state.electrons.slot[idx] = -1;
+    state.electrons.x[idx] = x;
+    state.electrons.y[idx] = y;
+    state.electrons.vx[idx] = vx;
+    state.electrons.vy[idx] = vy;
+  }
+
+  it('M1/M2: plateau-to-plateau Donor | Silicon and Donor | Acceptor crossings conserve energy', async () => {
+    await withValidationScope(device, async () => {
+      const runCrossing = async (
+        right: MaterialCode,
+        vx: number,
+        seed: number,
+        tolerance: number,
+      ): Promise<void> => {
+        const scene = createScene(12, 8, seed);
+        paintRect(scene, 2, 2, 6, 6, MaterialCode.Donor);
+        paintRect(scene, 6, 2, 10, 6, right);
+        const state = buildSimState(scene, crossingWorld);
+        zeroMotion(state);
+        isolateElectrons(state, [0]);
+        freeAt(state, 0, 4.5, 4.5, vx, 0);
+        const gpu = await WebGPUEngine.create(device, state);
+        try {
+          const before = await gpu.readSnapshot();
+          const e0 = energyOf(before, state);
+          for (let s = 1; s <= 300; s++) {
+            gpu.runStages(['push']);
+            if (s % 100 === 0) await device.queue.onSubmittedWorkDone();
+          }
+          const after = await gpu.readSnapshot();
+          const e1 = energyOf(after, state);
+          expect(after.electrons.x[0]!).toBeGreaterThan(6.3);
+          expect(Math.abs(e1 - e0)).toBeLessThan(tolerance);
+        } finally {
+          gpu.destroy();
+        }
+      };
+      await runCrossing(MaterialCode.Silicon, 1.9, 41, 1e-3);
+      await runCrossing(MaterialCode.Acceptor, 2.6, 42, 2e-3);
+    });
+  });
+
+  it('M3: Acceptor | code 9 | Donor and Silicon | Insulator faces keep zero collar force', async () => {
+    await withValidationScope(device, async () => {
+      const runZeroBleed = async (
+        paint: (scene: Scene) => void,
+        x: number,
+        seed: number,
+      ): Promise<{ vx: number; vy: number }> => {
+        const scene = createScene(12, 8, seed);
+        paint(scene);
+        const state = buildSimState(scene, {
+          ...BOND_WORLD,
+          fermiPressure: 0,
+          coreRepulsion: 0,
+          heatExchangeRate: 0,
+        });
+        zeroMotion(state);
+        isolateElectrons(state, [0]);
+        freeAt(state, 0, x, 4.5, 0, 0);
+        const gpu = await WebGPUEngine.create(device, state);
+        try {
+          gpu.runStages(['push']);
+          const after = await gpu.readSnapshot();
+          return { vx: after.electrons.vx[0]!, vy: after.electrons.vy[0]! };
+        } finally {
+          gpu.destroy();
+        }
+      };
+
+      const code9 = await runZeroBleed(
+        (scene) => {
+          paintRect(scene, 1, 1, 11, 7, MaterialCode.Silicon);
+          for (const j of [2, 4, 6]) scene.materials[j * 12 + 4] = MaterialCode.Acceptor;
+          for (const j of [2, 4, 6]) scene.materials[j * 12 + 6] = MaterialCode.Donor;
+        },
+        6.08,
+        43,
+      );
+      expect(Math.abs(code9.vx)).toBeLessThan(1e-7);
+      expect(Math.abs(code9.vy)).toBeLessThan(1e-7);
+
+      const siIns = await runZeroBleed(
+        (scene) => {
+          paintRect(scene, 2, 2, 6, 6, MaterialCode.Silicon);
+          paintRect(scene, 6, 2, 10, 6, MaterialCode.Insulator);
+        },
+        5.92,
+        44,
+      );
+      expect(Math.abs(siIns.vx)).toBeLessThan(1e-7);
+      expect(Math.abs(siIns.vy)).toBeLessThan(1e-7);
+    });
+  });
+
+  it('M4: Metal | Donor | Silicon T-junction crossing conserves energy across the clamped face jump', async () => {
+    await withValidationScope(device, async () => {
+      const scene = createScene(12, 10, 45);
+      paintRect(scene, 2, 2, 5, 8, MaterialCode.Metal);
+      paintRect(scene, 5, 2, 9, 5, MaterialCode.Donor);
+      paintRect(scene, 5, 5, 9, 8, MaterialCode.Silicon);
+      const state = buildSimState(scene, crossingWorld);
+      zeroMotion(state);
+      isolateElectrons(state, [0]);
+      freeAt(state, 0, 4.2, 4.9, 2.0, 0);
+      const gpu = await WebGPUEngine.create(device, state);
+      try {
+        const before = await gpu.readSnapshot();
+        const e0 = energyOf(before, state);
+        for (let s = 1; s <= 200; s++) {
+          gpu.runStages(['push']);
+          if (s % 100 === 0) await device.queue.onSubmittedWorkDone();
+        }
+        const after = await gpu.readSnapshot();
+        const e1 = energyOf(after, state);
+        expect(after.electrons.x[0]!).toBeGreaterThan(5.3);
+        expect(Math.abs(e1 - e0)).toBeLessThan(5e-3);
+      } finally {
+        gpu.destroy();
+      }
+    });
+  });
+
+  it('M5: single-event Donor-collar freeing and capture conserve energy', async () => {
+    await withValidationScope(device, async () => {
+      const world: Partial<WorldSettings> = {
+        ...BOND_WORLD,
+        fermiPressure: 0.6,
+        coreRepulsion: 0.45,
+        heatExchangeRate: 0,
+      };
+      const makeState = (): SimState => {
+        const scene = createScene(12, 8, 46);
+        paintRect(scene, 2, 2, 9, 6, MaterialCode.Silicon);
+        // Sparse Donor ion at (3,4) makes the host cell (4,4) resolve to code 4
+        // (Donor, 0.05 eV) while the neighboring cell (5,4) stays Silicon (1.35 eV),
+        // giving a Donor-collared host orbital at (4,4) with k = 2.2, Ef = 2.7.
+        scene.materials[4 * 12 + 3] = MaterialCode.Donor;
+        const state = buildSimState(scene, world);
+        zeroMotion(state);
+        return state;
+      };
+
+      const freeingState = makeState();
+      const bFree = boundAt(freeingState, 4, 4);
+      isolateElectrons(freeingState, [bFree]);
+      freeingState.electrons.x[bFree] = 4.86;
+      freeingState.electrons.y[bFree] = 4.5;
+      freeingState.electrons.vx[bFree] = 2.6;
+      freeingState.electrons.vy[bFree] = 0;
+      const gpuFree = await WebGPUEngine.create(device, freeingState);
+      try {
+        gpuFree.refreshFreeDensity();
+        const before = await gpuFree.readSnapshot();
+        const e0 = energyOf(before, freeingState);
+        gpuFree.runStages(['bondEvents']);
+        const after = await gpuFree.readSnapshot();
+        const e1 = energyOf(after, freeingState);
+        expect(after.electrons.bound[bFree]).toBe(ElectronBoundState.Free);
+        expect(Math.abs(e1 - e0)).toBeLessThan(1e-5);
+      } finally {
+        gpuFree.destroy();
+      }
+
+      const captureState = makeState();
+      const bCap = boundAt(captureState, 4, 4);
+      const vacancy = detachToFree(captureState, bCap);
+      isolateElectrons(captureState, [bCap]);
+      captureState.electrons.x[bCap] = 4.84;
+      captureState.electrons.y[bCap] = 4.5;
+      captureState.electrons.vx[bCap] = -0.35;
+      captureState.electrons.vy[bCap] = 0;
+      const gpuCap = await WebGPUEngine.create(device, captureState);
+      try {
+        gpuCap.refreshFreeDensity();
+        const before = await gpuCap.readSnapshot();
+        const e0 = energyOf(before, captureState);
+        gpuCap.runStages(['bondEvents']);
+        const after = await gpuCap.readSnapshot();
+        const e1 = energyOf(after, captureState);
+        expect(after.electrons.bound[bCap]).toBe(ElectronBoundState.Bound);
+        expect(after.electrons.slot[bCap]).toBe(vacancy);
+        expect(Math.abs(e1 - e0)).toBeLessThan(1e-5);
+      } finally {
+        gpuCap.destroy();
+      }
+    });
+  });
 });

@@ -14,6 +14,7 @@
     "test:long": "GPU_VITEST_CONFIG=vitest.long.config.ts bash scripts/test-gpu.sh",
     "test:long:rtx": "node scripts/gpu-session.mjs --adapter nvidia -- npx vitest run --config vitest.long.config.ts tests/long/lesson-contracts.test.ts",
     "test:long:rtx:rc": "node scripts/gpu-session.mjs --adapter nvidia -- npx vitest run --config vitest.long.config.ts tests/long/rc-filters.test.ts",
+    "test:long:rtx:mosfet": "node scripts/gpu-session.mjs --adapter nvidia -- npx vitest run --config vitest.long.config.ts tests/long/mosfet-70x40.test.ts",
     "test:all": "npm run typecheck && npm test && npm run test:gpu && npm run build",
     "debug:chrome": "bash scripts/headless_chrome_debug.sh",
     "browser:up": "node scripts/browser-session.mjs up",
