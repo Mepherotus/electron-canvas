@@ -70,7 +70,13 @@ import {
   type YeeSubBox,
 } from '../../../src/webgpu/evaluators.js';
 import { WebGPUEngine } from '../../../src/webgpu/engine.js';
-import { hasActiveAcElectrode } from '../../../src/webgpu/layout.js';
+import {
+  hasActiveAcElectrode,
+  unpackElectrons,
+  unpackNuclei,
+  type ElectronArrays,
+  type NucleusArrays,
+} from '../../../src/webgpu/layout.js';
 import { SimulationController, SimulationSession } from '../../../src/ui/sessionController.js';
 import {
   buildRcHighPassScene,
@@ -2064,11 +2070,17 @@ export function planContractJobs(opts: CollectLessonContractsOptions = {}): Cont
   }
 
   if (cfg.includeTier1BondsV14) {
+    const v14Costs: Record<Tier1BondsGeometry, readonly [number, number, number]> = {
+      'Metal|Si': [42_000, 9_600, 7_000],
+      MADM: [18_000, 14_500, 10_800],
+      NP: [8_200, 6_000, 5_000],
+      'Si|Ins': [4_500, 4_100, 3_700],
+    };
     for (const geometry of ['Metal|Si', 'MADM', 'NP', 'Si|Ins'] as const) {
       for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
         jobs.push({
           jobIndex: jobs.length,
-          estimatedCostSteps: 42_000,
+          estimatedCostSteps: v14Costs[geometry][seedIndex]!,
           kind: 'tier1BondsV14',
           geometry,
           seed: cfg.seeds[seedIndex]!,
@@ -3782,6 +3794,7 @@ const TIER1_BONDS_V14_GEOMETRIES: readonly Tier1BondsGeometry[] = [
   'NP',
   'Si|Ins',
 ];
+const V14_BATCH_STEPS = 25;
 
 const TIER1_CONSERVATION_F63_SEEDS = [11, 12, 13] as const;
 
@@ -4318,31 +4331,162 @@ async function runTier1BondsV14Job(
       const p = snapshotMomentum(snap, ctx);
       return { px: p.pxElectrons + p.pxNuclei, py: p.pyElectrons + p.pyNuclei };
     };
-    for (let step = 1; step <= 2000; step++) {
-      gpu.runStages(['push']);
-      const before = await gpu.readSnapshot();
-      const pBefore = momentumOf(before);
-      gpu.runStages(['bondEvents']);
-      const after = await gpu.readSnapshot();
-      gpu.runStages(['deposit']);
-      const pAfter = momentumOf(after);
-      maxMomentumDrift = Math.max(
-        maxMomentumDrift,
-        Math.hypot(pAfter.px - pBefore.px, pAfter.py - pBefore.py),
-      );
-      if (step <= 50 || step % 25 === 0) {
-        const total = snapshotEnergy(after, ctx).total;
-        maxDrift = Math.max(maxDrift, Math.abs(total - energy0) / Math.abs(energy0));
-        maxCharge = Math.max(maxCharge, Math.abs(snapshotTotalCharge(after)));
-      }
-      if (geometry === 'Si|Ins' && step === 2000) {
-        for (let p = 0; p < after.electrons.bound.length; p++) {
-          if (after.electrons.bound[p] !== 0) continue;
-          const px = after.electrons.x[p]!;
-          const py = after.electrons.y[p]!;
-          if (px >= 8 && px < 14 && py >= 1 && py < 7) oxideFreeCount++;
+    const counts = gpu.state.counts;
+    const layout = gpu.state.layout;
+    const electronBytes = gpu.state.buffers.electrons.size;
+    const nucleusBytes = gpu.state.buffers.nuclei.size;
+    const slotOccBytes = gpu.state.buffers.slotOccupant.size;
+    const fieldEbBytes = gpu.state.buffers.fieldEB.size;
+    const rhoBytes = gpu.state.buffers.rho.size;
+    const align4 = (value: number): number => (value + 3) & ~3;
+    const offBeforeE = 0;
+    const offBeforeN = align4(offBeforeE + electronBytes);
+    const offAfterE = align4(offBeforeN + nucleusBytes);
+    const offAfterN = align4(offAfterE + electronBytes);
+    const offSlotOcc = align4(offAfterN + nucleusBytes);
+    const offFieldEB = align4(offSlotOcc + slotOccBytes);
+    const offRho = align4(offFieldEB + fieldEbBytes);
+    const stepStride = align4(offRho + rhoBytes);
+    const staging = device.createBuffer({
+      label: 'v14-batch-staging',
+      size: Math.max(4, V14_BATCH_STEPS * stepStride),
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
+    try {
+      const copyBuffers = (copies: ReadonlyArray<readonly [GPUBuffer, number]>): void => {
+        const enc = device.createCommandEncoder();
+        for (const [source, destinationOffset] of copies) {
+          enc.copyBufferToBuffer(source, 0, staging, destinationOffset, source.size);
+        }
+        device.queue.submit([enc.finish()]);
+      };
+      const emptyF32 = new Float32Array(0);
+      const emptyI32 = new Int32Array(0);
+      const emptyStepState = {
+        step: 0,
+        transfers: 0,
+        lastTransferStep: 0,
+        hasSmoothed: 0,
+        smoothedVoltage: 0,
+        lastVMeas: 0,
+      };
+      const snapshotOf = (
+        electrons: ElectronArrays,
+        nuclei: NucleusArrays,
+        slotOccupant: Int32Array,
+        eb: Float32Array | null,
+        rhoAll: Float32Array | null,
+      ): GpuSnap => {
+        const nEx = layout.nEx;
+        const nEy = layout.nEy;
+        const nBz = layout.nBz;
+        const nRho = layout.nRho;
+        return {
+          electrons,
+          nuclei,
+          slotOccupant,
+          ex: eb ? eb.slice(0, nEx) : emptyF32,
+          ey: eb ? eb.slice(nEx, nEx + nEy) : emptyF32,
+          bz: eb ? eb.slice(nEx + nEy, nEx + nEy + nBz) : emptyF32,
+          jx: emptyF32,
+          jy: emptyF32,
+          rho: rhoAll ? rhoAll.slice(0, nRho) : emptyF32,
+          rhoPad: rhoAll ? rhoAll.slice(2 * nRho, 3 * nRho) : undefined,
+          dx: gpu.state.params.dx,
+          phi: emptyF32,
+          stepState: emptyStepState,
+          counters: emptyI32,
+        };
+      };
+      for (let baseStep = 0; baseStep < 2000; baseStep += V14_BATCH_STEPS) {
+        const batchCount = Math.min(V14_BATCH_STEPS, 2000 - baseStep);
+        for (let s = 0; s < batchCount; s++) {
+          const base = s * stepStride;
+          const step = baseStep + s + 1;
+          gpu.runStages(['push']);
+          copyBuffers([
+            [gpu.state.buffers.electrons, base + offBeforeE],
+            [gpu.state.buffers.nuclei, base + offBeforeN],
+          ]);
+          gpu.runStages(['bondEvents']);
+          const afterCopies: Array<readonly [GPUBuffer, number]> = [
+            [gpu.state.buffers.electrons, base + offAfterE],
+            [gpu.state.buffers.nuclei, base + offAfterN],
+          ];
+          if (step <= 50 || step % 25 === 0) {
+            afterCopies.push(
+              [gpu.state.buffers.slotOccupant, base + offSlotOcc],
+              [gpu.state.buffers.fieldEB, base + offFieldEB],
+              [gpu.state.buffers.rho, base + offRho],
+            );
+          }
+          copyBuffers(afterCopies);
+          gpu.runStages(['deposit']);
+        }
+        await staging.mapAsync(GPUMapMode.READ);
+        try {
+          const mapped = staging.getMappedRange();
+          for (let s = 0; s < batchCount; s++) {
+            const base = s * stepStride;
+            const step = baseStep + s + 1;
+            const beforeE = unpackElectrons(
+              mapped.slice(base + offBeforeE, base + offBeforeE + electronBytes),
+              counts.electrons,
+            );
+            const beforeN = unpackNuclei(
+              mapped.slice(base + offBeforeN, base + offBeforeN + nucleusBytes),
+              counts.nuclei,
+            );
+            const afterE = unpackElectrons(
+              mapped.slice(base + offAfterE, base + offAfterE + electronBytes),
+              counts.electrons,
+            );
+            const afterN = unpackNuclei(
+              mapped.slice(base + offAfterN, base + offAfterN + nucleusBytes),
+              counts.nuclei,
+            );
+            const pBefore = momentumOf(snapshotOf(beforeE, beforeN, emptyI32, null, null));
+            const sampled = step <= 50 || step % 25 === 0;
+            let afterSnap = snapshotOf(afterE, afterN, emptyI32, null, null);
+            if (sampled) {
+              const slotOccupant = new Int32Array(
+                mapped.slice(base + offSlotOcc, base + offSlotOcc + slotOccBytes),
+                0,
+                2 * counts.spots,
+              ).slice();
+              const eb = new Float32Array(
+                mapped.slice(base + offFieldEB, base + offFieldEB + fieldEbBytes),
+              );
+              const rhoAll = new Float32Array(
+                mapped.slice(base + offRho, base + offRho + rhoBytes),
+              );
+              afterSnap = snapshotOf(afterE, afterN, slotOccupant, eb, rhoAll);
+            }
+            const pAfter = momentumOf(afterSnap);
+            maxMomentumDrift = Math.max(
+              maxMomentumDrift,
+              Math.hypot(pAfter.px - pBefore.px, pAfter.py - pBefore.py),
+            );
+            if (sampled) {
+              const total = snapshotEnergy(afterSnap, ctx).total;
+              maxDrift = Math.max(maxDrift, Math.abs(total - energy0) / Math.abs(energy0));
+              maxCharge = Math.max(maxCharge, Math.abs(snapshotTotalCharge(afterSnap)));
+            }
+            if (geometry === 'Si|Ins' && step === 2000) {
+              for (let p = 0; p < afterE.bound.length; p++) {
+                if (afterE.bound[p] !== 0) continue;
+                const px = afterE.x[p]!;
+                const py = afterE.y[p]!;
+                if (px >= 8 && px < 14 && py >= 1 && py < 7) oxideFreeCount++;
+              }
+            }
+          }
+        } finally {
+          staging.unmap();
         }
       }
+    } finally {
+      staging.destroy();
     }
     if (geometry === 'MADM') {
       const smokeState = buildSimState(makeTier1BondsScene('MADM', seed), world);

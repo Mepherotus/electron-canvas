@@ -847,6 +847,7 @@ function posBandOffsetTs(
   const sy = fy >= 0.5 ? 1 : -1;
   const dx = Math.min(fx, 1 - fx);
   const dy = Math.min(fy, 1 - fy);
+  if (dx >= BAND_COLLAR_WIDTH && dy >= BAND_COLLAR_WIDTH) return eSelf;
   const ux = Math.max(0, Math.min(1, (BAND_COLLAR_WIDTH - dx) / BAND_COLLAR_WIDTH));
   const uy = Math.max(0, Math.min(1, (BAND_COLLAR_WIDTH - dy) / BAND_COLLAR_WIDTH));
   const ax = ux * ux * (3 - 2 * ux);

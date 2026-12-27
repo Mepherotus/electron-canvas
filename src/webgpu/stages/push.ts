@@ -189,13 +189,13 @@ fn effectiveHostCode(i: i32, j: i32) -> i32 {
   }
   var nSparse = 0;
   var pSparse = 0;
-  for (var dj = -1; dj <= 1; dj = dj + 1) {
-    for (var di = -1; di <= 1; di = di + 1) {
-      if (di == 0 && dj == 0) { continue; }
-      let sd = isSparseDopantIon(i + di, j + dj);
-      if (sd > 0) { nSparse = nSparse + 1; }
-      else if (sd < 0) { pSparse = pSparse + 1; }
-    }
+  for (var k: i32 = 0; k < 9; k = k + 1) {
+    if (k == 4) { continue; }
+    let di = (k % 3) - 1;
+    let dj = (k / 3) - 1;
+    let sd = isSparseDopantIon(i + di, j + dj);
+    if (sd > 0) { nSparse = nSparse + 1; }
+    else if (sd < 0) { pSparse = pSparse + 1; }
   }
   if (nSparse > pSparse) { return 4; }
   if (pSparse > nSparse) { return 5; }
@@ -271,29 +271,55 @@ fn semiNeighborOffset(i: i32, j: i32) -> f32 {
 }
 
 fn bandOffsetInCell(ci: i32, cj: i32, pos: vec2<f32>) -> f32 {
+  let fx = clamp(pos.x - f32(ci), 0.0, 1.0);
+  let fy = clamp(pos.y - f32(cj), 0.0, 1.0);
+  let dx = min(fx, 1.0 - fx);
+  let dy = min(fy, 1.0 - fy);
   let hc = effectiveHostCode(ci, cj);
   if (
     ci < 0 || ci >= i32(params.sceneW) ||
     cj < 0 || cj >= i32(params.sceneH) ||
     !isSemiconductorCode(hc)
   ) {
-    return effectiveSiteOffset(ci, cj);
+    if (hc < 0) {
+      return 1e30;
+    }
+    if (hc == 8) {
+      return 0.0;
+    }
+    if (hc == 9) {
+      return 0.5 * (matEnergyOffset(4u) + matEnergyOffset(5u));
+    }
+    return matEnergyOffset(u32(hc));
   }
   let eSelf = matEnergyOffset(u32(hc));
-  let fx = clamp(pos.x - f32(ci), 0.0, 1.0);
-  let fy = clamp(pos.y - f32(cj), 0.0, 1.0);
+  if (dx >= BAND_COLLAR_WIDTH && dy >= BAND_COLLAR_WIDTH) {
+    return eSelf;
+  }
   let sx = select(-1, 1, fx >= 0.5);
   let sy = select(-1, 1, fy >= 0.5);
-  let dx = min(fx, 1.0 - fx);
-  let dy = min(fy, 1.0 - fy);
   let ux = clamp((BAND_COLLAR_WIDTH - dx) / BAND_COLLAR_WIDTH, 0.0, 1.0);
   let uy = clamp((BAND_COLLAR_WIDTH - dy) / BAND_COLLAR_WIDTH, 0.0, 1.0);
   let ax = ux * ux * (3.0 - 2.0 * ux);
   let ay = uy * uy * (3.0 - 2.0 * uy);
   let m00 = eSelf;
-  let m10 = max(eSelf, semiNeighborOffset(ci + sx, cj));
-  let m01 = max(eSelf, semiNeighborOffset(ci, cj + sy));
-  let m11 = max(max(m10, m01), semiNeighborOffset(ci + sx, cj + sy));
+  var m10 = eSelf;
+  var m01 = eSelf;
+  var m11 = eSelf;
+  for (var nb: i32 = 0; nb < 3; nb = nb + 1) {
+    if (nb == 0 && ux == 0.0) { continue; }
+    if (nb == 1 && uy == 0.0) { continue; }
+    if (nb == 2 && (ux == 0.0 || uy == 0.0)) { continue; }
+    let ni = select(ci, ci + sx, nb != 1);
+    let nj = select(cj, cj + sy, nb != 0);
+    let eNbr = semiNeighborOffset(ni, nj);
+    if (nb == 0) { m10 = max(eSelf, eNbr); }
+    else if (nb == 1) { m01 = max(eSelf, eNbr); }
+    else { m11 = max(max(m10, m01), eNbr); }
+  }
+  if (ux == 0.0 || uy == 0.0) {
+    m11 = max(m10, m01);
+  }
   if (m10 == m00 && m01 == m00 && m11 == m00) {
     return m00;
   }
@@ -306,29 +332,48 @@ fn bandOffsetInCell(ci: i32, cj: i32, pos: vec2<f32>) -> f32 {
 fn bandForceAt(pos: vec2<f32>) -> vec2<f32> {
   let ci = i32(floor(pos.x));
   let cj = i32(floor(pos.y));
-  let hc = effectiveHostCode(ci, cj);
   if (
     ci < 0 || ci >= i32(params.sceneW) ||
-    cj < 0 || cj >= i32(params.sceneH) ||
-    !isSemiconductorCode(hc)
+    cj < 0 || cj >= i32(params.sceneH)
   ) {
     return vec2<f32>(0.0, 0.0);
   }
-  let eSelf = matEnergyOffset(u32(hc));
   let fx = clamp(pos.x - f32(ci), 0.0, 1.0);
   let fy = clamp(pos.y - f32(cj), 0.0, 1.0);
-  let sx = select(-1, 1, fx >= 0.5);
-  let sy = select(-1, 1, fy >= 0.5);
   let dx = min(fx, 1.0 - fx);
   let dy = min(fy, 1.0 - fy);
+  if (dx >= BAND_COLLAR_WIDTH && dy >= BAND_COLLAR_WIDTH) {
+    return vec2<f32>(0.0, 0.0);
+  }
+  let hc = effectiveHostCode(ci, cj);
+  if (!isSemiconductorCode(hc)) {
+    return vec2<f32>(0.0, 0.0);
+  }
+  let eSelf = matEnergyOffset(u32(hc));
+  let sx = select(-1, 1, fx >= 0.5);
+  let sy = select(-1, 1, fy >= 0.5);
   let ux = clamp((BAND_COLLAR_WIDTH - dx) / BAND_COLLAR_WIDTH, 0.0, 1.0);
   let uy = clamp((BAND_COLLAR_WIDTH - dy) / BAND_COLLAR_WIDTH, 0.0, 1.0);
   let ax = ux * ux * (3.0 - 2.0 * ux);
   let ay = uy * uy * (3.0 - 2.0 * uy);
   let m00 = eSelf;
-  let m10 = max(eSelf, semiNeighborOffset(ci + sx, cj));
-  let m01 = max(eSelf, semiNeighborOffset(ci, cj + sy));
-  let m11 = max(max(m10, m01), semiNeighborOffset(ci + sx, cj + sy));
+  var m10 = eSelf;
+  var m01 = eSelf;
+  var m11 = eSelf;
+  for (var nb: i32 = 0; nb < 3; nb = nb + 1) {
+    if (nb == 0 && ux == 0.0) { continue; }
+    if (nb == 1 && uy == 0.0) { continue; }
+    if (nb == 2 && (ux == 0.0 || uy == 0.0)) { continue; }
+    let ni = select(ci, ci + sx, nb != 1);
+    let nj = select(cj, cj + sy, nb != 0);
+    let eNbr = semiNeighborOffset(ni, nj);
+    if (nb == 0) { m10 = max(eSelf, eNbr); }
+    else if (nb == 1) { m01 = max(eSelf, eNbr); }
+    else { m11 = max(max(m10, m01), eNbr); }
+  }
+  if (ux == 0.0 || uy == 0.0) {
+    m11 = max(m10, m01);
+  }
   if (m10 == m00 && m01 == m00 && m11 == m00) {
     return vec2<f32>(0.0, 0.0);
   }
@@ -471,70 +516,6 @@ fn crossBarrier4Mom(
   return Barrier4MomResult(uNew / sqrt(1.0 + dot(uNew, uNew) * invC2), 0u, 0u);
 }
 
-fn handleXCrossing(
-  iOld: i32,
-  jCurrent: i32,
-  iNew: i32,
-  xEdge: f32,
-  yCross: f32,
-  pv: ParticlePV,
-  m: f32
-) -> ParticlePV {
-  var res = pv;
-  let delta = faceTransitionDelta(
-    iOld,
-    jCurrent,
-    iNew,
-    jCurrent,
-    vec2<f32>(xEdge, yCross)
-  );
-  let saddle = contactSaddleBoost(iOld, jCurrent, iNew, jCurrent);
-
-  if (delta == 0.0 && saddle == 0.0) {
-    return res;
-  }
-
-  let nHat = vec2<f32>(select(-1.0, 1.0, res.vel.x >= 0.0), 0.0);
-  let step = crossBarrier4Mom(res.vel, nHat, delta, saddle, m);
-  res.vel = step.vel;
-  if (step.reflected != 0u) {
-    res.pos.x = reflectIntoCell(2.0 * xEdge - res.pos.x, iOld);
-  }
-  return res;
-}
-
-fn handleYCrossing(
-  iCurrent: i32,
-  jOld: i32,
-  jNew: i32,
-  yEdge: f32,
-  xCross: f32,
-  pv: ParticlePV,
-  m: f32
-) -> ParticlePV {
-  var res = pv;
-  let delta = faceTransitionDelta(
-    iCurrent,
-    jOld,
-    iCurrent,
-    jNew,
-    vec2<f32>(xCross, yEdge)
-  );
-  let saddle = contactSaddleBoost(iCurrent, jOld, iCurrent, jNew);
-
-  if (delta == 0.0 && saddle == 0.0) {
-    return res;
-  }
-
-  let nHat = vec2<f32>(0.0, select(-1.0, 1.0, res.vel.y >= 0.0));
-  let step = crossBarrier4Mom(res.vel, nHat, delta, saddle, m);
-  res.vel = step.vel;
-  if (step.reflected != 0u) {
-    res.pos.y = reflectIntoCell(2.0 * yEdge - res.pos.y, jOld);
-  }
-  return res;
-}
-
 fn fermiSitePass(i: i32, j: i32) -> f32 {
   let code = siteAt(i, j).x;
   return select(0.0, 1.0, isConductorCode(code) || isSemiconductorCode(code));
@@ -569,50 +550,66 @@ fn crossMaterialBoundary(
     let yAtX = yOld + tx * dy;
     let xAtY = xOld + ty * dx;
 
-    if (crossedX && !crossedY) {
-      pv = handleXCrossing(iOld, jOld, iNew, xEdge, yAtX, pv, m);
-    } else if (crossedY && !crossedX) {
-      pv = handleYCrossing(iOld, jOld, jNew, yEdge, xAtY, pv, m);
-    } else {
-      if (tx <= ty) {
-        pv = handleXCrossing(iOld, jOld, iNew, xEdge, yAtX, pv, m);
-        let iInter = i32(floor(pv.pos.x));
-        let xAtY2 = select(
-          xAtY,
-          clamp(2.0 * xEdge - xAtY, f32(iOld), oneUlpBelow(f32(iOld + 1))),
-          iInter == iOld
-        );
-        pv = handleYCrossing(iInter, jOld, jNew, yEdge, xAtY2, pv, m);
+    let xFirst = crossedX && (!crossedY || tx <= ty);
+    let stepCount = select(1, 2, crossedX && crossedY);
+    for (var passIdx: i32 = 0; passIdx < 3; passIdx = passIdx + 1) {
+      if (passIdx >= stepCount && passIdx < 2) { continue; }
+      var doX = false;
+      var iFrom = iOld;
+      var jFrom = jOld;
+      var iTo = iNew;
+      var jTo = jNew;
+      var facePos = vec2<f32>(xEdge, yEdge);
+      if (passIdx == 2) {
+        let iFinal = i32(floor(pv.pos.x));
+        let jFinal = i32(floor(pv.pos.y));
+        if (iFinal == iOld || jFinal == jOld) { continue; }
+        iTo = iFinal;
+        jTo = jFinal;
       } else {
-        pv = handleYCrossing(iOld, jOld, jNew, yEdge, xAtY, pv, m);
-        let jInter = i32(floor(pv.pos.y));
-        let yAtX2 = select(
-          yAtX,
-          clamp(2.0 * yEdge - yAtX, f32(jOld), oneUlpBelow(f32(jOld + 1))),
-          jInter == jOld
-        );
-        pv = handleXCrossing(iOld, jInter, iNew, xEdge, yAtX2, pv, m);
+        doX = select(!xFirst, xFirst, passIdx == 0);
+        if (doX) {
+          jTo = jFrom;
+          facePos = vec2<f32>(xEdge, yAtX);
+          if (passIdx == 1) {
+            let jInter = i32(floor(pv.pos.y));
+            jFrom = jInter;
+            jTo = jInter;
+            let yAtX2 = select(yAtX, clamp(2.0 * yEdge - yAtX, f32(jOld), oneUlpBelow(f32(jOld + 1))), jInter == jOld);
+            facePos = vec2<f32>(xEdge, yAtX2);
+          }
+        } else {
+          iTo = iFrom;
+          facePos = vec2<f32>(xAtY, yEdge);
+          if (passIdx == 1) {
+            let iInter = i32(floor(pv.pos.x));
+            iFrom = iInter;
+            iTo = iInter;
+            let xAtY2 = select(xAtY, clamp(2.0 * xEdge - xAtY, f32(iOld), oneUlpBelow(f32(iOld + 1))), iInter == iOld);
+            facePos = vec2<f32>(xAtY2, yEdge);
+          }
+        }
       }
-    }
-
-    let iFinal = i32(floor(pv.pos.x));
-    let jFinal = i32(floor(pv.pos.y));
-    if (iFinal != iOld && jFinal != jOld) {
-      let stepFinal = faceTransitionDelta(
-        iOld,
-        jOld,
-        iFinal,
-        jFinal,
-        vec2<f32>(xEdge, yEdge)
-      );
-      // crossBarrier4Mom already applied the saddle crest on the crossed face;
-      // re-adding the boost here would make that crest redundant.
-      let deltaFinal = max(0.0, stepFinal);
-      if (deltaFinal > initialEkin) {
-        pv.vel.x = -pvIn.vel.x;
-        pv.vel.y = -pvIn.vel.y;
-        pv.pos.x = reflectIntoCell(pv.pos.x, iOld);
-        pv.pos.y = reflectIntoCell(pv.pos.y, jOld);
+      let delta = faceTransitionDelta(iFrom, jFrom, iTo, jTo, facePos);
+      if (passIdx == 2) {
+        let deltaFinal = max(0.0, delta);
+        if (deltaFinal > initialEkin) {
+          pv.vel.x = -pvIn.vel.x;
+          pv.vel.y = -pvIn.vel.y;
+          pv.pos.x = reflectIntoCell(pv.pos.x, iOld);
+          pv.pos.y = reflectIntoCell(pv.pos.y, jOld);
+        }
+      } else {
+        let saddle = contactSaddleBoost(iFrom, jFrom, iTo, jTo);
+        if (delta != 0.0 || saddle != 0.0) {
+          let nHat = select(vec2<f32>(0.0, select(-1.0, 1.0, pv.vel.y >= 0.0)), vec2<f32>(select(-1.0, 1.0, pv.vel.x >= 0.0), 0.0), doX);
+          let step = crossBarrier4Mom(pv.vel, nHat, delta, saddle, m);
+          pv.vel = step.vel;
+          if (step.reflected != 0u) {
+            if (doX) { pv.pos.x = reflectIntoCell(2.0 * xEdge - pv.pos.x, iFrom); }
+            else { pv.pos.y = reflectIntoCell(2.0 * yEdge - pv.pos.y, jFrom); }
+          }
+        }
       }
     }
   }

@@ -96,13 +96,13 @@ fn effectiveHostCode(i: i32, j: i32) -> i32 {
   }
   var nSparse = 0;
   var pSparse = 0;
-  for (var dj = -1; dj <= 1; dj = dj + 1) {
-    for (var di = -1; di <= 1; di = di + 1) {
-      if (di == 0 && dj == 0) { continue; }
-      let sd = isSparseDopantIon(i + di, j + dj);
-      if (sd > 0) { nSparse = nSparse + 1; }
-      else if (sd < 0) { pSparse = pSparse + 1; }
-    }
+  for (var k: i32 = 0; k < 9; k = k + 1) {
+    if (k == 4) { continue; }
+    let di = (k % 3) - 1;
+    let dj = (k / 3) - 1;
+    let sd = isSparseDopantIon(i + di, j + dj);
+    if (sd > 0) { nSparse = nSparse + 1; }
+    else if (sd < 0) { pSparse = pSparse + 1; }
   }
   if (nSparse > pSparse) { return 4; }
   if (pSparse > nSparse) { return 5; }
@@ -274,6 +274,9 @@ fn posBandOffset(pos: vec2<f32>) -> f32 {
   let sy = select(-1, 1, fy >= 0.5);
   let dx = min(fx, 1.0 - fx);
   let dy = min(fy, 1.0 - fy);
+  if (dx >= BAND_COLLAR_WIDTH && dy >= BAND_COLLAR_WIDTH) {
+    return eSelf;
+  }
   let ux = clamp((BAND_COLLAR_WIDTH - dx) / BAND_COLLAR_WIDTH, 0.0, 1.0);
   let uy = clamp((BAND_COLLAR_WIDTH - dy) / BAND_COLLAR_WIDTH, 0.0, 1.0);
   let ax = ux * ux * (3.0 - 2.0 * ux);
@@ -854,6 +857,7 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
   let siteI = i32(floor(e.pos.x));
   let siteJ = i32(floor(e.pos.y));
   let r = 1;
+  let eCaptureFreeBase = posBandOffset(e.pos) + localCoreEnergy(e.pos) - fermiDeltaCapture(e.pos, e.oldPos);
 
   let startJ = max(0, siteJ - r);
   let endJ = min(i32(params.sceneH) - 1, siteJ + r);
@@ -922,7 +926,7 @@ fn captureChoose(@builtin(global_invocation_id) id: vec3<u32>) {
             }
           }
           let uOrbCand = orbitalPotential(spK, spEb, d * d);
-          let uFreeCand = (posBandOffset(e.pos) - nucBandOffset(nA)) + localCoreEnergy(e.pos) - fermiDeltaCapture(e.pos, e.oldPos);
+          let uFreeCand = eCaptureFreeBase - nucBandOffset(nA);
           let vAfterCand = anc.vel + 0.2 * (e.vel - anc.vel);
           let vNucAfterCand = nucCand.vel + (electronMom(e.vel) - electronMom(vAfterCand)) / nucCand.mass;
           let keBeforeCand = electronKe(e.vel) + 0.5 * nucCand.mass * dot(nucCand.vel, nucCand.vel);
