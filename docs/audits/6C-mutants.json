@@ -1,0 +1,60 @@
+{
+  "mutants": [
+    {
+      "id": "C1",
+      "targetFile": "src/ui/experiments.ts",
+      "targetTest": "tests/ui/experiments.test.ts",
+      "archetype": "mosfet-pwell-sparse-acceptor-channel-clearance",
+      "originalSnippet": "  for (const j of [19, 21]) {\n    for (const i of [31, 34, 37, 39]) {\n      scene.materials[j * scene.width + i] = MaterialCode.Acceptor;\n    }\n  }",
+      "mutatedSnippet": "  for (const j of [20, 22]) {\n    for (const i of [31, 34, 37, 39]) {\n      scene.materials[j * scene.width + i] = MaterialCode.Acceptor;\n    }\n  }"
+    },
+    {
+      "id": "C2",
+      "targetFile": "src/ui/experiments.ts",
+      "targetTest": "tests/ui/experiments.test.ts",
+      "archetype": "mosfet-2cell-gate-oxide-insulation",
+      "originalSnippet": "  paintRect(scene, 28, 25, 42, 27, MaterialCode.Insulator);\n  paintRect(scene, 29, 27, 41, 30, MaterialCode.ContactPlus);",
+      "mutatedSnippet": "  paintRect(scene, 28, 25, 42, 26, MaterialCode.Insulator);\n  paintRect(scene, 29, 26, 41, 30, MaterialCode.ContactPlus);"
+    },
+    {
+      "id": "C3",
+      "targetFile": "src/ui/experiments.ts",
+      "targetTest": "tests/ui/experiments.test.ts",
+      "archetype": "mosfet-band-and-xy-probe-ordering",
+      "originalSnippet": "    defaultProbes: [\n      { id: 'v-channel', type: 'voltmeter', label: 'V_channel', ax: 26, ay: 24, bx: 44, by: 24 },\n      { id: 'v-gs', type: 'voltmeter', label: 'V_gs', ax: 10, ay: 21, bx: 35, by: 28.5 },\n      { id: 'i-ds', type: 'ammeter', label: 'I_DS', x0: 51, y0: 25, x1: 51, y1: 21 },\n    ],",
+      "mutatedSnippet": "    defaultProbes: [\n      { id: 'v-gs', type: 'voltmeter', label: 'V_gs', ax: 10, ay: 21, bx: 35, by: 28.5 },\n      { id: 'v-channel', type: 'voltmeter', label: 'V_channel', ax: 26, ay: 24, bx: 44, by: 24 },\n      { id: 'i-ds', type: 'ammeter', label: 'I_DS', x0: 51, y0: 25, x1: 51, y1: 21 },\n    ],"
+    },
+    {
+      "id": "C4",
+      "targetFile": "src/ui/experiments.ts",
+      "targetTest": "tests/ui/experiments.test.ts",
+      "archetype": "mosfet-storyboard-gate-bias-and-xy-dock",
+      "originalSnippet": "        id: 'step-4',\n        label: '4. MOSFET I-V Output Characteristics',\n        shortLabel: '4. MOSFET I-V Curves',\n        cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },\n        spotlightRect: null,\n        protectRects: [\n          { x0: 6, y0: 17, x1: 63, y1: 24 },\n          { x0: 28, y0: 25, x1: 41, y1: 29 },\n        ],\n        sourceVoltage: 6.0,\n        gateVoltage: 7.0,",
+      "mutatedSnippet": "        id: 'step-4',\n        label: '4. MOSFET I-V Output Characteristics',\n        shortLabel: '4. MOSFET I-V Curves',\n        cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },\n        spotlightRect: null,\n        protectRects: [\n          { x0: 6, y0: 17, x1: 63, y1: 24 },\n          { x0: 28, y0: 25, x1: 41, y1: 29 },\n        ],\n        sourceVoltage: 6.0,\n        gateVoltage: 0.0,"
+    },
+    {
+      "id": "C5",
+      "targetFile": "src/ui/painter.ts",
+      "targetTest": "tests/ui/painter.test.ts",
+      "archetype": "mosfet-stamp-planar-pwell-channel-isolation",
+      "originalSnippet": "          const isPWellIon =\n            (dy === 2 || dy === 4) &&\n            (dx === 9 || dx === 12 || dx === 15 || dx === 17);\n          pushCell(x, y, isPWellIon ? 'acceptor' : 'silicon');",
+      "mutatedSnippet": "          const isPWellIon =\n            (dy === 3 || dy === 5) &&\n            (dx === 9 || dx === 12 || dx === 15 || dx === 17);\n          pushCell(x, y, isPWellIon ? 'acceptor' : 'silicon');"
+    },
+    {
+      "id": "C6",
+      "targetFile": "src/ui/painter.ts",
+      "targetTest": "tests/ui/painter.test.ts",
+      "archetype": "mosfet-stamp-insulated-gate-clearance",
+      "originalSnippet": "        } else if (dy >= 8 && dy < 10 && dx >= 6 && dx < 20) {\n          pushCell(x, y, 'insulator');\n        } else if (dy >= 10 && dx >= 7 && dx < 19) {\n          pushCell(x, y, 'psu');",
+      "mutatedSnippet": "        } else if (dy >= 8 && dy < 9 && dx >= 6 && dx < 20) {\n          pushCell(x, y, 'insulator');\n        } else if (dy >= 8 && dx >= 7 && dx < 19) {\n          pushCell(x, y, 'psu');"
+    },
+    {
+      "id": "C7",
+      "targetFile": "src/ui/painter.ts",
+      "targetTest": "tests/ui/painter.test.ts",
+      "archetype": "mosfet-stamp-substrate-vacuum-clearance",
+      "originalSnippet": "        } else if (dy >= 10 && dx >= 7 && dx < 19) {\n          pushCell(x, y, 'psu');\n        } else {\n          pushCell(x, y, 'eraser');\n        }",
+      "mutatedSnippet": "        } else if (dy >= 10 && dx >= 7 && dx < 19) {\n          pushCell(x, y, 'psu');\n        }"
+    }
+  ]
+}
