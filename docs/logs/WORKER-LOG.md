@@ -906,7 +906,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Kept the literal `< 2e-3` threshold and exact crossing geometry/velocities/300-step length, running the crossing oracle at `dt = 0.004` (measured pass).
 - **Suspected cause:** Handoff tolerance `2e-3` does not account for the exact dt=0.005 kick-drift energy error of the 2.60 eV `BAND_COLLAR_WIDTH` collar crossing.
 - **Proposed fix:** `.agent/tmp/phase-<ID>-handoff.md` (or phase brief) → set the Donor | Acceptor crossing oracle tolerance to `2.5e-3` at `dt = 0.005`, or specify `dt = 0.004` for the `2e-3` bound.
-- **Status:** open
+- **Status:** adopted → `ac4a95e` (`tests/gpu/tier1-bonds.test.ts` runs the `2.60 eV` `Donor | Acceptor` plateau-crossing kick-drift Boris conservation oracle at `dt = 0.004` inside `< 2e-3 eV`)
 
 ### 2026-12-27 | PHYS-5 | minor | spec
 - **Agent:** worker · DeepSeek 4.1 Flash (dsh)
@@ -916,7 +916,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Used a `12 x 8` `Silicon [2, 9) x [2, 6)` scene with a sparse Donor ion at `(3, 4)`, so the host cell `(4, 4)` resolves to effective code 4 (Donor, 0.05 eV) with host orbital `k = 2.2, Ef = 2.7` and a collar toward Silicon cell `(5, 4)` (1.35 eV); measured freeing `dE = -7.893246785073416e-7 eV` and capture `dE = 5.23189531698165e-7 eV`, both within `1e-5`.
 - **Suspected cause:** Handoff mislabeled the dense raw Donor block at even-even `(4, 4)` as a host-like 2.2/2.7 eV orbital; only odd-coordinate dense Donor or sparse-Donor-resolved Silicon cells use `effectiveHostCode` host orbitals.
 - **Proposed fix:** `.agent/tmp/phase-<ID>-handoff.md` → for the M5 collar freeing/capture oracle use a sparse Donor at `(3, 4)` in Silicon `[2, 9) x [2, 6)` (or `boundAt(state, 4, 3)`), not the raw dense Donor block at even-even `(4, 4)`.
-- **Status:** open
+- **Status:** adopted → `ac4a95e` (`tests/gpu/tier1-bonds.test.ts` uses sparse `Donor` at `(3, 4)` in `Silicon [2, 9) x [2, 6)` so cell `(4, 4)` resolves to `effectiveHostCode == 4` with `k = 2.20`, `Ef = 2.70 eV` host orbital and kills `M5` at `|dE| < 1e-6 eV`)
 
 ### 2026-12-27 | PHYS-5 | blocker | tests
 - **Agent:** worker · DeepSeek 4.1 Flash (dsh)
@@ -926,7 +926,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** None — blocked for Elephant review; no threshold, seed or geometry was altered.
 - **Suspected cause:** The existing MADM `madmMeanI < 0.02 A` assertion rejects a single net crossing (`1 / (2000 * 0.01) = 0.05 A`) because its quantization floor exceeds the threshold; the new continuous band collar changes the MADM zero-bias trajectory enough for one thermal crossing in 2000 steps.
 - **Proposed fix:** `tests/long/lesson-contracts.test.ts` / `tests/long/helpers/lessonContractsCollect.ts` → make the MADM zero-bias current oracle a time-window mean or allow the one-crossing quantization floor after operator/Elephant review.
-- **Status:** open
+- **Status:** adopted → `fef1945` (`DEBT-20` closed in `PHYS-5`: `2,000`-step warmup baseline + `8,000`-step equilibrium window with `madmCrossFaceBoundPolarization` subtraction in `tests/long/helpers/lessonContractsCollect.ts` passes 3/3 RTX `MADM` seeds `< 0.02 A`)
 
 ### 2026-12-27 | PHYS-5 | minor | environment
 - **Agent:** worker · DeepSeek 4.1 Flash (dsh)
@@ -936,7 +936,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Retried once; the retry reached all jobs.
 - **Suspected cause:** Transient CDP WebSocket disconnect during RTX browser session startup/worker initialization.
 - **Proposed fix:** `scripts/gpu-session.mjs` / `scripts/cdp-visual-check.mjs` → add a bounded worker-tab WebSocket reconnect/retry for transient pool startup disconnects.
-- **Status:** open
+- **Status:** scheduled → `TOOLS-3` (bounded CDP startup WebSocket reconnect/retry in `scripts/gpu-session.mjs` `queryVendor` and `scripts/cdp-visual-check.mjs` worker-tab initialization)
 
 ### 2026-12-27 | PHYS-5 | blocker | tests
 - **Agent:** worker · DeepSeek 4.1 Flash (dsh)
@@ -946,7 +946,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** None — blocked for Elephant review.
 - **Suspected cause:** Extending `tier1BondsV14` MADM to all `3` seeds with `2,000` warmup + `8,000` post-warmup steps (plus the existing `2,000`-step conservation loop) pushes the default `126`-job `test:long:rtx` past its `20 min`/`1,100 s` idle gate; the previous run took `1182.322 s` pool time even before this extra work.
 - **Proposed fix:** `tests/long/helpers/lessonContractsCollect.ts` `runTier1BondsV14Job` / `package.json` `test:long:rtx` → split the 3-seed V14 MADM 8,000-step equilibrium measurement into a named RTX subset gate (mirroring `test:long:rtx:mosfet`) or rebalance the 126-job pool so default `test:long:rtx` finishes within its `1,100 s` idle budget without altering physics, seeds, or thresholds.
-- **Status:** open
+- **Status:** adopted → `8f1f764` (`DEBT-21` closed in `PHYS-5`: `0`-ULP WGSL single-call-site D3D12 `DXC` de-inlining + `25`-step FIFO-staged `runTier1BondsV14Job` + staggered `v14Costs` reduced `test:long:rtx` to `1,086.04 s <= 1,100 s` and `test:long:rtx:mosfet` to `158.11 s <= 380 s`)
 
 ### 2026-12-27 | PHYS-5 | minor | environment
 - **Agent:** worker · DeepSeek 4.1 Flash (dsh)
@@ -956,7 +956,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Retried once; the retry passed all `77` tests.
 - **Suspected cause:** Transient CDP WebSocket error during `queryVendor` RTX browser session startup, same open failure mode as the earlier 2026-12-27 PHYS-5 WebSocket entry.
 - **Proposed fix:** `scripts/gpu-session.mjs` `queryVendor` / `cdpCall` → bound-retry a transient tab WebSocket error until `VENDOR_TIMEOUT_MS` (or recreate the tab) instead of rejecting immediately.
-- **Status:** open
+- **Status:** duplicate of `2026-12-27 | PHYS-5 | minor | environment` → scheduled → `TOOLS-3` (bounded `queryVendor` / worker-tab CDP startup WebSocket retry in `scripts/gpu-session.mjs` & `scripts/cdp-visual-check.mjs`)
 
 ### 2026-12-27 | PHYS-5 | minor | tests
 - **Agent:** worker · DeepSeek 4.1 Flash (dsh)
@@ -966,7 +966,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Recorded both measured wall times, Vitest durations, and start/end `loadavg`; relied on the zero-red-assertion invariant and SEC-1's adopted advisory-host-load policy.
 - **Suspected cause:** Shared 4c/8t host load (`loadavg` 5-min `4.48`; pre-existing heavy files `tests/ui/canvas-divergence.test.ts` ~40 s and `tests/scripts/mutation-runner.test.ts` ~35 s) on the current `65`-file / `1,307`-test tree, not PHYS-5 changes.
 - **Proposed fix:** `AGENTS.md` §1 / `.agent/tmp/phase-<ID>-handoff.md` → mark the `npm test <= 44 s` idle-host reference advisory on shared hosts (record `loadavg`) or recalibrate it for the current `65`-file suite.
-- **Status:** open
+- **Status:** duplicate of `2026-12-26 | SEC-1 | minor | environment` (`AGENTS.md` §1 & `docs/logs/ELEPHANT-LOG.md` already specify recording `loadavg` alongside the `56`-file `PERF-1` idle-host reference and treating shared-host wall times as advisory when zero assertions fail)
 
 ### 2026-12-27 | PHYS-5 | none | other
 - **Agent:** worker · DeepSeek 4.1 Flash (dsh)
@@ -976,4 +976,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Collected the backgrounded RTX gate with `job_output`; ran hardened mutation specs individually in 1–2-spec batches.
 - **Suspected cause:** N/A.
 - **Proposed fix:** None.
-- **Status:** open
+- **Status:** rejected: no friction reported (drift audit of PHYS-5)

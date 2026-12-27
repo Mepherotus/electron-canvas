@@ -122,10 +122,11 @@ Current density $\mathbf{J}$ is deposited on staggered Yee faces via the exact d
 3. **PN Junction & Depletion**:
    - Mobile electrons diffuse across the P–N interface, recombining into acceptor vacancies and leaving uncompensated fixed dopant cores that establish the depletion zone and built-in potential $V_{bi}$.
    - Forward bias lowers the barrier for exponential injection; reverse bias widens the depletion zone and blocks majority flow.
-4. **N-Channel MOSFET (`isInsulatedGate`)**:
+4. **N-Channel MOSFET (`isInsulatedGate`) & Smooth Homojunction Band Collar (`PHYS-5`)**:
    - During electrode flood-fill discovery (`src/sim/psu.ts`), any contact island bordering `Insulator` (`SiO2`) with zero conducting or semiconductor neighbors is marked `isInsulatedGate: true`.
    - `buildElectrodeDriveData` pairs `isInsulatedGate` pads in capacitive bridge branches while `populate` (`src/sim/bonds.ts`) allocates `0` dormant reservoir slots and `PadReservoirStage` (`src/webgpu/stages/pump.ts`) skips `(flags & 2u) != 0u`, guaranteeing zero DC gate current ($I_G \equiv 0$).
-   - Applying positive Gate voltage ($V_G > 0$) establishes a transverse electric field $E_y$ across the gate oxide that electrostatically bends the P-body potential and attracts an inversion channel of free electrons between the N+ Source and Drain reservoirs.
+   - Free conduction electrons (`bound == 0u`) across uncompensated real semiconductor hosts (`isSemiconductorCode`, excluding virtual compensated `code 9`) evolve on the continuous upward-only $C^1$ Hermite band-offset collar (`BAND_COLLAR_WIDTH`, `bandOffsetInCell`, `bandForceAt`, and clamped `faceTransitionDelta` in `src/webgpu/stages/push.ts`, mirrored in `posBandOffset` in `src/webgpu/stages/bonds.ts` and `posBandOffsetTs` in `src/webgpu/evaluators.ts`), while `bound == 1u` valence orbitals remain on `effectiveSiteOffset` / `blocksCrossInterfaceValence` (`ADR-0005`, `ADR-0018`).
+   - Applying positive Source-referenced Gate voltage ($V_G = V_S + V_{GS}$, $V_{GS} > 0$) establishes a transverse electric field $E_y$ across the gate oxide that bends the planar P-Well potential, lowers the continuous `Source | Channel` homojunction saddle, and attracts an inversion channel of free electrons between the N+ Source and Drain reservoirs; exact half-plane crossing counters (`recordCrossing`, `CrossingCounter.record`, `ADR-0017`) ensure endpoint landings telescope without double-counting across mid-oxide planes.
 
 ## 4. Zero-Allocation Hot-Path Engineering
 To sustain $> 60\text{ FPS}$ ($4$ sub-steps/frame) without garbage-collection pauses:
