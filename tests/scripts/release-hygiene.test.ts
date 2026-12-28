@@ -1,10 +1,10 @@
 /**
  * @module tests/scripts/release-hygiene.test.ts — Live and planted-violation tests for the deterministic release auditor (`scripts/audit-release.mjs`).
- * @scope Verifies the live repository passes `runReleaseAudit({ stageC: false })`, validates project funding links (`.github/FUNDING.yml`, `README.md`, `#support-project-notice`), release packaging artifacts (`package.json`/`package-lock.json` v2.0.0 pins, `README.md` Live Demo badge/Pages links/`## Try It in Your Browser` outside the roadmap markers, `CONTRIBUTING.md`, `CITATION.cff` strict block YAML and `CHANGELOG.md`), and covers each check class with disposable `os.tmpdir()` fixtures (`LICENSE`, manifests, SPDX, esbuild metafile, lockfiles, FLA hashes, signatures/companions, index notices/CSS, secrets/PII/home paths/retired audit dirs, lessons/it.fails, and `stageC` placeholder rejection).
+ * @scope Verifies the live repository passes `runReleaseAudit({ stageC: false })`, validates project funding links (`.github/FUNDING.yml`, `README.md`, `#support-project-notice`), release packaging artifacts (`package.json`/`package-lock.json` v2.1.0 pins, `README.md` Live Demo badge/Pages links/`## Try It in Your Browser` outside the roadmap markers, `CONTRIBUTING.md`, `CITATION.cff` strict block YAML and `CHANGELOG.md`), and covers each check class with disposable `os.tmpdir()` fixtures (`LICENSE`, manifests, SPDX, esbuild metafile, lockfiles, FLA hashes, signatures/companions, index notices/CSS, secrets/PII/home paths/retired audit dirs, lessons/it.fails, and `stageC` placeholder rejection).
  * @anti-scope Must never modify the real repository or touch `docs/audits/`; every mutated fixture is a disposable git-initialized copy under `os.tmpdir()`.
  * @invariants
  * - THE tests SHALL fail if the live repository has any release-audit finding or if a planted fixture violation is not reported with its finding code.
- * - THE tests SHALL fail if the v2.0.0 version pins, README demo links/section placement, CONTRIBUTING.md requirements, strict CITATION.cff metadata, or CHANGELOG.md 2.0.0 entry drift from the release packaging contract.
+ * - THE tests SHALL fail if the v2.1.0 version pins, README demo links/section placement, CONTRIBUTING.md requirements, strict CITATION.cff metadata, or CHANGELOG.md 2.1.0/2.0.0 entries drift from the release packaging contract.
  * @see ../../scripts/audit-release.mjs
  * @see ../../scripts/check-cla.mjs
  */
@@ -427,16 +427,16 @@ function parseStrictCffYaml(raw: string): ParsedCff {
   return { top, authors, keywords, keys };
 }
 
-describe('release packaging (v2.0.0)', () => {
-  it('bumps package.json, package-lock.json top-level and packages[""].version to 2.0.0', () => {
+describe('release packaging (v2.1.0)', () => {
+  it('bumps package.json, package-lock.json top-level and packages[""].version to 2.1.0', () => {
     const pkg = JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as { version?: string };
     const lock = JSON.parse(readFileSync(join(REPO_ROOT, 'package-lock.json'), 'utf8')) as {
       version?: string;
       packages?: Record<string, { version?: string }>;
     };
-    expect(pkg.version).toBe('2.0.0');
-    expect(lock.version).toBe('2.0.0');
-    expect(lock.packages?.['']?.version).toBe('2.0.0');
+    expect(pkg.version).toBe('2.1.0');
+    expect(lock.version).toBe('2.1.0');
+    expect(lock.packages?.['']?.version).toBe('2.1.0');
   });
 
   it('keeps the Live Demo badge and both Pages channel links, with Try It outside the roadmap markers', () => {
@@ -470,19 +470,19 @@ describe('release packaging (v2.0.0)', () => {
     expect(doc).toContain('cla-check');
   });
 
-  it('ships CITATION.cff with strict block YAML, 2.0.0 metadata and zero email/orcid keys', () => {
+  it('ships CITATION.cff with strict block YAML, 2.1.0 metadata and zero email/orcid keys', () => {
     const path = join(REPO_ROOT, 'CITATION.cff');
     expect(existsSync(path)).toBe(true);
     const raw = readFileSync(path, 'utf8');
     const parsed = parseStrictCffYaml(raw);
     expect(parsed.top['cff-version']).toBe('1.2.0');
-    expect(parsed.top['version']).toBe('2.0.0');
+    expect(parsed.top['version']).toBe('2.1.0');
     expect(parsed.top['license']).toBe('AGPL-3.0-only');
     expect(parsed.top['title']).toBe('Electron Canvas');
     expect(parsed.top['type']).toBe('software');
     expect(parsed.top['url']).toBe('https://mepherotus.github.io/electron-canvas/');
     expect(parsed.top['repository-code']).toBe('https://github.com/Mepherotus/electron-canvas');
-    expect(parsed.top['date-released']).toBe('2026-12-24');
+    expect(parsed.top['date-released']).toBe('2026-12-28');
     expect(parsed.top['abstract']?.length ?? 0).toBeGreaterThan(20);
     expect(parsed.authors.length).toBeGreaterThan(0);
     expect(parsed.authors[0]?.['given-names']).toBe('Przemyslaw');
@@ -496,13 +496,15 @@ describe('release packaging (v2.0.0)', () => {
     expect(() => parseStrictCffYaml(raw.replace('title: Electron Canvas', 'title: [Electron Canvas]'))).toThrow(/inline flow/);
     expect(() => parseStrictCffYaml(raw.replace(/^keywords:.*$/m, 'keywords: [a, b]'))).toThrow(/block list/);
     expect(() => parseStrictCffYaml(raw.replace(/^abstract: .*$/m, 'abstract: |'))).toThrow(/block scalar/);
-    expect(() => parseStrictCffYaml(`${raw}\nversion: 2.0.0\n`)).toThrow(/duplicate/);
+    expect(() => parseStrictCffYaml(`${raw}\nversion: 2.1.0\n`)).toThrow(/duplicate/);
     expect(() => parseStrictCffYaml(raw.replace('    family-names: Drewnowski', '    family-names: Drewnowski\n    family-names: Drewnowski'))).toThrow(/duplicate/);
   });
 
-  it('ships CHANGELOG.md with the 2.0.0 release entry', () => {
+  it('ships CHANGELOG.md with the 2.1.0 and 2.0.0 release entries', () => {
     const path = join(REPO_ROOT, 'CHANGELOG.md');
     expect(existsSync(path)).toBe(true);
-    expect(readFileSync(path, 'utf8')).toContain('## [2.0.0]');
+    const changelog = readFileSync(path, 'utf8');
+    expect(changelog).toContain('## [2.1.0]');
+    expect(changelog).toContain('## [2.0.0]');
   });
 });

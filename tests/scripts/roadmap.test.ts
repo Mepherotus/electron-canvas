@@ -385,7 +385,7 @@ describe('live repository roadmap invariants', () => {
     expect(doc.dirErrors).toEqual([]);
     const targets = parseMilestoneTargets(doc.indexMd);
     expect(targets.get('v2.0')).toBe('Shipped 2026-12-24');
-    expect(targets.get('v2.1')).toBe('TBD');
+    expect(targets.get('v2.1')).toBe('Shipped 2026-12-28');
     expect(targets.get('v2.2')).toBe('TBD');
     expect(targets.get('v3.0')).toBe('TBD');
     for (const rel of PUBLIC_RELEASES) {

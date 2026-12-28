@@ -15,7 +15,7 @@ flowchart TD
   subgraph v2_0["v2.0 — Target: Shipped 2026-12-24 (estimate) · 27/27 done"]
     v2_0_done["Completed: 27 user-facing features"]:::done
   end
-  subgraph v2_1["v2.1 — Target: TBD (estimate) · 7/7 done"]
+  subgraph v2_1["v2.1 — Target: Shipped 2026-12-28 (estimate) · 7/7 done"]
     v2_1_done["Completed: 7 user-facing features"]:::done
   end
   subgraph v2_2["v2.2 — Target: TBD (estimate) · 0/4 done"]
@@ -35,7 +35,7 @@ flowchart TD
 | Milestone | Target (estimate) | Progress |
 | :--- | :--- | :--- |
 | v2.0 | Shipped 2026-12-24 | 27/27 done |
-| v2.1 | TBD | 7/7 done |
+| v2.1 | Shipped 2026-12-28 | 7/7 done |
 | v2.2 | TBD | 0/4 done |
 | v3.0 | TBD | 0/1 done |
 
@@ -73,7 +73,7 @@ Progress: 27 of 27 user-facing features done
 | Done | AGPL-3.0 licensing, source disclosure notice, pre-release privacy audit, and public hosting |
 | Done | Public v2.0 documentation, release notes, and v2.0.0 open-source release |
 
-## v2.1 — Target: TBD (estimate)
+## v2.1 — Target: Shipped 2026-12-28 (estimate)
 
 Progress: 7 of 7 user-facing features done
 

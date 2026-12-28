@@ -27,7 +27,7 @@ Phase blocks hold phase-specific content only; do not restate those files here.
 | Milestone | Target (estimate, updated 2026-12-28) | Notes |
 | :--- | :--- | :--- |
 | v2.0 | Shipped 2026-12-24 | `PHYS-1A`–`PHYS-3` spine, `6A-R`, `6B`, `6D`, `UX-1`, `CI-2`, `REL-0`, `7A` |
-| v2.1 | TBD | `PHYS-4` (DONE), `SEC-1` (DONE), `PERF-2` (DONE), `PHYS-5` (DONE), `6C` (DONE), `UX-2` (DONE), `UX-3` (DONE) |
+| v2.1 | Shipped 2026-12-28 | `PHYS-4` (DONE), `SEC-1` (DONE), `PERF-2` (DONE), `PHYS-5` (DONE), `6C` (DONE), `UX-2` (DONE), `UX-3` (DONE) |
 | v2.2 | TBD | `SCI-1`, `UX-4`, `6E`, `DOCS-4` |
 | v3.0 | TBD | `8.1` (BJT, JFET, Flip-Flop, Astable) |
 

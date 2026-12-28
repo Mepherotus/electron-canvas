@@ -39,7 +39,7 @@ Electron Canvas lets students, educators, and engineers explore circuit theory a
 - **Stable release:** [https://mepherotus.github.io/electron-canvas/](https://mepherotus.github.io/electron-canvas/) — the latest tagged release.
 - **Development preview:** [https://mepherotus.github.io/electron-canvas/preview/](https://mepherotus.github.io/electron-canvas/preview/) — the latest `main` build with isolated browser storage (so preview experiments never overwrite your saved canvases).
 
-**Browser compatibility (late 2026):** Electron Canvas needs WebGPU on a desktop or laptop GPU, served over HTTPS or `localhost`. Use Chrome / Edge 113+, Safari 26+, or Firefox with WebGPU enabled. A phone/tablet layout is scheduled for v2.1, so use a desktop or laptop browser for now.
+**Browser compatibility (late 2026):** Electron Canvas needs WebGPU served over HTTPS or `localhost`. Use Chrome / Edge 113+, Safari 26+, or Firefox with WebGPU enabled on desktop, laptop, tablet, or phone viewports (responsive shell with 48 px touch targets and pinch/probe touch gestures shipped in v2.1).
 
 ---
 
@@ -47,7 +47,7 @@ Electron Canvas lets students, educators, and engineers explore circuit theory a
 
 ### Prerequisites
 - **Node.js**: v20 or higher.
-- **Web Browser**: a WebGPU-capable desktop/laptop browser over HTTPS or `localhost`: Chrome / Edge 113+, Safari 26+, or Firefox with WebGPU enabled (mobile/tablet layout scheduled for v2.1). On plain-HTTP LAN addresses WebGPU needs a browser flag (the in-app notice explains how).
+- **Web Browser**: a WebGPU-capable browser over HTTPS or `localhost`: Chrome / Edge 113+, Safari 26+, or Firefox with WebGPU enabled (desktop, tablet, and phone viewports supported). On plain-HTTP LAN addresses WebGPU needs a browser flag (the in-app notice explains how).
 
 ### Installation & Setup
 
@@ -124,7 +124,7 @@ flowchart TD
   subgraph v2_0["v2.0 — Target: Shipped 2026-12-24 (estimate) · 27/27 done"]
     v2_0_done["Completed: 27 user-facing features"]:::done
   end
-  subgraph v2_1["v2.1 — Target: TBD (estimate) · 7/7 done"]
+  subgraph v2_1["v2.1 — Target: Shipped 2026-12-28 (estimate) · 7/7 done"]
     v2_1_done["Completed: 7 user-facing features"]:::done
   end
   subgraph v2_2["v2.2 — Target: TBD (estimate) · 0/4 done"]
@@ -144,7 +144,7 @@ flowchart TD
 | Milestone | Target (estimate) | Progress |
 | :--- | :--- | :--- |
 | v2.0 | Shipped 2026-12-24 | 27/27 done |
-| v2.1 | TBD | 7/7 done |
+| v2.1 | Shipped 2026-12-28 | 7/7 done |
 | v2.2 | TBD | 0/4 done |
 | v3.0 | TBD | 0/1 done |
 <!-- roadmap:end -->
@@ -219,7 +219,7 @@ This repository is set up for work by human developers and AI agents (Claude Cod
 Electron Canvas is an independent, self-financed, ad-free, open-source educational project with no corporate sponsors, grants, or paywalls.
 
 - **One-time tip:** [Buy Me a Coffee](https://buymeacoffee.com/mepherotus)
-- **Monthly support:** [Patreon](https://www.patreon.com/c/PrzemyslawDrewnowski) — supports upcoming physics modules (MOSFETs, op-amps) and mobile/tablet support.
+- **Monthly support:** [Patreon](https://www.patreon.com/c/PrzemyslawDrewnowski) — supports upcoming physics modules (BJTs, JFETs, op-amps, digital circuits) and educator resources.
 
 Contributions support independent open-source development (not a tax-deductible charitable donation). Starring the repository, reporting bugs, and sharing Electron Canvas with educators and students help just as much.
 
