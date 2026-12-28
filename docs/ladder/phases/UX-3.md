@@ -5,7 +5,7 @@
 * **Release:** v2.1
 * **Roadmap:** Mobile phone and tablet responsive layout with 48 px touch targets and touch gestures
 * **Depends On (Upstream):** `UX-1`, `7A`, `UX-2`
-* **Depended On By (Downstream):** `UX-4`
+* **Depended On By (Downstream):** `SCI-1`, `UX-4`
 * **Mutation Regression:** `SEC-1`, `UX-1`, `UX-2`
 * **Functional Description:**
   * **Source:** Elephant visual review, 2026-11-02 (390×780 viewport via iframe, and 1920×855 desktop) plus post-`v2.0.0` Fold D laptop clipping review. These are hard violations of `AGENTS.md` §5.

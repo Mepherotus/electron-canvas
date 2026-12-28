@@ -15,26 +15,30 @@ flowchart TD
   subgraph v2_0["v2.0 — Target: Shipped 2026-12-24 (estimate) · 27/27 done"]
     v2_0_done["Completed: 27 user-facing features"]:::done
   end
-  subgraph v2_1["v2.1 — Target: TBD (estimate) · 5/11 done"]
+  subgraph v2_1["v2.1 — Target: TBD (estimate) · 5/7 done"]
     v2_1_done["Completed: 5 user-facing features"]:::done
-    v2_1_1["Scientific language calibration, PIC scaling table,…"]:::planned
-    v2_1_2["Canvas visual hierarchy polish for dopants, voltage…"]:::planned
-    v2_1_3["Mobile phone and tablet responsive layout with 48…"]:::planned
-    v2_1_4["Read-only WebGPU fallback explorer, progressive…"]:::planned
-    v2_1_5["Guided storyboards for Poynting flow and conductor…"]:::planned
-    v2_1_6["Reproducible validation benchmarks, accessible…"]:::planned
+    v2_1_1["Canvas visual hierarchy polish for dopants, voltage…"]:::planned
+    v2_1_2["Mobile phone and tablet responsive layout with 48…"]:::planned
+  end
+  subgraph v2_2["v2.2 — Target: TBD (estimate) · 0/4 done"]
+    v2_2_1["Scientific language calibration, PIC scaling table,…"]:::planned
+    v2_2_2["Read-only WebGPU fallback explorer, progressive…"]:::planned
+    v2_2_3["Guided storyboards for Poynting flow and conductor…"]:::planned
+    v2_2_4["Reproducible validation benchmarks, accessible…"]:::planned
   end
   subgraph v3_0["v3.0 — Target: TBD (estimate) · 0/1 done"]
     v3_0_1["Advanced semiconductor and digital curriculum: BJT,…"]:::planned
   end
   v2_0 --> v2_1
-  v2_1 --> v3_0
+  v2_1 --> v2_2
+  v2_2 --> v3_0
 ```
 
 | Milestone | Target (estimate) | Progress |
 | :--- | :--- | :--- |
 | v2.0 | Shipped 2026-12-24 | 27/27 done |
-| v2.1 | TBD | 5/11 done |
+| v2.1 | TBD | 5/7 done |
+| v2.2 | TBD | 0/4 done |
 | v3.0 | TBD | 0/1 done |
 
 ## v2.0 — Target: Shipped 2026-12-24 (estimate)
@@ -73,18 +77,25 @@ Progress: 27 of 27 user-facing features done
 
 ## v2.1 — Target: TBD (estimate)
 
-Progress: 5 of 11 user-facing features done
+Progress: 5 of 7 user-facing features done
 
 | Status | Feature / Lesson |
 | :--- | :--- |
 | Done | WebGPU device-loss recovery, sanitized lesson imports, and share payload bounds |
-| Planned | Scientific language calibration, PIC scaling table, and model-boundary transparency |
 | Done | Zero-allocation 8,192-sample oscilloscope decimation, cached electrode topology fast path, and WebGPU frame-pacing backpressure |
 | Planned | Canvas visual hierarchy polish for dopants, voltage maps, tails, field arrows, and camera framing |
 | Done | Reverse-bias PN diode depletion visualization, sublattice-filtered band profile, and polarity/breakdown UX |
 | Done | Smooth semiconductor homojunction barrier coupling and exact telescoping crossing counters for MOSFET channel inversion |
 | Done | MOSFET transistor curriculum (L10) with insulated-gate channel inversion and I-V curves |
 | Planned | Mobile phone and tablet responsive layout with 48 px touch targets and touch gestures |
+
+## v2.2 — Target: TBD (estimate)
+
+Progress: 0 of 4 user-facing features done
+
+| Status | Feature / Lesson |
+| :--- | :--- |
+| Planned | Scientific language calibration, PIC scaling table, and model-boundary transparency |
 | Planned | Read-only WebGPU fallback explorer, progressive lesson pathways, and accessibility polish |
 | Planned | Guided storyboards for Poynting flow and conductor temperature plus educator kit |
 | Planned | Reproducible validation benchmarks, accessible README onboarding, and plain-language CLA guide |

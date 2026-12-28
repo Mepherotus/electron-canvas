@@ -72,7 +72,7 @@ export const CONFIG = {
   /** Require `* **Release:**` on every phase (and `* **Roadmap:**` on non-`internal` phases) during `validateLadder`. */
   requireRelease: true,
   /** Allowed values for `* **Release:**` metadata. */
-  allowedReleases: ['v2.0', 'v2.1', 'v3.0', 'internal'] as readonly string[],
+  allowedReleases: ['v2.0', 'v2.1', 'v2.2', 'v3.0', 'internal'] as readonly string[],
 } as const;
 
 export const LADDER_DIR_REL = 'docs/ladder';
@@ -2054,7 +2054,7 @@ function parseScaffoldArgs(args: readonly string[]): ScaffoldOptions {
   const title = titleParts.join(' ').replace(/^["']|["']$/g, '').trim();
   if (!rawId || !title) {
     console.error(
-      'Usage: npm run ladder -- scaffold <ID> "<Title>" [--after <UPSTREAM_ID>] [--before <DOWNSTREAM_ID>] [--model "<Model>"] [--effort "<Effort>"] [--release <v2.0|v2.1|v3.0|internal>] [--roadmap "<summary>"]',
+      'Usage: npm run ladder -- scaffold <ID> "<Title>" [--after <UPSTREAM_ID>] [--before <DOWNSTREAM_ID>] [--model "<Model>"] [--effort "<Effort>"] [--release <v2.0|v2.1|v2.2|v3.0|internal>] [--roadmap "<summary>"]',
     );
     process.exit(1);
   }
@@ -2418,7 +2418,7 @@ State changes (docs/ladder/)
   debt list [--phase <ID>] [--status OPEN|CLOSED] [--json]
   debt add <ID> --category "<cat>" --summary "<sum>" --owner <PHASE> [--release <rel>] --verification "<verif>"
   debt close <ID> [--verification "<verif>"]
-  scaffold <ID> "<Title>" [--after <UP>] [--before <DOWN>] [--model "<Model>"] [--effort "<Effort>"] [--release <v2.0|v2.1|v3.0|internal>] [--roadmap "<summary>"]
+  scaffold <ID> "<Title>" [--after <UP>] [--before <DOWN>] [--model "<Model>"] [--effort "<Effort>"] [--release <v2.0|v2.1|v2.2|v3.0|internal>] [--roadmap "<summary>"]
                                          Or: add phase <ID> ...
 
 Flags

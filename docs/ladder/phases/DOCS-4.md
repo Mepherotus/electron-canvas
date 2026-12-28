@@ -2,7 +2,7 @@
 
 * **Phase ID:** `DOCS-4`
 * **Status:** BLOCKED (SCI-1, UX-2, UX-4, 6E)
-* **Release:** v2.1
+* **Release:** v2.2
 * **Roadmap:** Reproducible validation benchmarks, accessible README onboarding, and plain-language CLA guide
 * **Depends On (Upstream):** `SCI-1`, `UX-2`, `UX-4`, `6E`
 * **Depended On By (Downstream):** None (post-release)
@@ -25,5 +25,5 @@
   3. Run `npm run roadmap && npm run roadmap -- --check && node scripts/audit-release.mjs --stage-c && npm run typecheck && npm test && npm run build`.
   ```
 * **Missing Information / TODOs:**
-  * **Checkpoint `DOCS-4-1`:** Confirm final `v2.1` RTX 3-seed benchmark artifact is fresh before generating `docs/SCIENTIFIC-VALIDATION.md` and `docs/validation/*.svg`.
+  * **Checkpoint `DOCS-4-1`:** Confirm final `v2.2` RTX 3-seed benchmark artifact is fresh before generating `docs/SCIENTIFIC-VALIDATION.md` and `docs/validation/*.svg`.
   * **Goldfish Focus:** G1, G2, G3, G4, G5 — verify `CLA_FLA_HASHES` invariance, `ALLOWED_SITE_FILES` 5-file compliance, reproducible SVG generation, and `scripts/roadmap.ts` `Shipped*` unit tests.

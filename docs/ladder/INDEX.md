@@ -24,10 +24,11 @@ Phase blocks hold phase-specific content only; do not restate those files here.
 
 **Physics-first spine rescope (owner decision, 2026-11-11; `PHYS-1B` split into `PHYS-1B1` + `PHYS-1B2` approved 2026-11-15):** all open physics inconsistencies are pulled to the front of the ladder ahead of curriculum copy (`6A-R`), curriculum authoring (`6.0`, `6B`, `6C`, `6D`), UI/UX (`UX-0`, `UX-1`), suite speed (`PERF-1`), and release (`REL-0` → `7A`), and reorganized into a causal Hamiltonian spine: `PHYS-1A` (symplectic bulk electrodynamics, closed-box conservation & relativistic Boris) → `PHYS-1B1` (pad-buffered continuous Thevenin electrodes, exact full-pad CIC overlap, `F1`/`F2` & `L04` `padRatio`) → `PHYS-1B2` (rendered Poynting `1/mu0` + smooth temporal phase, `L03` neck conductance & `F3` Poynting energy balance, & legacy pump/Poisson scaffolding retirement) → `PHYS-1C` (physical switch gap, `L05` wide-turn inductor geometry & Mur ABC audit, folding `PHYS-0`) → `PHYS-2A` (conservative valence-bond Hamiltonian, `WGSL_BONDS` `@binding(7)` `rho`, `L04` dielectric integrity folding `PHYS-0B`, & `F7`/`L06` thermal ionization) → `PHYS-2B` (heterojunction Fermi alignment & `L01`/`L07`/`L08`/`L10` semiconductor devices) → `PHYS-3` (world regime unification, legacy `!dampedWall` retirement, `F6` metal `R(T)` & `F8` vacancy drift). Because `PHYS-3` completes upstream of `6B`, `6C`, `6D` and `7A`, v2.0 ships on the fully de-calibrated first-principles solver; post-release (`7A+`) retains `6C` (if held after `7A` or shipped after `6B`), `UX-2`, `UX-3`, `8.1`, `DOCS-3` and `TOOLS-3`.
 
-| Milestone | Target (estimate, updated 2026-12-26) | Notes |
+| Milestone | Target (estimate, updated 2026-12-28) | Notes |
 | :--- | :--- | :--- |
 | v2.0 | Shipped 2026-12-24 | `PHYS-1A`–`PHYS-3` spine, `6A-R`, `6B`, `6D`, `UX-1`, `CI-2`, `REL-0`, `7A` |
-| v2.1 | TBD | `PHYS-4` (DONE), `SEC-1` (DONE), `PHYS-5`, `6C` (MOSFET), `SCI-1`, `UX-2`, `UX-3`, `UX-4`, `6E`, `DOCS-4` |
+| v2.1 | TBD | `PHYS-4` (DONE), `SEC-1` (DONE), `PERF-2` (DONE), `PHYS-5` (DONE), `6C` (DONE), `UX-2`, `UX-3` |
+| v2.2 | TBD | `SCI-1`, `UX-4`, `6E`, `DOCS-4` |
 | v3.0 | TBD | `8.1` (BJT, JFET, Flip-Flop, Astable) |
 
 The DAG allows many orders. This one is approved; follow it unless the owner changes it. Run the steps in order, and run the phases inside a step one at a time unless the step says **In parallel**. Parallel phases must not edit the same files. A `mutation:*` stage needs the working tree to itself, because the runner patches `src/` in place. Use `npm run ladder ready` to confirm a phase is unblocked before starting it.
@@ -38,7 +39,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
    **In parallel** with step 1, because they share no `src/` physics files with it (never overlap a `mutation:*` run): `TOOLS-4`, `CI-2`, and `DOCS-2`.
 2. **`6A-R` → `6B` → `6.0` → `6D`**, **`UX-0` → `UX-1`**, and **`PERF-1`**: after `PHYS-3` is `DONE`, so every curriculum storyboard, UI review and suite-speed move runs once on the final physics. `6C` (`L10` MOSFET) unblocks once both `6B` and `PHYS-3` are `DONE`.
 3. **`REL-0` → `7A`**: v2.0 public release (`REL-0` is `READY`; `TOOLS-3` is `BLOCKED (7A)`).
-4. **`v2.1` post-release spine (`PHYS-4 (DONE) -> SEC-1 (DONE) -> PHYS-5 -> 6C -> SCI-1 -> UX-2 -> UX-3 -> UX-4 -> 6E -> DOCS-4`)**, then **`8.1` (`v3.0`)**: sequential zero-conflict execution across shared `src/ui/`, `index.html`, `lessons/`, and `README.md` files. **`TOOLS-8`** (executed ahead of `PHYS-5`, strictly DAG-independent of `TOOLS-3`), **`TOOLS-3`**, and **`DOCS-3`** are disjoint internal/decision branches (never overlap a `mutation:*` run).
+4. **`v2.1` post-release spine (`PHYS-4 (DONE) -> SEC-1 (DONE) -> PERF-2 (DONE) -> PHYS-5 (DONE) -> 6C (DONE) -> UX-2 -> UX-3`)**, followed by **`v2.2` (`SCI-1 -> UX-4 -> 6E -> DOCS-4`)** and **`8.1` (`v3.0`)**: sequential zero-conflict execution across shared `src/ui/`, `index.html`, `lessons/`, and `README.md` files. **`TOOLS-8`** (executed ahead of `PHYS-5`, strictly DAG-independent of `TOOLS-3`), **`TOOLS-3`**, and **`DOCS-3`** are disjoint internal/decision branches (never overlap a `mutation:*` run).
 
 ## Master Execution Matrix
 
@@ -60,9 +61,9 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **14** | **`FIX-5F`** | `DONE` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-1C`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `High` |
 | **15** | **`TOOLS-1`** | `DONE` | Reusable CDP Visual Check Helper | `HOTFIX-2` | `UX-2`, `7A` | Gemini Argon | `Normal` | `Medium` |
 | **16** | **`SEC-1`** | `DONE` | Runtime Resilience, HTML Sanitization & Payload Bounds | `PHYS-4` | `6C`, `UX-2`, `UX-4`, `6E`, `PHYS-5`, `PERF-2` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **17** | **`SCI-1`** | `READY` | Scientific Transparency, Lesson Language & Comment Sweep | `6C` | `UX-2`, `UX-4`, `6E`, `DOCS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **17** | **`SCI-1`** | `BLOCKED` | Scientific Transparency, Lesson Language & Comment Sweep | `6C`, `UX-3` | `UX-4`, `6E`, `DOCS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **18** | **`PERF-2`** | `DONE` | Browser Frame-Loop Zero-Alloc Scope, Topology Cache & GPU Backpressure | `SEC-1` | `6C`, `UX-2` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **19** | **`UX-2`** | `BLOCKED` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1`, `TOOLS-1`, `7A`, `SEC-1`, `6C`, `SCI-1`, `PERF-2` | `UX-3`, `UX-4`, `DOCS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **19** | **`UX-2`** | `READY` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1`, `TOOLS-1`, `7A`, `SEC-1`, `6C`, `PERF-2` | `UX-3`, `UX-4`, `DOCS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **20** | **`PARITY-1`** | `DONE` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-1A`, `PHYS-1C`, `PHYS-2A`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1`, `GPU-ONLY-1` | Gemini Argon | `Normal` | `High` |
 | **21** | **`GPU-ONLY-1`** | `DONE` | Standalone GPU Evaluators & Silent-Zero Test Guard | `PARITY-1` | `GPU-ONLY-2` | Gemini Argon | `Normal` | `High` |
 | **22** | **`GPU-ONLY-2`** | `DONE` | TypeScript Setup Layer Extraction | `GPU-ONLY-1` | `GPU-ONLY-3` | Gemini Argon | `Normal` | `High` |
@@ -93,7 +94,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **47** | **`TOOLS-4`** | `DONE` | Long-Running Intel Browser (`browser:up` / `browser:down`), Goldfish Guard Scope & Live Quota Sync | `TOOLS-2` | `UX-0` | Gemini 4 Hydrogen | `Normal` | `Extra` |
 | **48** | **`UX-0`** | `DONE` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1`, `TOOLS-4`, `PHYS-3` | `UX-1`, `7A` | Gemini Helium | `Normal` | `XHigh` |
 | **49** | **`UX-1`** | `DONE` | Desktop UI Polish, `LessonStep.shortLabel`, `bandProfile`/`overlay` Fixes & `--audit-layout` | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0`, `PHYS-3` | `UX-3`, `7A`, `PHYS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **50** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1`, `7A`, `UX-2` | `UX-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **50** | **`UX-3`** | `BLOCKED` | Mobile Layout & Touch Targets (Visual Review) | `UX-1`, `7A`, `UX-2` | `SCI-1`, `UX-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **51** | **`UX-4`** | `BLOCKED` | Read-Only Fallback Explorer, Pathways & Accessibility | `SEC-1`, `SCI-1`, `UX-2`, `UX-3` | `6E`, `DOCS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **52** | **`HOTFIX-3`** | `DONE` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **53** | **`PERF-1`** | `DONE` | Test Suite Speed & `DEBT-12` Closeout | `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `7A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
@@ -117,7 +118,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 
 * **Phase ID:** `<ID>`
 * **Status:** BLOCKED (<Upstream IDs>)
-* **Release:** <v2.0|v2.1|v3.0|internal>
+* **Release:** <v2.0|v2.1|v2.2|v3.0|internal>
 * **Roadmap:** <One-line public summary (required unless Release is internal)>
 * **Depends On (Upstream):** `<Upstream ID 1>`, `<Upstream ID 2>`
 * **Depended On By (Downstream):** `<Downstream ID>`

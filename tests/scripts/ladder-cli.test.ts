@@ -415,11 +415,11 @@ describe('validateLadder', () => {
 
     const invalidRelease = fixture().replace('* **Release:** internal', '* **Release:** v9.9');
     expect(errors(invalidRelease)).toContain(
-      'Phase P1: invalid Release "v9.9". Allowed: v2.0 | v2.1 | v3.0 | internal.',
+      'Phase P1: invalid Release "v9.9". Allowed: v2.0 | v2.1 | v2.2 | v3.0 | internal.',
     );
     expect(
       validateLadder(invalidRelease, parseLadder(invalidRelease), null, [], { requireRelease: false }).errors,
-    ).toContain('Phase P1: invalid Release "v9.9". Allowed: v2.0 | v2.1 | v3.0 | internal.');
+    ).toContain('Phase P1: invalid Release "v9.9". Allowed: v2.0 | v2.1 | v2.2 | v3.0 | internal.');
 
     const missingRoadmap = fixture().replace('* **Release:** internal', '* **Release:** v2.0');
     expect(errors(missingRoadmap)).toContain(

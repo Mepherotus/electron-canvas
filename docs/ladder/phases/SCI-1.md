@@ -1,11 +1,11 @@
 ## Phase `SCI-1`: Scientific Transparency, Lesson Language & Comment Sweep
 
 * **Phase ID:** `SCI-1`
-* **Status:** READY
-* **Release:** v2.1
+* **Status:** BLOCKED (UX-3)
+* **Release:** v2.2
 * **Roadmap:** Scientific language calibration, PIC scaling table, and model-boundary transparency
-* **Depends On (Upstream):** `6C`
-* **Depended On By (Downstream):** `UX-2`, `UX-4`, `6E`, `DOCS-4`
+* **Depends On (Upstream):** `6C`, `UX-3`
+* **Depended On By (Downstream):** `UX-4`, `6E`, `DOCS-4`
 * **Functional Description:**
   * **Hard invariance boundary:** `0` simulation/physics stage logic changes (`src/sim/` and `src/webgpu/stages/` runtime behavior stays 100% bit-identical).
   * **7 scientific transparency & lesson-copy calibrations (`src/ui/experiments.ts`, `src/ui/strings.ts`, `index.html` `#dialog-why-world`):**

@@ -2,7 +2,7 @@
 
 * **Phase ID:** `UX-4`
 * **Status:** BLOCKED (SEC-1, SCI-1, UX-2, UX-3)
-* **Release:** v2.1
+* **Release:** v2.2
 * **Roadmap:** Read-only WebGPU fallback explorer, progressive lesson pathways, and accessibility polish
 * **Depends On (Upstream):** `SEC-1`, `SCI-1`, `UX-2`, `UX-3`
 * **Depended On By (Downstream):** `6E`, `DOCS-4`

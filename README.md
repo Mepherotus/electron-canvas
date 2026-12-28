@@ -124,26 +124,30 @@ flowchart TD
   subgraph v2_0["v2.0 — Target: Shipped 2026-12-24 (estimate) · 27/27 done"]
     v2_0_done["Completed: 27 user-facing features"]:::done
   end
-  subgraph v2_1["v2.1 — Target: TBD (estimate) · 5/11 done"]
+  subgraph v2_1["v2.1 — Target: TBD (estimate) · 5/7 done"]
     v2_1_done["Completed: 5 user-facing features"]:::done
-    v2_1_1["Scientific language calibration, PIC scaling table,…"]:::planned
-    v2_1_2["Canvas visual hierarchy polish for dopants, voltage…"]:::planned
-    v2_1_3["Mobile phone and tablet responsive layout with 48…"]:::planned
-    v2_1_4["Read-only WebGPU fallback explorer, progressive…"]:::planned
-    v2_1_5["Guided storyboards for Poynting flow and conductor…"]:::planned
-    v2_1_6["Reproducible validation benchmarks, accessible…"]:::planned
+    v2_1_1["Canvas visual hierarchy polish for dopants, voltage…"]:::planned
+    v2_1_2["Mobile phone and tablet responsive layout with 48…"]:::planned
+  end
+  subgraph v2_2["v2.2 — Target: TBD (estimate) · 0/4 done"]
+    v2_2_1["Scientific language calibration, PIC scaling table,…"]:::planned
+    v2_2_2["Read-only WebGPU fallback explorer, progressive…"]:::planned
+    v2_2_3["Guided storyboards for Poynting flow and conductor…"]:::planned
+    v2_2_4["Reproducible validation benchmarks, accessible…"]:::planned
   end
   subgraph v3_0["v3.0 — Target: TBD (estimate) · 0/1 done"]
     v3_0_1["Advanced semiconductor and digital curriculum: BJT,…"]:::planned
   end
   v2_0 --> v2_1
-  v2_1 --> v3_0
+  v2_1 --> v2_2
+  v2_2 --> v3_0
 ```
 
 | Milestone | Target (estimate) | Progress |
 | :--- | :--- | :--- |
 | v2.0 | Shipped 2026-12-24 | 27/27 done |
-| v2.1 | TBD | 5/11 done |
+| v2.1 | TBD | 5/7 done |
+| v2.2 | TBD | 0/4 done |
 | v3.0 | TBD | 0/1 done |
 <!-- roadmap:end -->
 

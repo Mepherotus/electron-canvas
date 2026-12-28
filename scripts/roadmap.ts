@@ -25,7 +25,7 @@ export const ROADMAP_START_MARKER = '<!-- roadmap:start -->';
 export const ROADMAP_END_MARKER = '<!-- roadmap:end -->';
 export const ROADMAP_DOC_REL = 'docs/ROADMAP.md';
 export const README_REL = 'README.md';
-export const PUBLIC_RELEASES = ['v2.0', 'v2.1', 'v3.0'] as const;
+export const PUBLIC_RELEASES = ['v2.0', 'v2.1', 'v2.2', 'v3.0'] as const;
 export const MAX_README_MERMAID_BOXES = 15;
 
 export type PublicStatus = 'Done' | 'In Progress' | 'Planned';
