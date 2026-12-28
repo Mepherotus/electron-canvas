@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 2,
+  "phaseId": "UX-3",
+  "description": "Semantic mutation specification for Phase UX-3 (Mobile Layout, Tablet Breakpoint, 48x48 px Touch Targets & Touch Gestures): 3-tier responsive breakpoint classification (resolveResponsiveTier), empty-brush-only #tab-brushes hiding (syncMobileTabBar), bottom-sheet toggle/dismissal (toggleMobileSheet), #top-bar overflow menu toggle (toggleMobileOverflowMenu), phone-default #scope-dock collapse guard (applyMobileDefaultScopeCollapse), ADR-0014 2.0x canvas DPR clamp (clampCanvasDevicePixelRatio) in src/ui/app.ts, and 2-finger pinch stroke cancellation + distance-ratio zoom scaling in src/ui/workspaceEvents.ts. Zero readFileSync in any targetTest; zero if (false && ...) narrowing traps; zero overlap with all 40 regression mutant snippets across PERF-2, PHYS-4, SEC-1, UX-1, and UX-2.",
+  "mutants": [
+    {
+      "id": "M1",
+      "targetFile": "src/ui/app.ts",
+      "targetTest": "tests/ui/ux3-mobile.test.ts",
+      "archetype": "responsive-tier-breakpoint-thresholds",
+      "originalSnippet": "export function resolveResponsiveTier(viewportWidth: number): ResponsiveTier {\n  if (viewportWidth <= MOBILE_BREAKPOINT_PX) return 'phone';\n  if (viewportWidth <= TABLET_MAX_PX) return 'tablet';\n  return 'desktop';\n}",
+      "mutatedSnippet": "export function resolveResponsiveTier(viewportWidth: number): ResponsiveTier {\n  if (viewportWidth <= 320) return 'phone';\n  if (viewportWidth <= TABLET_MAX_PX) return 'tablet';\n  return 'desktop';\n}",
+      "failureMode": "resolveResponsiveTier misclassifies 390x844 and 768 px phone viewports as 'tablet', breaking phone-default #scope-dock collapse, mobile bottom-sheet transitions, and mobile prediction slot reparenting.",
+      "analyticalOracle": "tests/ui/ux3-mobile.test.ts responsive-tier oracle: resolveResponsiveTier(390) === 'phone', resolveResponsiveTier(768) === 'phone', resolveResponsiveTier(769) === 'tablet', resolveResponsiveTier(1024) === 'tablet', resolveResponsiveTier(1279) === 'tablet', resolveResponsiveTier(1280) === 'desktop', and resolveResponsiveTier(1920) === 'desktop'."
+    },
+    {
+      "id": "M2",
+      "targetFile": "src/ui/app.ts",
+      "targetTest": "tests/ui/ux3-mobile.test.ts",
+      "archetype": "mobile-tab-brushes-hide-empty-only",
+      "originalSnippet": "  const hideBrushesTab =\n    !session.unlockAllControls && session.getEffectiveUIProfile().visibleBrushes.length === 0;",
+      "mutatedSnippet": "  const hideBrushesTab =\n    !session.unlockAllControls && session.getEffectiveUIProfile().visibleBrushes.length >= 0;",
+      "failureMode": "syncMobileTabBar hides #tab-brushes on every Student-Mode lesson (including brush-enabled L04, L08, and L10) instead of hiding it exclusively when visibleBrushes is empty (L02 Student Mode).",
+      "analyticalOracle": "tests/ui/ux3-mobile.test.ts mobile-tab-bar oracle: syncMobileTabBar hides #tab-brushes on L02 (f2-field-before-flow, visibleBrushes: []) in Student Mode and closes an active brushes sheet, keeps #tab-brushes visible on f4-capacitor and f8-pn-diode in Student Mode, and restores #tab-brushes on L02 in Teacher Mode."
+    },
+    {
+      "id": "M3",
+      "targetFile": "src/ui/app.ts",
+      "targetTest": "tests/ui/ux3-mobile.test.ts",
+      "archetype": "mobile-sheet-toggle-dismiss-and-section",
+      "originalSnippet": "  const alreadyOpen = Boolean(tab && activeTabEl?.classList?.contains('active'));\n  const nextTab: MobileSheetTab | null = alreadyOpen ? null : tab;",
+      "mutatedSnippet": "  const alreadyOpen = Boolean(tab && activeTabEl?.classList?.contains('active'));\n  const nextTab: MobileSheetTab | null = alreadyOpen ? tab : tab;",
+      "failureMode": "toggleMobileSheet fails to dismiss the open phone bottom sheet when the user taps the currently active tab button, trapping mobile users behind an undismissable 60vh sheet.",
+      "analyticalOracle": "tests/ui/ux3-mobile.test.ts bottom-sheet oracle: toggleMobileSheet('layers', doc) opens #panel-params with class 'mobile-open', data-mobile-section='layers', #tab-layers active/aria-expanded='true', and #drawer-scrim visible; invoking toggleMobileSheet('layers', doc) a second time returns null, removes 'mobile-open' and 'active', sets aria-expanded='false', and hides #drawer-scrim."
+    },
+    {
+      "id": "M4",
+      "targetFile": "src/ui/app.ts",
+      "targetTest": "tests/ui/ux3-mobile.test.ts",
+      "archetype": "mobile-overflow-menu-toggle",
+      "originalSnippet": "  const nextOpen = forceOpen !== undefined ? forceOpen : Boolean(menu.hidden);\n  menu.hidden = !nextOpen;",
+      "mutatedSnippet": "  const nextOpen = forceOpen !== undefined ? forceOpen : !Boolean(menu.hidden);\n  menu.hidden = !nextOpen;",
+      "failureMode": "toggleMobileOverflowMenu inverts its toggle state when called without forceOpen, keeping #mobile-overflow-menu permanently hidden when the user taps #btn-mobile-overflow.",
+      "analyticalOracle": "tests/ui/ux3-mobile.test.ts overflow-menu oracle: starting from menu.hidden = true, toggleMobileOverflowMenu(undefined, doc) returns true, sets menu.hidden = false and #btn-mobile-overflow aria-expanded = 'true'; a second toggle returns false and restores menu.hidden = true and aria-expanded = 'false'; forceOpen = false always closes."
+    },
+    {
+      "id": "M5",
+      "targetFile": "src/ui/app.ts",
+      "targetTest": "tests/ui/ux3-mobile.test.ts",
+      "archetype": "mobile-scope-default-collapse-guard",
+      "originalSnippet": "  const shouldCollapse = resolveResponsiveTier(viewportWidth) === 'phone';\n  if (!targetDoc || userToggled) return shouldCollapse;",
+      "mutatedSnippet": "  const shouldCollapse = resolveResponsiveTier(viewportWidth) === 'desktop';\n  if (!targetDoc || userToggled) return shouldCollapse;",
+      "failureMode": "applyMobileDefaultScopeCollapse leaves #scope-dock expanded by default on 390x844 phones while collapsing #scope-dock on 1920x1080 desktop.",
+      "analyticalOracle": "tests/ui/ux3-mobile.test.ts scope-default-collapse oracle: applyMobileDefaultScopeCollapse(390, doc, false) adds 'collapsed' to #scope-dock and sets #btn-toggle-scope aria-expanded='false' / text '+'; applyMobileDefaultScopeCollapse(1920, doc, false) removes 'collapsed' and sets aria-expanded='true' / text '−'; passing userToggled = true leaves #scope-dock untouched."
+    },
+    {
+      "id": "M6",
+      "targetFile": "src/ui/app.ts",
+      "targetTest": "tests/ui/ux3-mobile.test.ts",
+      "archetype": "canvas-dpr-clamp-2x-ceiling",
+      "originalSnippet": "export function clampCanvasDevicePixelRatio(rawDpr: number): number {\n  const safe = Number.isFinite(rawDpr) && rawDpr > 0 ? rawDpr : 1;\n  return Math.min(Math.max(safe, 0.5), 2.0);\n}",
+      "mutatedSnippet": "export function clampCanvasDevicePixelRatio(rawDpr: number): number {\n  const safe = Number.isFinite(rawDpr) && rawDpr > 0 ? rawDpr : 1;\n  return Math.min(Math.max(safe, 0.5), 4.0);\n}",
+      "failureMode": "clampCanvasDevicePixelRatio allows 3x/4x mobile Retina displays to exceed the ADR-0014 2.0x DPR cap in resizeCanvas, causing 2.25x-4x mobile fill-rate throttling.",
+      "analyticalOracle": "tests/ui/ux3-mobile.test.ts DPR clamp oracle: clampCanvasDevicePixelRatio(3.0) === 2.0, clampCanvasDevicePixelRatio(4.0) === 2.0, clampCanvasDevicePixelRatio(2.0) === 2.0, clampCanvasDevicePixelRatio(1.5) === 1.5, clampCanvasDevicePixelRatio(0.25) === 0.5, and clampCanvasDevicePixelRatio(Number.NaN) === 1.0."
+    },
+    {
+      "id": "M7",
+      "targetFile": "src/ui/workspaceEvents.ts",
+      "targetTest": "tests/ui/workspaceEvents.test.ts",
+      "archetype": "pinch-cancels-stroke-and-clears-probe",
+      "originalSnippet": "    if (activeTouches.size === 2) {\n      if (mode === 'STROKE' || mode === 'PRESS_PENDING') {\n        cancelActiveStroke();\n      }\n      camera.cancelAnimation();\n      mode = 'PINCH';\n      isPanning = false;\n      isPointerDown = false;\n      activeProbeHandle = null;\n      activePointerId = -1;",
+      "mutatedSnippet": "    if (activeTouches.size === 2) {\n      camera.cancelAnimation();\n      mode = 'PINCH';\n      isPanning = false;\n      isPointerDown = false;\n      activeProbeHandle = null;\n      activePointerId = -1;",
+      "failureMode": "Entering 2-finger pinch after touching down on a brush-enabled canvas skips cancelActiveStroke(), leaving stray painted material cells and an unwanted undo entry whenever a phone user starts a pinch gesture.",
+      "analyticalOracle": "tests/ui/workspaceEvents.test.ts multi-touch pinch oracle: pointerdown #1 in pen mode paints a preview cell; pointerdown #2 enters mode === 'PINCH', reverts the uncommitted cell to Vacuum with no undo entry pushed, and lifting 1 of 2 fingers keeps mode === 'PINCH' with remaining-finger moves ignored until all pointers lift."
+    },
+    {
+      "id": "M8",
+      "targetFile": "src/ui/workspaceEvents.ts",
+      "targetTest": "tests/ui/workspaceEvents.test.ts",
+      "archetype": "pinch-zoom-distance-ratio",
+      "originalSnippet": "        if (initialPinchDist > 0 && dist > 0) {\n          const factor = dist / initialPinchDist;\n          const midX = (points[0].x + points[1].x) * 0.5;\n          const midY = (points[0].y + points[1].y) * 0.5;",
+      "mutatedSnippet": "        if (initialPinchDist > 0 && dist > 0) {\n          const factor = 1.0;\n          const midX = (points[0].x + points[1].x) * 0.5;\n          const midY = (points[0].y + points[1].y) * 0.5;",
+      "failureMode": "Multi-touch pinch gesture passes unity zoom factor 1.0 instead of dist / initialPinchDist to camera.zoomAtScreenPoint, disabling pinch-to-zoom on touch devices.",
+      "analyticalOracle": "tests/ui/workspaceEvents.test.ts multi-touch pinch oracle: spreading two touch pointers from 60 px to 150 px scales camera.state.zoom by ~2.5x around the pinch midpoint while keeping scene materials unmodified, and single-touch drag on a voltmeter/ammeter probe handle within 24 CSS px moves the probe endpoint without panning the camera."
+    }
+  ]
+}

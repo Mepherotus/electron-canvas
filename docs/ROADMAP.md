@@ -86,7 +86,7 @@ Progress: 6 of 7 user-facing features done
 | Done | Reverse-bias PN diode depletion visualization, sublattice-filtered band profile, and polarity/breakdown UX |
 | Done | Smooth semiconductor homojunction barrier coupling and exact telescoping crossing counters for MOSFET channel inversion |
 | Done | MOSFET transistor curriculum (L10) with insulated-gate channel inversion and I-V curves |
-| Planned | Mobile phone and tablet responsive layout with 48 px touch targets and touch gestures |
+| Planned | Mobile phone and tablet responsive layout with 48 px touch targets, touch gestures, and unclipped classroom laptop views |
 
 ## v2.2 — Target: TBD (estimate)
 
