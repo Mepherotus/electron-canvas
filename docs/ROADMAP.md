@@ -83,7 +83,7 @@ Progress: 5 of 7 user-facing features done
 | :--- | :--- |
 | Done | WebGPU device-loss recovery, sanitized lesson imports, and share payload bounds |
 | Done | Zero-allocation 8,192-sample oscilloscope decimation, cached electrode topology fast path, and WebGPU frame-pacing backpressure |
-| Planned | Canvas visual hierarchy polish for dopants, voltage maps, tails, field arrows, and camera framing |
+| Planned | Canvas visual hierarchy polish for dopants, voltage maps, tails, field arrows, camera framing, live hover telemetry, and DEBT-19 pre-convolution |
 | Done | Reverse-bias PN diode depletion visualization, sublattice-filtered band profile, and polarity/breakdown UX |
 | Done | Smooth semiconductor homojunction barrier coupling and exact telescoping crossing counters for MOSFET channel inversion |
 | Done | MOSFET transistor curriculum (L10) with insulated-gate channel inversion and I-V curves |

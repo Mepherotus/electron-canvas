@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 2,
+  "phaseId": "UX-2",
+  "description": "Semantic mutation specification for Phase UX-2 (Canvas Visual Hierarchy & DEBT-19 Closure): separable Yee-node voltage/charge pre-convolution dispatch (src/webgpu/renderer.ts), 25% vacuum potential opacity cap, zoomRel >= 2.5 dopant glyph gate, E-field conductor/floor culling, thermal-scaled cyan free-electron velocity tails (src/webgpu/wgsl/renderShaders.ts), standalone zero-stall GpuHoverSampler cell-center sampling (src/webgpu/hoverTelemetry.ts), live hover status-bar phi/|E| formatting, and syncGridBadges dynamic grid dimension sync (src/ui/app.ts). Zero readFileSync in any targetTest; zero if (false && ...) narrowing traps; zero overlap with all 79 upstream mutant snippets across 6A-R, 6B, 6C, 6D, PERF-2, PHYS-1B2, PHYS-1C, PHYS-4, SEC-1, and UX-1.",
+  "mutants": [
+    {
+      "id": "U1",
+      "targetFile": "src/webgpu/renderer.ts",
+      "targetTest": "tests/gpu/renderer.test.ts",
+      "archetype": "debt19-voltage-prepass-dispatch",
+      "originalSnippet": "    if (layers.voltageMap && kernelRadius > 0) {",
+      "mutatedSnippet": "    if (layers.voltageMap && kernelRadius > 16) {",
+      "failureMode": "CanvasRenderer.renderToView skips the DEBT-19 separable Yee-node voltage/charge pre-convolution compute passes for every valid smoothing radius R in [1..16], leaving convolvedVoltage zeroed so smoothed potential and Charge-rho overlays render blank instead of matching the prescribed field.",
+      "analyticalOracle": "tests/gpu/renderer.test.ts DEBT-19 pre-convolution oracle (inside withValidationScope + expectPositiveNorm): on a scene with uniform phi = +5.0 V and voltageKernelRadius = 3, renderToView with voltageMap enabled produces meanRedDelta > 15 over the unmapped base render (plus rank-2 closed-form non-square 12x8 boundary & off-diagonal impulse readback from getConvolvedVoltageBuffer(), and PHYS-4 D1/D2 pixel oracles)."
+    },
+    {
+      "id": "U2",
+      "targetFile": "src/webgpu/wgsl/renderShaders.ts",
+      "targetTest": "tests/gpu/renderer.test.ts",
+      "archetype": "vacuum-potential-opacity-cap",
+      "originalSnippet": "    let vAlpha = select(0.72, 0.25, matCode == 0);",
+      "mutatedSnippet": "    let vAlpha = select(0.72, 0.72, matCode == 0);",
+      "failureMode": "WGSL_RENDER_GRID fsGrid removes the 25% opacity cap on vacuum cells (matCode == 0), flooding empty space around circuits with 72%-opacity red/blue potential tint identical to semiconductor regions.",
+      "analyticalOracle": "tests/gpu/renderer.test.ts vacuum opacity cap oracle: with uniform phi = +5.0 V across a half-Vacuum / half-Silicon scene and voltageMap enabled (R = 3), the vacuum cell red-channel delta above base is less than 0.55x the Silicon red-channel delta (measured 58 / 139 = 0.417x vs ~1.0x when uncapped)."
+    },
+    {
+      "id": "U3",
+      "targetFile": "src/webgpu/wgsl/renderShaders.ts",
+      "targetTest": "tests/gpu/renderer.test.ts",
+      "archetype": "dopant-glyph-zoom-gate",
+      "originalSnippet": "    let showGlyph = renderParams.zoomRel >= 2.5;",
+      "mutatedSnippet": "    let showGlyph = renderParams.zoomRel >= 100.0;",
+      "failureMode": "WGSL_RENDER_PARTICLES fsParticle suppresses fixed Donor (+) and Acceptor (-) charge polarity glyphs even when zoomed closely into a junction (zoomRel >= 2.5), preventing students from inspecting individual dopant polarities on close-up views.",
+      "analyticalOracle": "tests/gpu/renderer.test.ts dopant glyph zoom gate oracle (inside withValidationScope + expectPositiveNorm): holding camera fixed and varying only opts.zoomRel = 3.0 vs 1.0 on depleted Donor ions produces a measurable luminance/RGB delta (> 100 across the donor strip, PoC measured 246) from the bright +/- glyph bars, while zoomRel = 1.0 still satisfies PHYS-4 D3 ratioRed > 1.8."
+    },
+    {
+      "id": "U4",
+      "targetFile": "src/webgpu/wgsl/renderShaders.ts",
+      "targetTest": "tests/gpu/renderer.test.ts",
+      "archetype": "efield-conductor-site-cull",
+      "originalSnippet": "    let isConductorSite = siteMat == 1 || siteMat == 6 || siteMat == 7 || (siteMat == 8 && params.switchOpen == 0u);\n    if (isConductorSite) {\n      return degenerateVector();\n    }",
+      "mutatedSnippet": "    let isConductorSite = siteMat == 99;\n    if (isConductorSite) {\n      return degenerateVector();\n    }",
+      "failureMode": "WGSL_RENDER_VECTORS vsVectors stops culling E-field arrows on Metal, PSU contact, and closed-Switch sites, cluttering conductor interiors with yellow arrows on top of drifting electrons.",
+      "analyticalOracle": "tests/gpu/renderer.test.ts E-field culling oracle: on a half-Metal / half-Vacuum scene with uniform strong Ex = 2.0, electricField rendering produces 0 yellow arrow pixels inside the Metal half and > 15 yellow arrow pixels in the Vacuum half (and 0 yellow arrow pixels in Vacuum under sub-threshold Ex = 0.005)."
+    },
+    {
+      "id": "U5",
+      "targetFile": "src/webgpu/wgsl/renderShaders.ts",
+      "targetTest": "tests/gpu/renderer.test.ts",
+      "archetype": "thermal-scaled-electron-tail-threshold",
+      "originalSnippet": "    let tailThreshold = 1.25 * vTh;",
+      "mutatedSnippet": "    let tailThreshold = 12.5 * vTh;",
+      "failureMode": "WGSL_RENDER_PARTICLES vsElectrons raises the free-electron velocity comet threshold 10x above thermal speed, suppressing cyan directional drift tails even for rapidly drifting electrons.",
+      "analyticalOracle": "tests/gpu/renderer.test.ts cyan comet tail oracle (inside withValidationScope + expectPositiveNorm): rendering a single free electron on a 240x240 viewport at T = 0.25 with fast drift vx = 2.4 vs sub-thermal vx = 0.1 produces cyanWakeDeltaPixels >= 8 strictly inside the trailing wake behind the head (x < pos.x - headRadius)."
+    },
+    {
+      "id": "U6",
+      "targetFile": "src/webgpu/hoverTelemetry.ts",
+      "targetTest": "tests/gpu/hover-telemetry.test.ts",
+      "archetype": "hover-telemetry-cell-center-coords",
+      "originalSnippet": "      this.paramsF32[0] = ci + 0.5;\n      this.paramsF32[1] = cj + 0.5;",
+      "mutatedSnippet": "      this.paramsF32[0] = 0.0;\n      this.paramsF32[1] = 0.0;",
+      "failureMode": "GpuHoverSampler.poll uploads origin (0, 0) instead of hovered cell center (ci + 0.5, cj + 0.5), causing live GPU hover telemetry to report boundary phi and |E| regardless of cursor position.",
+      "analyticalOracle": "tests/gpu/hover-telemetry.test.ts Dawn oracle: on a linear potential phi(x,y) = 2x - 1.5y + 4 and uniform E = (-2, 1.5), GpuHoverSampler.flush({ i: 7, j: 4 }) returns phi = 12.25 (+/- 1e-4) and eMag = 2.50 (+/- 1e-4), poll(null) returns null with zero dispatches, and async poll({ i: 9, j: 6 }) updates getCached() to phi = 13.25."
+    },
+    {
+      "id": "U7",
+      "targetFile": "src/ui/app.ts",
+      "targetTest": "tests/ui/ux2-hierarchy.test.ts",
+      "archetype": "live-hover-status-bar-formatting",
+      "originalSnippet": "      if (\n        liveSample &&\n        liveSample.i === cell.i &&\n        liveSample.j === cell.j &&\n        Number.isFinite(liveSample.phi) &&\n        Number.isFinite(liveSample.eMag)\n      ) {",
+      "mutatedSnippet": "      if (\n        liveSample &&\n        liveSample.i === cell.i + 1 &&\n        liveSample.j === cell.j &&\n        Number.isFinite(liveSample.phi) &&\n        Number.isFinite(liveSample.eMag)\n      ) {",
+      "failureMode": "BrowserApp.updateHoverStatusBar rejects live GPU hover samples whose (i, j) match the hovered cell, dropping live phi and |E| readouts from #status-bar even when GpuHoverSampler provides valid GPU readings.",
+      "analyticalOracle": "tests/ui/ux2-hierarchy.test.ts live hover telemetry oracle: calling updateHoverStatusBar({ i: 35, j: 26 }, doc, { i: 35, j: 26, phi: 0.52, eMag: 0.15, seq: 1 }) in GPU mode returns and renders the exact full string ending in ' · φ = +0.52 V · |E| = 0.15 V/cell' with exactly one 'φ =' occurrence (never duplicating host CPU telemetry), whereas mismatched, null, or out-of-scene cells omit dead 'φ = — V' placeholders and non-GPU mode preserves legacy host telemetry."
+    },
+    {
+      "id": "U8",
+      "targetFile": "src/ui/app.ts",
+      "targetTest": "tests/ui/ux2-hierarchy.test.ts",
+      "archetype": "sync-grid-badges-dynamic-dims",
+      "originalSnippet": "  const dimsText = `${session.scene.width}×${session.scene.height}`;\n  const presetVal = `${session.scene.width}x${session.scene.height}`;",
+      "mutatedSnippet": "  const dimsText = '64×36';\n  const presetVal = `${session.scene.width}x${session.scene.height}`;",
+      "failureMode": "syncGridBadges hardcodes stale '64×36' into #top-grid-badge and #grid-badge-label instead of displaying the active scene's width×height dimensions (such as 70×40, 112×64, or custom 32×20).",
+      "analyticalOracle": "tests/ui/ux2-hierarchy.test.ts Fold A syncGridBadges oracle: syncGridBadges updates #top-grid-badge and #grid-badge-label to '70×40', '112×64', and custom '32×20' while syncing #grid-size-select to matching presets or clean custom state."
+    }
+  ]
+}
