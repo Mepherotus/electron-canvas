@@ -1,7 +1,7 @@
 ## Phase `SCI-1`: Scientific Transparency, Lesson Language & Comment Sweep
 
 * **Phase ID:** `SCI-1`
-* **Status:** BLOCKED (6C)
+* **Status:** READY
 * **Release:** v2.1
 * **Roadmap:** Scientific language calibration, PIC scaling table, and model-boundary transparency
 * **Depends On (Upstream):** `6C`
@@ -33,3 +33,4 @@
 * **Missing Information / TODOs:**
   * **Checkpoint `SCI-1-1`:** Run Elephant Code-Fit Pass after `6C` lands (including reviewing `L10` MOSFET copy) before Goldfish review.
   * **Goldfish Focus:** G1, G2, G3, G4, G5 — verify zero physics/logic regressions, test-pin compliance (`lessons.test.ts`, `strings.test.ts`, `app.test.ts`), and scientific accuracy of every updated explanation.
+  * **[Handoff Note]:** 6C completed: 44 storyboard steps across 11 guided lessons including L10 f9-mosfet-transistor 70x40 G0_planar_8ion 4-step storyboard; 44 callout bodyHtml strings are sanitizeInlineHtml byte-identical; shortLabels stay <= 24 chars with no << or >>.

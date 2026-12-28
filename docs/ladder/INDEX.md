@@ -60,7 +60,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **14** | **`FIX-5F`** | `DONE` | Voltmeter Branch & Quadrature Parity — Canonical Closed-Switch Predicate & Shared Sample Count | `VER-5F` | `PARITY-1`, `PHYS-1C`, `7A` | Gemini 4 Argon or Gemini 3.1 Pro | `Normal` | `High` |
 | **15** | **`TOOLS-1`** | `DONE` | Reusable CDP Visual Check Helper | `HOTFIX-2` | `UX-2`, `7A` | Gemini Argon | `Normal` | `Medium` |
 | **16** | **`SEC-1`** | `DONE` | Runtime Resilience, HTML Sanitization & Payload Bounds | `PHYS-4` | `6C`, `UX-2`, `UX-4`, `6E`, `PHYS-5`, `PERF-2` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **17** | **`SCI-1`** | `BLOCKED` | Scientific Transparency, Lesson Language & Comment Sweep | `6C` | `UX-2`, `UX-4`, `6E`, `DOCS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **17** | **`SCI-1`** | `READY` | Scientific Transparency, Lesson Language & Comment Sweep | `6C` | `UX-2`, `UX-4`, `6E`, `DOCS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **18** | **`PERF-2`** | `DONE` | Browser Frame-Loop Zero-Alloc Scope, Topology Cache & GPU Backpressure | `SEC-1` | `6C`, `UX-2` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **19** | **`UX-2`** | `BLOCKED` | Canvas Visual Hierarchy (Visual Review) | `6A`, `HOTFIX-1`, `TOOLS-1`, `7A`, `SEC-1`, `6C`, `SCI-1`, `PERF-2` | `UX-3`, `UX-4`, `DOCS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **20** | **`PARITY-1`** | `DONE` | Test/App Measurement Parity — Storyboard Replay Harness, GPU Warmup Sync, HUD Readout Fixes & Lesson-Regime Feasibility | `6A`, `HOTFIX-1`, `FIX-5F` | `6.0`, `6B`, `PHYS-1A`, `PHYS-1C`, `PHYS-2A`, `7A`, `PHYS-0C`, `UX-1`, `6A-R`, `UX-0`, `HOTFIX-3`, `PERF-1`, `GPU-ONLY-1` | Gemini Argon | `Normal` | `High` |
@@ -88,7 +88,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **42** | **`6B`** | `DONE` | Curriculum Block B: Semiconductors, Doping & PN Diode (`Lessons L06–L08`) | `5A`–`5F`, `6A`, `PARITY-1`, `HOTFIX-1`, `GPU-ONLY-7`, `PHYS-3` | `6C`, `6D`, `REL-0`, `PHYS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **43** | **`PHYS-4`** | `DONE` | Reverse-Bias PN Diode Depletion Visualization, Sublattice Band Filtering & Polarity UX | `PHYS-3`, `6B`, `UX-1`, `7A` | `6C`, `8.1`, `SEC-1`, `PHYS-5` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **44** | **`PHYS-5`** | `DONE` | MOSFET Surface-Channel Barrier Coupling, Depletion Balance & Telescoping Crossing Counters | `PHYS-4`, `SEC-1` | `6C`, `8.1` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **45** | **`6C`** | `IN_PROGRESS` | Curriculum Block C: MOSFET (`Lesson L10`) | `5A`–`5F`, `6B`, `PHYS-3`, `PHYS-4`, `SEC-1`, `PHYS-5`, `PERF-2` | `SCI-1`, `UX-2`, `8.1` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **45** | **`6C`** | `DONE` | Curriculum Block C: MOSFET (`Lesson L10`) | `5A`–`5F`, `6B`, `PHYS-3`, `PHYS-4`, `SEC-1`, `PHYS-5`, `PERF-2` | `SCI-1`, `UX-2`, `8.1` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **46** | **`6D`** | `DONE` | Curriculum Block D: RC Filters (`Lessons L12–L13`) | `5A`–`5F`, `6.0`, `6A`, `6B`, `PHYS-3` | `7A`, `REL-0` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **47** | **`TOOLS-4`** | `DONE` | Long-Running Intel Browser (`browser:up` / `browser:down`), Goldfish Guard Scope & Live Quota Sync | `TOOLS-2` | `UX-0` | Gemini 4 Hydrogen | `Normal` | `Extra` |
 | **48** | **`UX-0`** | `DONE` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1`, `TOOLS-4`, `PHYS-3` | `UX-1`, `7A` | Gemini Helium | `Normal` | `XHigh` |

@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 2,
+  "runner": 3,
+  "mutantsSpec": "docs/audits/6C-mutants.json",
+  "mutantsSha256": "83f95fc39d08cf66dddd2a8e2706e3da84346fcc72e652e4e60ce4bc42b00222",
+  "gitHead": "dc5381d22c91d530b8a6470192201ee831479931",
+  "updatedAt": "2026-12-28T03:29:59.324Z",
+  "srcTreeClean": true,
+  "stages": {
+    "baseline": {
+      "timestamp": "2026-12-28T03:29:39.627Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 7,
+        "KILLED": 7,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "C1",
+          "archetype": "mosfet-pwell-sparse-acceptor-channel-clearance",
+          "targetFile": "src/ui/experiments.ts",
+          "targetTest": "tests/ui/experiments.test.ts",
+          "diffHash": "198f449e9ff7",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: P-Well ion (31, 19): expected 3 to be 5 // Object.is equality | at tests/ui/experiments.test.ts:761:50 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2870
+        },
+        {
+          "id": "C2",
+          "archetype": "mosfet-2cell-gate-oxide-insulation",
+          "targetFile": "src/ui/experiments.ts",
+          "targetTest": "tests/ui/experiments.test.ts",
+          "diffHash": "dec1360eab1c",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: gate oxide (28, 26): expected +0 to be 2 // Object.is equality | at tests/ui/experiments.test.ts:781:53 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2961
+        },
+        {
+          "id": "C3",
+          "archetype": "mosfet-band-and-xy-probe-ordering",
+          "targetFile": "src/ui/experiments.ts",
+          "targetTest": "tests/ui/experiments.test.ts",
+          "diffHash": "a9ef6334e0c5",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected [ { id: 'v-gs', …(6) }, …(2) ] to deeply equal [ { id: 'v-channel', …(6) }, …(2) ] | at tests/ui/experiments.test.ts:801:34 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2813
+        },
+        {
+          "id": "C4",
+          "archetype": "mosfet-storyboard-gate-bias-and-xy-dock",
+          "targetFile": "src/ui/experiments.ts",
+          "targetTest": "tests/ui/experiments.test.ts",
+          "diffHash": "47991e4ba77a",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected [ +0, 2, 7, +0 ] to deeply equal [ +0, 2, 7, 7 ] | at tests/ui/experiments.test.ts:810:53 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2827
+        },
+        {
+          "id": "C5",
+          "archetype": "mosfet-stamp-planar-pwell-channel-isolation",
+          "targetFile": "src/ui/painter.ts",
+          "targetTest": "tests/ui/painter.test.ts",
+          "diffHash": "04455a9b693b",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: mosfet core (31, 19): expected 3 to be 5 // Object.is equality | at tests/ui/painter.test.ts:590:55 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1511
+        },
+        {
+          "id": "C6",
+          "archetype": "mosfet-stamp-insulated-gate-clearance",
+          "targetFile": "src/ui/painter.ts",
+          "targetTest": "tests/ui/painter.test.ts",
+          "diffHash": "78393dfdc7d8",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: mosfet core (28, 26): expected +0 to be 2 // Object.is equality | at tests/ui/painter.test.ts:590:55 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1550
+        },
+        {
+          "id": "C7",
+          "archetype": "mosfet-stamp-substrate-vacuum-clearance",
+          "targetFile": "src/ui/painter.ts",
+          "targetTest": "tests/ui/painter.test.ts",
+          "diffHash": "175e1897ccc8",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: stamped footprint (34, 16): expected 3 to be +0 // Object.is equality | at tests/ui/painter.test.ts:614:60 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1510
+        }
+      ]
+    },
+    "hardened": {
+      "timestamp": "2026-12-28T03:29:59.324Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 7,
+        "KILLED": 7,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "C1",
+          "archetype": "mosfet-pwell-sparse-acceptor-channel-clearance",
+          "targetFile": "src/ui/experiments.ts",
+          "targetTest": "tests/ui/experiments.test.ts",
+          "diffHash": "198f449e9ff7",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: P-Well ion (31, 19): expected 3 to be 5 // Object.is equality | at tests/ui/experiments.test.ts:761:50 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4416
+        },
+        {
+          "id": "C2",
+          "archetype": "mosfet-2cell-gate-oxide-insulation",
+          "targetFile": "src/ui/experiments.ts",
+          "targetTest": "tests/ui/experiments.test.ts",
+          "diffHash": "dec1360eab1c",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: gate oxide (28, 26): expected +0 to be 2 // Object.is equality | at tests/ui/experiments.test.ts:781:53 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4368
+        },
+        {
+          "id": "C3",
+          "archetype": "mosfet-band-and-xy-probe-ordering",
+          "targetFile": "src/ui/experiments.ts",
+          "targetTest": "tests/ui/experiments.test.ts",
+          "diffHash": "a9ef6334e0c5",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected [ { id: 'v-gs', …(6) }, …(2) ] to deeply equal [ { id: 'v-channel', …(6) }, …(2) ] | at tests/ui/experiments.test.ts:801:34 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4574
+        },
+        {
+          "id": "C4",
+          "archetype": "mosfet-storyboard-gate-bias-and-xy-dock",
+          "targetFile": "src/ui/experiments.ts",
+          "targetTest": "tests/ui/experiments.test.ts",
+          "diffHash": "47991e4ba77a",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected [ +0, 2, 7, +0 ] to deeply equal [ +0, 2, 7, 7 ] | at tests/ui/experiments.test.ts:810:53 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4326
+        },
+        {
+          "id": "C5",
+          "archetype": "mosfet-stamp-planar-pwell-channel-isolation",
+          "targetFile": "src/ui/painter.ts",
+          "targetTest": "tests/ui/painter.test.ts",
+          "diffHash": "04455a9b693b",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: mosfet core (31, 19): expected 3 to be 5 // Object.is equality | at tests/ui/painter.test.ts:590:55 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2025
+        },
+        {
+          "id": "C6",
+          "archetype": "mosfet-stamp-insulated-gate-clearance",
+          "targetFile": "src/ui/painter.ts",
+          "targetTest": "tests/ui/painter.test.ts",
+          "diffHash": "78393dfdc7d8",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: mosfet core (28, 26): expected +0 to be 2 // Object.is equality | at tests/ui/painter.test.ts:590:55 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2146
+        },
+        {
+          "id": "C7",
+          "archetype": "mosfet-stamp-substrate-vacuum-clearance",
+          "targetFile": "src/ui/painter.ts",
+          "targetTest": "tests/ui/painter.test.ts",
+          "diffHash": "175e1897ccc8",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: stamped footprint (34, 16): expected 3 to be +0 // Object.is equality | at tests/ui/painter.test.ts:614:60 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2126
+        }
+      ]
+    }
+  }
+}

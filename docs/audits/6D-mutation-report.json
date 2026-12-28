@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/6D-mutants.json",
   "mutantsSha256": "1a9cbb66f2a4f506f6751639bbcbb9c8d3b3ee4fdfab1c0599cc03b89954dc13",
-  "gitHead": "9191e20572e0bbdc4756fbad45767f0794e94b6e",
-  "updatedAt": "2026-12-26T20:01:06.410Z",
+  "gitHead": "dc5381d22c91d530b8a6470192201ee831479931",
+  "updatedAt": "2026-12-28T03:36:23.373Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -86,7 +86,7 @@
       ]
     },
     "hardened": {
-      "timestamp": "2026-12-26T20:01:06.410Z",
+      "timestamp": "2026-12-28T03:36:23.373Z",
       "typecheckRan": true,
       "counts": {
         "total": 6,
@@ -104,7 +104,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 4096 to be 8192 // Object.is equality | at tests/ui/probes.test.ts:1099:41 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2609
+          "durationMs": 2249
         },
         {
           "id": "D2",
@@ -115,7 +115,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 64 to be 512 // Object.is equality | at tests/ui/storyboard.test.ts:334:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 5761
+          "durationMs": 5316
         },
         {
           "id": "D3",
@@ -126,7 +126,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 512 to be 64 // Object.is equality | at tests/ui/storyboard.test.ts:319:36 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 5864
+          "durationMs": 5295
         },
         {
           "id": "D4",
@@ -137,7 +137,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected { Object (v, presetId, ...) } to be null | at tests/ui/share.test.ts:902:11 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 3505
+          "durationMs": 3305
         },
         {
           "id": "D5",
@@ -147,8 +147,8 @@
           "diffHash": "bc3c0b9306a5",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected [ …(2) ] to deeply equal [ …(2) ] | at tests/ui/experiments.test.ts:784:20 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 3517
+          "failingAssertion": "AssertionError: expected [ …(2) ] to deeply equal [ …(2) ] | at tests/ui/experiments.test.ts:865:20 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3149
         },
         {
           "id": "D6",
@@ -158,8 +158,8 @@
           "diffHash": "e83f89309aef",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected +0 to be 96 // Object.is equality | at tests/ui/experiments.test.ts:845:30 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2975
+          "failingAssertion": "AssertionError: expected +0 to be 96 // Object.is equality | at tests/ui/experiments.test.ts:926:30 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2561
         }
       ]
     }
