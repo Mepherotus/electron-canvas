@@ -4,7 +4,7 @@
  * @scope
  * - `attachWorkspaceEvents`, `WorkspaceEventsController`, `WorkspaceEventsOptions`, and `ArbiterMode` managing canvas-level interaction.
  * - 6-tier `PointerArbiter` state machine (`IDLE`, `PINCH`, `PAN`, `DRAG_PROBE`, `PRESS_PENDING`, `STROKE`, `EYEDROPPER`) on the simulation canvas.
- * - Multi-touch pinch-to-zoom tracking and mouse wheel zoom coordination via `ViewportCamera`.
+ * - Multi-touch pinch-to-zoom tracking with pinch stroke-test cancellation, touch-deferred stamp/guided-element commits, probe-drag persistence on pinch, 3rd-touch guards, and mouse wheel zoom coordination via `ViewportCamera`.
  * - Freehand pen, Shift-orthogonal pen, filled box, Manhattan L-wire, hollow inductor loop, and device stamp painting with live material updates on the WebGPU engine (`getGpuEngine`) and undo snapshot triggers on `SimulationSession`.
  * - Probe handle hit-testing and dragging with zoom-aware 24 CSS px hit radius (`getProbeHitRadiusSites`).
  * - Canvas cursor resolution (`resolveCanvasCursor`).
@@ -18,6 +18,9 @@
  * - WHEN a pointerdown event occurs on the canvas, THE PointerArbiter SHALL resolve interaction priority strictly in order: (1) Pinch/Pan (`activeTouches.size === 2`, middle button, or `Space + left-drag`), (2) Probe handle drag (`DRAG_PROBE`), (3) Switch/PSU `PRESS_PENDING` (`< 4 px` travel and `< 300 ms` hold on pointerup toggles switch or selects electrode; `>= 4 px` drag demotes to `STROKE`), (4) Guided-lesson lock (`allowBrushes().length === 0` falls back to `PAN`), (5) Active CAD tool (`pen | box | wire | loop | stamp`), (6) Eyedropper (`Alt + Left-click` or `KeyI + Left-click`) and right-click Eraser.
  * - WHEN `Shift + Left-drag` or `Alt + Left-click` occurs on the canvas, THE PointerArbiter SHALL never pan the camera; `Shift` locks orthogonal pen axes, constrains square boxes, or flips wire elbows, and `Alt` invokes the material Eyedropper.
  * - WHEN `Escape` or `pointercancel` occurs during an active stroke or preview, THE PointerArbiter SHALL revert uncommitted scene modifications via `session.cancelStroke()`, clear ghost previews, and return to `IDLE` without pushing an undo snapshot.
+ * - WHEN a second touch enters `PINCH` during an active pen stroke, drag-probe, or press-pending element, THE workspaceEvents module SHALL cancel the uncommitted stroke via `cancelActiveStroke()` (restoring materials, zero undo entries, and pre-stroke `session.running`/`sceneDirtyForRebuild`), clear `activeProbeHandle`/`activePointerId` and persist/update UI if a probe drag was interrupted, retain `mode === 'PINCH'` until `activeTouches.size === 0`, and ignore 3rd+ touches.
+ * - WHEN `e.pointerType === 'touch'` starts a stamp or guided-lock Switch/PSU electrode press, THE workspaceEvents module SHALL defer the `onPaintStamp`/`onSiteInteract` commit to `pointerup` under the `< 4 px` travel / `< 300 ms` rule so a second touch cancels in `PINCH` with zero undo push.
+ * - WHEN two touch pointers spread during `PINCH`, THE workspaceEvents module SHALL scale camera zoom by `dist / initialPinchDist` around the pinch midpoint without mutating scene materials, while single-touch probe drags within `24 CSS px` move probes without panning the camera.
  * - WHEN a probe drag or a scene-modifying stroke (`pen | box | wire | loop | stamp`) finishes on `pointerup`, THE workspaceEvents module SHALL persist the session via `persistSession(session)` (or `options.saveStorageState`).
  * - WHEN wheel events fire on the canvas, THE workspaceEvents module SHALL calculate `wheelZoomFactor` with `preventDefault()` and scale camera zoom around the cursor world position.
  * - WHEN pointer hover or PRESS_PENDING hit-testing calls `hitTestElectrode`, THE workspaceEvents module SHALL pass the memoized `discoverElectrodesCached(scene, sceneVersion).electrodeIdOfSite` map instead of rescanning electrodes.
@@ -139,6 +142,9 @@ interface PressPendingState {
   timeMs: number;
   isSwitch: boolean;
   electrodeId: number;
+  guidedTouch?: boolean;
+  worldX?: number;
+  worldY?: number;
 }
 
 /**
@@ -164,6 +170,9 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
   let pressPending: PressPendingState | null = null;
   let penStartCell: { x: number; y: number } | null = null;
   let penLockAxis: 'x' | 'y' | null = null;
+  let preStrokeRunning = false;
+  let preStrokeDirty = false;
+  let pendingTouchStamp = false;
   let rightClickSavedBrush: BrushTool | null = null;
   let rightClickSavedMode: PaintMode | null = null;
 
@@ -213,6 +222,8 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
         if (gpu) {
           gpu.updateSiteMaterials(session.scene.materials);
         }
+        if (!preStrokeDirty) session.sceneDirtyForRebuild = false;
+        if (preStrokeRunning) session.running = true;
       }
       boxStart = null;
       boxPreview = null;
@@ -221,6 +232,7 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
     }
     restoreRightClickOverrides();
     pressPending = null;
+    pendingTouchStamp = false;
     isPointerDown = false;
     isPanning = false;
     activePointerId = -1;
@@ -252,6 +264,7 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
     activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     // Tier 1a: Multi-touch Pinch-to-Zoom
+    const wasDraggingProbeOnPinch = mode === 'DRAG_PROBE' && activeProbeHandle !== null;
     if (activeTouches.size === 2) {
       if (mode === 'STROKE' || mode === 'PRESS_PENDING') {
         cancelActiveStroke();
@@ -260,8 +273,21 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
       mode = 'PINCH';
       isPanning = false;
       isPointerDown = false;
+      activeProbeHandle = null;
+      activePointerId = -1;
       const points = Array.from(activeTouches.values());
       initialPinchDist = Math.hypot(points[0].x - points[1].x, points[0].y - points[1].y);
+      if (wasDraggingProbeOnPinch) {
+        if (options.saveStorageState) {
+          options.saveStorageState();
+        } else {
+          persistSession(session);
+        }
+        options.updateUI();
+      }
+      return;
+    }
+    if (mode === 'PINCH' || activeTouches.size > 2) {
       return;
     }
 
@@ -313,6 +339,40 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
     // Tier 4: Guided-lesson lock (allowBrushes().length === 0)
     // Permits Switch click and PSU electrode click; otherwise pans the camera.
     if (session.allowBrushes().length === 0) {
+      if (
+        e.pointerType === 'touch' &&
+        e.button === 0 &&
+        session.selectedBrush !== 'eraser' &&
+        session.paintMode !== 'stamp'
+      ) {
+        const isSwitch = hitTestSwitch(session.scene, cell.i, cell.j);
+        const electrodeId = hitTestElectrode(
+          session.scene,
+          cell.i,
+          cell.j,
+          discoverElectrodesCached(session.scene, session.sceneVersion).electrodeIdOfSite,
+        );
+        if (isSwitch || electrodeId > 0) {
+          mode = 'PRESS_PENDING';
+          isPointerDown = true;
+          activePointerId = e.pointerId;
+          lastWorldPos = { x: world.x, y: world.y };
+          pressPending = {
+            screenX: e.clientX,
+            screenY: e.clientY,
+            cellI: cell.i,
+            cellJ: cell.j,
+            timeMs: performance.now(),
+            isSwitch,
+            electrodeId,
+            guidedTouch: true,
+            worldX: world.x,
+            worldY: world.y,
+          };
+          updateCanvasCursor();
+          return;
+        }
+      }
       const action = session.onSiteInteract(world.x, world.y, false);
       if (action === 'switch-toggled') {
         activeTouches.delete(e.pointerId);
@@ -398,8 +458,14 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
     isPointerDown = true;
     activePointerId = e.pointerId;
     lastWorldPos = { x: cell.i, y: cell.j };
+    pendingTouchStamp = false;
 
     if (session.paintMode === 'stamp') {
+      if (e.pointerType === 'touch') {
+        pendingTouchStamp = true;
+        updateCanvasCursor();
+        return;
+      }
       const changed = session.onPaintStamp(cell.i, cell.j, session.selectedStamp);
       if (changed) {
         const gpu = options.getGpuEngine?.();
@@ -425,6 +491,8 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
     }
 
     // Default: 'pen' mode
+    preStrokeRunning = session.running;
+    preStrokeDirty = session.sceneDirtyForRebuild;
     session.beginStroke();
     penStartCell = { x: cell.i, y: cell.j };
     penLockAxis = null;
@@ -544,6 +612,8 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
         updateCanvasCursor();
         return;
       } else {
+        preStrokeRunning = session.running;
+        preStrokeDirty = session.sceneDirtyForRebuild;
         session.beginStroke();
         penStartCell = startCell;
         penLockAxis = null;
@@ -639,7 +709,20 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
         lastWorldPos = null;
 
         if (travelPx < 4 && elapsedMs < 300) {
-          if (pending.isSwitch) {
+          if (pending.guidedTouch) {
+            const action = session.onSiteInteract(
+              pending.worldX ?? pending.cellI,
+              pending.worldY ?? pending.cellJ,
+              false,
+            );
+            if (action === 'switch-toggled') {
+              options.syncGpuParams();
+              options.updateUI();
+            } else if (action === 'electrode-selected') {
+              options.syncPopoverToActiveElectrode();
+              options.updateUI();
+            }
+          } else if (pending.isSwitch) {
             session.setSwitchOpen(!session.scene.switchOpen);
             options.syncGpuParams();
             options.updateUI();
@@ -707,6 +790,17 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
           options.updateUI();
         } else if (session.paintMode === 'pen') {
           session.endStroke();
+        } else if (session.paintMode === 'stamp' && pendingTouchStamp) {
+          const stampI = lastWorldPos ? Math.round(lastWorldPos.x) : cell.i;
+          const stampJ = lastWorldPos ? Math.round(lastWorldPos.y) : cell.j;
+          const changed = session.onPaintStamp(stampI, stampJ, session.selectedStamp);
+          if (changed) {
+            const gpu = options.getGpuEngine?.();
+            if (gpu) {
+              gpu.updateSiteMaterials(session.scene.materials);
+            }
+            options.updateUI();
+          }
         }
       }
 
@@ -717,6 +811,7 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
       lastWorldPos = null;
       penStartCell = null;
       penLockAxis = null;
+      pendingTouchStamp = false;
       mode = 'IDLE';
 
       updateCanvasCursor();
@@ -748,9 +843,6 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
       updateCanvasCursor();
     } else if (activeTouches.size < 2) {
       initialPinchDist = 0;
-      if (mode === 'PINCH') {
-        mode = 'IDLE';
-      }
     }
   };
 
@@ -764,6 +856,8 @@ export function attachWorkspaceEvents(options: WorkspaceEventsOptions): Workspac
       initialPinchDist = 0;
       mode = 'IDLE';
       updateCanvasCursor();
+    } else if (activeTouches.size < 2) {
+      initialPinchDist = 0;
     }
   };
 

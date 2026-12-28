@@ -40,7 +40,11 @@ interface FakeHarnessOptions {
   evaluateHandler?: (
     expression: string,
     params: Record<string, unknown>,
-    ctx: { currentUrl: string; setCurrentUrl: (url: string) => void },
+    ctx: {
+      currentUrl: string;
+      setCurrentUrl: (url: string) => void;
+      viewport?: { width: number; height: number };
+    },
   ) => unknown;
 }
 
@@ -55,12 +59,16 @@ function createFakeTransport(opts: FakeHarnessOptions = {}) {
   let nowMs = 1000;
   const clockStep = opts.clockStepMs ?? 100;
   let currentUrl = 'about:blank';
+  const viewport = { width: 1920, height: 1080 };
   const evaluateCtx = {
     get currentUrl() {
       return currentUrl;
     },
     setCurrentUrl(url: string) {
       currentUrl = url;
+    },
+    get viewport() {
+      return viewport;
     },
   };
 
@@ -82,6 +90,8 @@ function createFakeTransport(opts: FakeHarnessOptions = {}) {
       } else if (method === 'Runtime.evaluate') {
         steps.push('CDP Runtime.evaluate');
       } else if (method === 'Emulation.setDeviceMetricsOverride') {
+        viewport.width = Number(params.width) || 1920;
+        viewport.height = Number(params.height) || 1080;
         steps.push(`CDP Emulation.setDeviceMetricsOverride ${String(params.width)}x${String(params.height)}`);
       } else if (method === 'Page.captureScreenshot') {
         steps.push(`CDP Page.captureScreenshot ${String(params.format ?? 'png')}`);
@@ -620,7 +630,9 @@ describe('cdp-visual-check: on-demand session and server management in runCli', 
 
 
 describe('cdp-visual-check: --audit-layout checks and JSON output', () => {
-  it('runs the desktop audit matrix, writes <label>-audit.json, and reports ok', async () => {
+  function createAuditEvaluateHandler(
+    opts: { failBandT1?: boolean; failVisibleHidden?: boolean } = {},
+  ) {
     const presetHashes: Record<string, string> = {
       'f2-field-before-flow': 'a1b2c3d4',
       'f4-capacitor': 'a1b2c3d5',
@@ -631,28 +643,15 @@ describe('cdp-visual-check: --audit-layout checks and JSON output', () => {
     };
     let currentPreset = 'f2-field-before-flow';
     let diffState = 'pristine';
-    const handler = (expression: string): unknown => {
+    let stepIndex = 0;
+
+    const handler = (
+      expression: string,
+      ctx?: { viewport?: { width: number; height: number } },
+    ): unknown => {
+      const vpWidth = ctx?.viewport?.width ?? 1920;
       if (expression.includes('const optionCount')) return undefined;
-      if (expression === 'location.href' || expression.includes('readyState: document.readyState')) {
-        return undefined;
-      }
-      if (expression.includes('location.href ===') || expression.includes("({ href: location.href, readyState: document.readyState })")) {
-        return undefined;
-      }
-      if (expression.includes('({ href: location.href, readyState: document.readyState })')) {
-        return undefined;
-      }
-      if (expression.includes('const badge = document.getElementById(\'canvas-diff-badge\');')) {
-        return {
-          diffState,
-          badgeHidden: diffState === 'pristine',
-          selectWidth: 140,
-          barHeight: 44,
-          childCount: 3,
-          overlaps: [],
-          contained: true,
-        };
-      }
+      if (expression.includes('readyState: document.readyState')) return undefined;
       if (expression === "document.documentElement.dataset.presetHash || ''") {
         return presetHashes[currentPreset];
       }
@@ -661,14 +660,23 @@ describe('cdp-visual-check: --audit-layout checks and JSON output', () => {
         if (m) currentPreset = JSON.parse(m[1]);
         return true;
       }
-      if (expression.includes('preset: select && typeof select.value === \'string\'')) {
+      if (expression.includes("preset: select && typeof select.value === 'string'")) {
         return { preset: currentPreset, hash: presetHashes[currentPreset] };
       }
       if (expression.includes("fetch('/lessons/f2-field-before-flow.json')")) {
-        return { v: 1, presetId: 'f2-field-before-flow', title: '1. Field Before Flow (First Lesson)', scene: {}, layers: 0, probes: [] };
+        return {
+          v: 1,
+          presetId: 'f2-field-before-flow',
+          title: '1. Field Before Flow (First Lesson)',
+          scene: {},
+          layers: 0,
+          probes: [],
+        };
       }
-      if (expression.includes("localStorage.setItem(\"electron-canvas:experiment-state:v2\"")) {
-        const m = expression.match(/localStorage\.setItem\("electron-canvas:experiment-state:v2",\s*("(?:\\.|[^"\\])*")\)/);
+      if (expression.includes('localStorage.setItem("electron-canvas:experiment-state:v2"')) {
+        const m = expression.match(
+          /localStorage\.setItem\("electron-canvas:experiment-state:v2",\s*("(?:\\.|[^"\\])*")\)/,
+        );
         if (m) {
           const payload = JSON.parse(JSON.parse(m[1]));
           if (payload.presetHash === presetHashes['f2-field-before-flow']) diffState = 'edited';
@@ -677,13 +685,105 @@ describe('cdp-visual-check: --audit-layout checks and JSON output', () => {
         }
         return true;
       }
-      if (expression.includes("localStorage.removeItem(\"electron-canvas:experiment-state:v2\"")) {
+      if (expression.includes('localStorage.removeItem("electron-canvas:experiment-state:v2"')) {
         diffState = 'pristine';
         return true;
       }
+      if (expression.includes("localStorage.getItem('electron-canvas:experiment-state:v2')")) {
+        return { zoom: '184%', ax: 36.3, ay: 19.5, hasV1: true };
+      }
+      const clickMatch = /const el = document\.getElementById\("([^"]+)"\);/.exec(expression);
+      if (clickMatch && expression.includes('el.click();')) {
+        if (clickMatch[1] === 'btn-mobile-step-next') stepIndex = Math.min(3, stepIndex + 1);
+        if (clickMatch[1] === 'btn-mobile-step-prev') stepIndex = Math.max(0, stepIndex - 1);
+        return true;
+      }
+      if (expression.includes("bar.querySelectorAll('button, select')")) {
+        const barHeight = vpWidth <= 768 ? 48 : 44;
+        const visible = diffState !== 'pristine';
+        return {
+          diffState,
+          badgeHidden: diffState === 'pristine',
+          badgeVisible: visible,
+          badgeWidth: visible ? (vpWidth <= 768 ? 64 : 60) : 0,
+          badgeHeight: visible ? (vpWidth <= 768 ? 48 : 28) : 0,
+          selectWidth: vpWidth <= 768 ? 98 : 250,
+          barHeight,
+          childCount: visible ? 13 : 12,
+          controlCount: visible ? 13 : 12,
+          smallControlCount: 0,
+          smallControls: [],
+          overlaps: [],
+          contained: true,
+        };
+      }
       if (expression.includes('boot-loading-overlay')) return { appReady: true, bootHidden: true };
       if (expression.includes("getElementById('band-t1')")) {
-        return { present: true, height: 34, top: 48, bottom: 82 };
+        return {
+          present: true,
+          height: opts.failBandT1 ? 40 : 34,
+          top: 48,
+          bottom: opts.failBandT1 ? 88 : 82,
+        };
+      }
+      if (expression.includes("querySelectorAll('#teacher-drawer .drawer-tab')")) {
+        return {
+          barHeight: 48,
+          checked: 20,
+          offenders: [],
+          teacherOpen: true,
+          drawerTabs: [
+            { width: 64, height: 48 },
+            { width: 60, height: 48 },
+            { width: 52, height: 48 },
+          ],
+          closeDrawer: { width: 48, height: 48 },
+        };
+      }
+      if (expression.includes('visibleRows')) {
+        return { checked: 10, visibleRows: 10, offenders: [] };
+      }
+      if (expression.includes("const btnLeft = document.getElementById('btn-toggle-left-sidebar')")) {
+        return {
+          present: true,
+          centerWidth: 1024,
+          leftVisible: true,
+          rightVisible: true,
+          selectWidth: 142,
+          leftOpen: true,
+          leftCenterWidth: 1024,
+          leftScrim: true,
+          leftClosed: true,
+          leftScrimClosed: true,
+          rightOpen: true,
+          rightCenterWidth: 1024,
+          rightScrim: true,
+          rightClosed: true,
+          rightScrimClosed: true,
+          teacherOpen: true,
+          teacherPosition: 'fixed',
+          teacherCenterWidth: 1024,
+          teacherScrim: true,
+          teacherClosed: true,
+          teacherScrimClosed: true,
+          relocked: true,
+        };
+      }
+      if (expression.includes("const rightBtn = document.getElementById('btn-toggle-right-sidebar')")) {
+        return {
+          selectWidth: 150,
+          leftVisible: true,
+          rightVisible: true,
+          rightContained: true,
+          overflowVisible: true,
+          overflowContained: true,
+        };
+      }
+      if (
+        expression.includes("const btn = document.getElementById('btn-teacher-toggle');") &&
+        expression.includes("const center = document.getElementById('center-column');")
+      ) {
+        return { present: true, open: true, centerWidth: 736, closed: true };
       }
       if (expression.includes("getElementById('btn-dock-band')")) {
         return {
@@ -697,13 +797,127 @@ describe('cdp-visual-check: --audit-layout checks and JSON output', () => {
           labelsRestored: true,
         };
       }
-      if (expression.includes("getElementById('btn-teacher-toggle')")) {
-        return { present: true, open: true, centerWidth: 736, closed: true };
+      if (expression.includes("const selector = 'button, select, a[href]")) {
+        return { checked: 13, offenders: [] };
+      }
+      if (expression.includes("const tabBar = document.getElementById('mobile-tab-bar');")) {
+        return {
+          canvasWidth: 390,
+          canvasHeight: 686,
+          tabBarHeight: 56,
+          tabCount: 5,
+          brushesHidden: true,
+          stepBarVisible: true,
+          stepBarScrollWidth: 372,
+          stepBarClientWidth: 372,
+          stepLabel: '1/4 · 1. Thermal vs. Drift',
+          scopeCollapsed: true,
+          scopeHeaderScrollWidth: 390,
+          scopeHeaderClientWidth: 390,
+          innerHeight: 844,
+        };
+      }
+      if (expression.includes("const bar = document.getElementById('mobile-step-bar');")) {
+        return {
+          label:
+            stepIndex === 1
+              ? '2/4 · 2. Surface Charges'
+              : '1/4 · 1. Thermal vs. Drift',
+          scrollWidth: 372,
+          clientWidth: 372,
+        };
+      }
+      if (expression.includes("const header = document.getElementById('scope-header');")) {
+        return { collapsed: false, scrollWidth: 390, clientWidth: 390, height: 110 };
+      }
+      if (expression.includes('mobileOpen: Boolean(sheet') && expression.includes('scrimHidden: Boolean')) {
+        return { visible: false, mobileOpen: false, scrimHidden: true, ariaExpanded: 'false' };
+      }
+      const sheetTabMatch = /const tab = "(guide|params|layers|probes)";/.exec(expression);
+      if (sheetTabMatch) {
+        const tab = sheetTabMatch[1];
+        return {
+          height: 300,
+          width: 390,
+          display: 'flex',
+          overflowY: 'auto',
+          mobileOpen: true,
+          section: tab === 'guide' ? null : tab,
+          active: true,
+          ariaExpanded: 'true',
+          probesNoteVisible: tab === 'probes',
+          innerHeight: 844,
+        };
+      }
+      if (
+        expression.includes("const menu = document.getElementById('mobile-overflow-menu');") &&
+        expression.includes('smallItems')
+      ) {
+        return { visible: true, height: 300, itemCount: 6, smallCount: 0, smallItems: [] };
+      }
+      if (
+        expression.includes("const teacher = document.getElementById('teacher-drawer');") &&
+        expression.includes('teacherVisible')
+      ) {
+        return {
+          canvasWidth: 390,
+          canvasHeight: 686,
+          teacherVisible: true,
+          teacherPosition: 'fixed',
+          teacherHeight: 448,
+          teacherOverflowY: 'auto',
+          innerHeight: 844,
+          scrimVisible: true,
+        };
+      }
+      if (expression.includes('teacherHidden: Boolean')) {
+        return { teacherHidden: true, scrimHidden: true };
+      }
+      if (expression.includes("const tab = document.getElementById('tab-brushes');")) {
+        return { visible: true };
+      }
+      if (expression.includes("const panel = document.getElementById('panel-brushes');")) {
+        return {
+          height: 490,
+          width: 390,
+          display: 'flex',
+          overflowY: 'auto',
+          mobileOpen: true,
+          innerHeight: 844,
+        };
+      }
+      if (expression.includes('const wx = 23.5;')) {
+        return {
+          startX: 91,
+          startY: 398,
+          rect: { left: 0, top: 48, width: 390, height: 686 },
+          fitZoom: 9.05,
+        };
+      }
+      if (expression.includes("const pop = document.getElementById('psu-electrode-popover');")) {
+        return {
+          visible: true,
+          rect: { left: 8, top: 475, right: 382, bottom: 782, width: 374, height: 307 },
+          controlCount: 4,
+          small: [],
+        };
+      }
+      if (expression.includes('cx: rect.left + rect.width * 0.5')) {
+        return { cx: 195, cy: 391, zoom: '184%', diffState: 'pristine' };
+      }
+      if (expression.includes('(32.5 - 35)')) {
+        return { startX: 172, startY: 393, zoom: '184%' };
+      }
+      if (expression.includes("const zoomEl = document.getElementById('hud-zoom');")) {
+        return { zoom: '461%', diffState: 'pristine' };
       }
       if (expression.includes("querySelectorAll('[hidden]')")) {
-        return { visibleHiddenCount: 0, offenders: [] };
+        return {
+          visibleHiddenCount: opts.failVisibleHidden ? 1 : 0,
+          offenders: opts.failVisibleHidden ? ['#btn-edit-lesson'] : [],
+        };
       }
-      if (expression.includes("getElementById('panel-params')")) {
+      if (expression.includes("const params = document.getElementById('panel-params');")) {
         return {
           panelParams: { scrollWidth: 200, clientWidth: 200 },
           panelBrushes: { scrollWidth: 200, clientWidth: 200 },
@@ -713,24 +927,32 @@ describe('cdp-visual-check: --audit-layout checks and JSON output', () => {
         return { visibleCount: 4, maxOverflow: 0, offenders: [] };
       }
       if (expression.includes("text.includes('φ = — V')")) {
-        return { present: true, text: 'Grid 70×40 · Cell (—, —) · —', hasPhi: false, hasE: false };
+        return {
+          present: true,
+          text: 'Grid 70×40 · Cell (—, —) · —',
+          hasPhi: false,
+          hasE: false,
+        };
       }
       if (expression.includes("getElementById('guidance-banner')")) {
         return { present: true, overlapsProtect: '0' };
       }
-      if (expression.includes('location.href') && expression.includes('readyState')) {
-        return { href: (handler as unknown as { __href?: string }).__href ?? 'http://127.0.0.1:8124/', readyState: 'complete' };
+      if (expression.includes('const selectors = ')) {
+        return { checked: 4, offenders: [] };
       }
       return undefined;
     };
-    // Resolve navigation href polling from the transport's tracked URL.
-    const presetIds = Object.keys(presetHashes);
+    return { handler, presetIds: Object.keys(presetHashes) };
+  }
+
+  it('runs the 5-viewport audit matrix, writes <label>-audit.json, and reports ok', async () => {
+    const { handler, presetIds } = createAuditEvaluateHandler();
     const { transport, writtenFiles } = createFakeTransport({
       evaluateHandler: (expression, _params, ctx) => {
         if (expression.includes('readyState: document.readyState')) {
           return { href: ctx.currentUrl, readyState: 'complete' };
         }
-        return handler(expression);
+        return handler(expression, ctx);
       },
     });
 
@@ -738,8 +960,8 @@ describe('cdp-visual-check: --audit-layout checks and JSON output', () => {
       {
         auditLayout: true,
         presets: presetIds,
-        out: 'artifacts/visual/ux1',
-        label: 'ux1-test',
+        out: 'artifacts/visual/ux3',
+        label: 'ux3-test',
         timeoutMs: 5000,
       },
       transport,
@@ -750,11 +972,17 @@ describe('cdp-visual-check: --audit-layout checks and JSON output', () => {
     expect(result.audit!.ok).toBe(true);
     expect(AUDIT_LAYOUT_VIEWPORTS).toEqual([
       { width: 1920, height: 1080 },
+      { width: 1366, height: 768 },
       { width: 1280, height: 720 },
+      { width: 1024, height: 768 },
+      { width: 390, height: 844 },
     ]);
     expect(result.audit!.viewports).toEqual([
       { width: 1920, height: 1080 },
+      { width: 1366, height: 768 },
       { width: 1280, height: 720 },
+      { width: 1024, height: 768 },
+      { width: 390, height: 844 },
     ]);
     const ids = new Set(result.audit!.checks.map((c) => c.id));
     for (const id of [
@@ -768,60 +996,59 @@ describe('cdp-visual-check: --audit-layout checks and JSON output', () => {
       'mid-desktop-teacher-overlay',
       'callout-no-circuit-overlap',
       'no-gpu-status-placeholder',
+      'no-text-clipping',
+      'tablet-overlay-drawers',
+      'phone-layout-and-touch',
+      'mobile-touch-gestures',
     ]) {
       expect(ids.has(id), id).toBe(true);
     }
+    expect(
+      result.audit!.checks.some(
+        (c) => c.id === 'phone-layout-and-touch' && c.preset === 'f2-field-before-flow',
+      ),
+    ).toBe(true);
+    expect(
+      result.audit!.checks.some(
+        (c) => c.id === 'phone-layout-and-touch' && c.preset === 'f4-capacitor',
+      ),
+    ).toBe(true);
+    expect(
+      result.audit!.checks.some(
+        (c) => c.id === 'mobile-touch-gestures' && c.preset === 'f4-capacitor',
+      ),
+    ).toBe(true);
     expect(result.audit!.checks.every((c) => c.pass)).toBe(true);
     expect(result.screenshots).toEqual([
-      'artifacts/visual/ux1/ux1-test-1920x1080.png',
-      'artifacts/visual/ux1/ux1-test-1280x720.png',
+      'artifacts/visual/ux3/ux3-test-1920x1080.png',
+      'artifacts/visual/ux3/ux3-test-1366x768.png',
+      'artifacts/visual/ux3/ux3-test-1280x720.png',
+      'artifacts/visual/ux3/ux3-test-1024x768.png',
+      'artifacts/visual/ux3/ux3-test-390x844.png',
     ]);
-    expect(writtenFiles.has('artifacts/visual/ux1/ux1-test-audit.json')).toBe(true);
+    expect(writtenFiles.has('artifacts/visual/ux3/ux3-test-audit.json')).toBe(true);
     const writtenAudit = JSON.parse(
-      writtenFiles.get('artifacts/visual/ux1/ux1-test-audit.json')!.toString('utf8'),
+      writtenFiles.get('artifacts/visual/ux3/ux3-test-audit.json')!.toString('utf8'),
     );
     expect(writtenAudit.ok).toBe(true);
     expect(writtenAudit.checks.length).toBe(result.audit!.checks.length);
   });
 
   it('reports ok: false and exits non-zero when any audit check fails', async () => {
+    const { handler, presetIds } = createAuditEvaluateHandler({
+      failBandT1: true,
+      failVisibleHidden: true,
+    });
     const { transport } = createFakeTransport({
       evaluateHandler: (expression, _params, ctx) => {
-        if (expression.includes('const optionCount')) return undefined;
         if (expression.includes('readyState: document.readyState')) {
           return { href: ctx.currentUrl, readyState: 'complete' };
         }
-        if (expression === 'location.href') return undefined;
-        if (expression.includes('boot-loading-overlay')) return { appReady: true, bootHidden: true };
-        if (expression.includes("getElementById('band-t1')")) {
-          return { present: true, height: 40, top: 48, bottom: 88 };
-        }
-        if (expression.includes("getElementById('btn-dock-scope')")) return { present: true };
-        if (expression.includes("querySelectorAll('[hidden]')")) return { visibleHiddenCount: 1, offenders: ['#btn-edit-lesson'] };
-        if (expression.includes("getElementById('panel-params')")) return { panelParams: { scrollWidth: 200, clientWidth: 200 }, panelBrushes: { scrollWidth: 200, clientWidth: 200 } };
-        if (expression.includes("querySelectorAll('.step-pill')")) return { visibleCount: 4, maxOverflow: 0, offenders: [] };
-        if (expression.includes("text.includes('φ = — V')")) return { present: true, text: '', hasPhi: false, hasE: false };
-        if (expression.includes('select.dispatchEvent')) {
-          const m = expression.match(/select\.value = ("(?:[^"\\]|\\.)*")/);
-          if (m) currentPresetName = JSON.parse(m[1]);
-          return true;
-        }
-        if (expression.includes("preset: select && typeof select.value === 'string'")) return { preset: currentPresetName, hash: 'bbbbbbbb' };
-        if (expression === "document.documentElement.dataset.presetHash || ''") return 'aaaaaaaa';
-        if (expression.includes("fetch('/lessons/f2-field-before-flow.json')")) return { v: 1, presetId: 'f2-field-before-flow', title: 'T', scene: {}, layers: 0, probes: [] };
-        if (expression.includes("localStorage.setItem(\"electron-canvas:experiment-state:v2\"")) return true;
-        if (expression.includes("localStorage.removeItem(\"electron-canvas:experiment-state:v2\"")) return true;
-        if (expression.includes("getElementById('canvas-diff-badge')")) {
-          return { diffState: 'pristine', badgeHidden: true, selectWidth: 140, barHeight: 44, childCount: 3, overlaps: [], contained: true };
-        }
-        if (expression.includes('btn-teacher-toggle')) return { present: true, open: true, centerWidth: 736, closed: true };
-        if (expression.includes('guidance-banner')) return { present: true, overlapsProtect: '0' };
-        return undefined;
+        return handler(expression, ctx);
       },
     });
-    let currentPresetName = 'f2-field-before-flow';
     const result = await runVisualCheck(
-      { auditLayout: true, presets: ['f2-field-before-flow'], timeoutMs: 5000 },
+      { auditLayout: true, presets: presetIds, timeoutMs: 5000 },
       transport,
     );
     expect(result.ok).toBe(false);

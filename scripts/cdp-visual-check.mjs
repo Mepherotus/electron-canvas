@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/cdp-visual-check.mjs — Reusable Chrome DevTools Protocol (CDP) visual check helper for clean-origin dual-viewport screenshot verification with on-demand Chrome session and local dev server management.
- * @scope Owns `DEFAULT_VIEWPORTS`, `DEFAULT_AUDIT_PRESETS`, `AUDIT_LAYOUT_VIEWPORTS`, `assertLoopback127`, `parseArgs`, `waitForAppReady`, `createDefaultTransport`, `startOnDemandServer`, `runVisualCheck`, and `runCli`.
+ * @scope Owns `DEFAULT_VIEWPORTS`, `DEFAULT_AUDIT_PRESETS`, `AUDIT_LAYOUT_VIEWPORTS`, `assertLoopback127`, `parseArgs`, `waitForAppReady`, `createDefaultTransport`, `startOnDemandServer`, `runVisualCheck`, and `runCli`, including the 5-viewport desktop/tablet/phone `--audit-layout` matrix and CDP touch-emulation gesture checks.
  * @anti-scope Must never clear storage on `localhost` or any non-`127.0.0.1` origin, must never stop the operator's Chrome on port 9222 or a pre-existing dev server, must never add third-party npm dependencies (uses Node built-in `fetch` and `WebSocket`), and must never modify application source code.
  * @invariants
  * - WHEN `--url`, `--cdp`, or target `webSocketDebuggerUrl` does not have hostname `127.0.0.1`, THE helper SHALL refuse and throw before sending any request to that endpoint.
  * - WHEN running a visual check, THE helper SHALL open `about:blank` via `PUT /json/new?about:blank`, activate the tab via `GET /json/activate/<id>`, clear origin storage via `Storage.clearDataForOrigin` while still on `about:blank`, and only then navigate to `--url`.
  * - AFTER `Page.navigate` or `Page.reload`, THE helper SHALL poll until `#experiment-select` has options AND `document.documentElement.dataset.appReady === '1'` or `getComputedStyle(#webgpu-fallback).display` is not `none`, failing the run if the fallback overlay is shown or if `--timeout-ms` expires, and WHEN `--settle-ms` / `settleMs > 0` is given SHALL wait `settleMs` after readiness so async startup steps (such as `cellPatches` GPU sync) finish before `Page.captureScreenshot`.
- * - WHEN `--audit-layout` is enabled, THE helper SHALL audit desktop viewports `1920x1080` and `1280x720` across the requested `--presets` with the desktop check matrix, write `${outDir}/${label}-audit.json`, print `{ ok, viewports, checks }` JSON to stdout, and exit non-zero if any check fails or any console error occurs.
- * - WHEN `--audit-layout` drives Check 7, THE helper SHALL read `dataset.presetHash`, fetch `/lessons/f2-field-before-flow.json`, inject `STORAGE_KEY` `v: 2` edited/outdated and `v: 1` unknown payloads from the lesson JSON page, reload `/` with `waitForAppReady` per state, and clear origin storage on `about:blank` afterward.
+ * - WHEN `--audit-layout` is enabled, THE helper SHALL audit the 5 viewports `1920x1080`, `1366x768`, `1280x720`, `1024x768`, and `390x844` across the requested `--presets` with the per-viewport check matrix (including `no-text-clipping`, `tablet-overlay-drawers`, `phone-layout-and-touch`, and `mobile-touch-gestures`), write `${outDir}/${label}-audit.json`, print `{ ok, viewports, checks }` JSON to stdout, and exit non-zero if any check fails or any console error occurs.
+ * - WHEN `--audit-layout` drives Check 7, THE helper SHALL read `dataset.presetHash`, fetch `/lessons/f2-field-before-flow.json`, inject `STORAGE_KEY` `v: 2` edited/outdated and `v: 1` unknown payloads from the lesson JSON page, reload `/` with `waitForAppReady` per state, measure every visible descendant `button, select` in `#top-bar` for overlap, containment, and touch sizes, and clear origin storage on `about:blank` afterward.
+ * - WHEN `--audit-layout` runs at phone `390x844` or coarse-pointer `1024x768`, THE helper SHALL enable CDP touch emulation, verify every visible enabled in-viewport interactive control is at least `47.5 x 47.5 px`, verify the 5-tab `#mobile-tab-bar`, 60vh sheets, overflow menu, and Teacher sheet, and verify touch pinch-zoom plus single-touch probe drag via `Input.dispatchTouchEvent` on `f4-capacitor`.
  * - WHILE the session is active, THE helper SHALL collect `Runtime.exceptionThrown`, `console.error`, and `Log.entryAdded` (`level: 'error'`) events and exit non-zero if any occurred, while listing warnings without failing the run.
  * - WHEN the check finishes or throws after tab creation, THE helper SHALL always close the CDP session and invoke `GET /json/close/<id>` in `finally`.
  * - WHEN `runCli` is invoked without `--cdp`, THE CLI SHALL launch a headless Chrome session via `withChromeSession({ adapter: parsed.session })` (default `intel`: screenshots are light work, so the RTX stays parked) and, WHEN `--url` is not explicitly given and nothing answers on `http://127.0.0.1:8124/`, SHALL spawn `node scripts/serve.js --local-only` and stop only the PID it spawned in `finally` (and on signals via the shared LIFO cleanup stack).
@@ -43,7 +44,10 @@ export const DEFAULT_AUDIT_PRESETS = Object.freeze([
 ]);
 export const AUDIT_LAYOUT_VIEWPORTS = Object.freeze([
   Object.freeze({ width: 1920, height: 1080 }),
+  Object.freeze({ width: 1366, height: 768 }),
   Object.freeze({ width: 1280, height: 720 }),
+  Object.freeze({ width: 1024, height: 768 }),
+  Object.freeze({ width: 390, height: 844 }),
 ]);
 const AUDIT_CALLOUT_PRESETS = Object.freeze([
   'f4-capacitor',
@@ -280,20 +284,72 @@ async function clearOriginStorageOnAboutBlank(session, origin, timing) {
   await session.send('Storage.clearDataForOrigin', { origin, storageTypes: 'all' });
 }
 
+const INTERACTIVE_SCAN_SOURCE = `
+  const selector = 'button, select, a[href], input:not([type="hidden"]), [role="button"], [tabindex="0"]';
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const offenders = [];
+  let checked = 0;
+  for (const el of document.querySelectorAll(selector)) {
+    const tag = el.tagName.toLowerCase();
+    const type = (el.getAttribute('type') || '').toLowerCase();
+    let rectEl = el;
+    if (tag === 'input' && (type === 'checkbox' || type === 'radio')) {
+      const label = el.closest('label');
+      if (label) rectEl = label;
+    }
+    if (el.disabled === true || el.getAttribute('aria-disabled') === 'true') continue;
+    const r = rectEl.getBoundingClientRect();
+    const s = window.getComputedStyle(rectEl);
+    if (r.width <= 0 || r.height <= 0) continue;
+    if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) continue;
+    if (!(r.right > 0 && r.bottom > 0 && r.left < vw && r.top < vh)) continue;
+    checked++;
+    if (r.width < 47.5 || r.height < 47.5) {
+      offenders.push({
+        id: el.id || null,
+        tag,
+        width: Math.round(r.width * 10) / 10,
+        height: Math.round(r.height * 10) / 10,
+        text: (el.textContent || '').trim().slice(0, 40),
+      });
+    }
+  }
+`;
+
+const INTERACTIVE_CONTROLS_EXPRESSION = `(() => {
+${INTERACTIVE_SCAN_SOURCE}
+  return { checked, offenders };
+})()`;
+
 const CHECK7_MEASURE_EXPRESSION = `(() => {
   const bar = document.getElementById('top-bar');
   const badge = document.getElementById('canvas-diff-badge');
   const select = document.getElementById('experiment-select');
   const barRect = bar ? bar.getBoundingClientRect() : null;
   const selectRect = select ? select.getBoundingClientRect() : null;
+  const badgeRect = badge ? badge.getBoundingClientRect() : null;
+  const badgeStyle = badge ? window.getComputedStyle(badge) : null;
+  const badgeVisible = Boolean(
+    badge && !badge.hidden && badgeRect && badgeRect.width > 0 && badgeRect.height > 0 &&
+    badgeStyle && badgeStyle.display !== 'none' && badgeStyle.visibility !== 'hidden'
+  );
   const kids = [];
   if (bar) {
-    for (const el of Array.from(bar.children)) {
+    for (const el of Array.from(bar.querySelectorAll('button, select'))) {
       const r = el.getBoundingClientRect();
       const style = window.getComputedStyle(el);
-      if (r.width > 0 && r.height > 0 && style.display !== 'none' && style.visibility !== 'hidden') {
-        kids.push({ tag: el.tagName, id: el.id || null, left: r.left, top: r.top, right: r.right, bottom: r.bottom });
-      }
+      if (!(r.width > 0 && r.height > 0 && style.display !== 'none' && style.visibility !== 'hidden')) continue;
+      kids.push({
+        tag: el.tagName,
+        id: el.id || null,
+        left: r.left,
+        top: r.top,
+        right: r.right,
+        bottom: r.bottom,
+        width: r.width,
+        height: r.height,
+      });
     }
   }
   const overlaps = [];
@@ -314,16 +370,99 @@ const CHECK7_MEASURE_EXPRESSION = `(() => {
       }
     }
   }
+  const smallControls = kids
+    .filter((k) => k.width < 47.5 || k.height < 47.5)
+    .map((k) => ({ id: k.id, width: Math.round(k.width * 10) / 10, height: Math.round(k.height * 10) / 10 }));
   return {
     diffState: badge ? (badge.dataset.diffState || '') : '',
     badgeHidden: badge ? badge.hidden === true : false,
+    badgeVisible,
+    badgeWidth: badgeVisible && badgeRect ? badgeRect.width : 0,
+    badgeHeight: badgeVisible && badgeRect ? badgeRect.height : 0,
     selectWidth: selectRect ? selectRect.width : 0,
     barHeight: barRect ? barRect.height : 0,
     childCount: kids.length,
+    controlCount: kids.length,
+    smallControlCount: smallControls.length,
+    smallControls,
     overlaps,
     contained,
   };
 })()`;
+
+function buildTextClippingExpression(selectors) {
+  return `(() => {
+    const selectors = ${JSON.stringify(selectors)};
+    const offenders = [];
+    let checked = 0;
+    for (const sel of selectors) {
+      for (const el of document.querySelectorAll(sel)) {
+        const r = el.getBoundingClientRect();
+        const s = window.getComputedStyle(el);
+        if (r.width <= 0 || r.height <= 0 || s.display === 'none' || s.visibility === 'hidden') continue;
+        checked++;
+        const overflow = el.scrollWidth - el.clientWidth;
+        if (overflow > 1) {
+          offenders.push({
+            selector: sel,
+            id: el.id || null,
+            text: (el.textContent || '').trim().slice(0, 48),
+            scrollWidth: el.scrollWidth,
+            clientWidth: el.clientWidth,
+            overflow,
+          });
+        }
+      }
+    }
+    return { checked, offenders };
+  })()`;
+}
+
+async function waitForFrames(session, frames = 2) {
+  const count = Math.max(1, Math.floor(frames));
+  await evaluateAuditExpression(
+    session,
+    `new Promise((resolve) => {
+      let remaining = ${count};
+      const tick = () => {
+        remaining -= 1;
+        if (remaining <= 0) resolve(true);
+        else requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+    })`,
+    true,
+  );
+}
+
+async function clickById(session, id) {
+  return await evaluateAuditExpression(
+    session,
+    `(() => {
+      const el = document.getElementById(${JSON.stringify(id)});
+      if (!el) return false;
+      el.click();
+      return true;
+    })()`,
+  );
+}
+
+async function measureInteractiveControls(session) {
+  const val = await evaluateAuditExpression(session, INTERACTIVE_CONTROLS_EXPRESSION);
+  return {
+    checked: typeof val?.checked === 'number' ? val.checked : 0,
+    offenders: Array.isArray(val?.offenders) ? val.offenders : [],
+  };
+}
+
+async function dispatchTouchPoints(session, type, touchPoints) {
+  await session.send('Input.dispatchTouchEvent', { type, touchPoints });
+}
+
+function labelFraction(text) {
+  const match = /^(\d+\/\d+)/.exec(String(text ?? ''));
+  return match ? match[1] : '';
+}
 
 async function runLayoutAudit(session, options) {
   const {
@@ -416,20 +555,1045 @@ async function runLayoutAudit(session, options) {
     screenshots.push(outPath);
   };
 
-  for (const vp of AUDIT_LAYOUT_VIEWPORTS) {
+  const setAuditViewport = async (vp, { touchEnabled } = {}) => {
     await session.send('Emulation.setDeviceMetricsOverride', {
       width: vp.width,
       height: vp.height,
       deviceScaleFactor: 1,
-      mobile: vp.width < 600,
+      mobile: vp.width <= 768,
     });
+    const enableTouch = touchEnabled !== undefined ? touchEnabled : vp.width <= 768;
+    await session.send('Emulation.setTouchEmulationEnabled', {
+      enabled: enableTouch,
+      maxTouchPoints: enableTouch ? 5 : 1,
+    });
+    await waitForFrames(session, 3);
+  };
+
+  const measureTopBarDiffStates = async () => {
+    const liveHashRaw = await evaluateAuditExpression(
+      session,
+      "document.documentElement.dataset.presetHash || ''",
+    );
+    const liveHash = typeof liveHashRaw === 'string' ? liveHashRaw : '';
+    const baseRaw = await evaluateAuditExpression(
+      session,
+      "fetch('/lessons/f2-field-before-flow.json').then((r) => r.json())",
+      true,
+    );
+    const base = baseRaw && typeof baseRaw === 'object' ? baseRaw : null;
+    const statesMeasured = {};
+    if (base) {
+      const baseTitle = typeof base.title === 'string' ? base.title : '';
+      const edited = {
+        ...base,
+        v: 2,
+        presetHash: liveHash,
+        title: `${baseTitle} (edited)`,
+      };
+      const outdated = {
+        ...base,
+        v: 2,
+        presetHash: '00000000',
+        title: `${baseTitle} (edited)`,
+      };
+      const unknown = {
+        ...base,
+        v: 1,
+        title: `${baseTitle} (edited)`,
+      };
+      delete unknown.presetHash;
+      const stateSpecs = [
+        { state: 'pristine', payload: null },
+        { state: 'edited', payload: edited },
+        { state: 'outdated', payload: outdated },
+        { state: 'unknown', payload: unknown },
+      ];
+      const jsonUrl = `${origin}/lessons/f2-field-before-flow.json`;
+      for (const spec of stateSpecs) {
+        await navigateAuditPage(session, jsonUrl, timing);
+        if (spec.payload) {
+          const payloadJson = JSON.stringify(spec.payload);
+          await evaluateAuditExpression(
+            session,
+            `(() => {
+              localStorage.setItem(${JSON.stringify(STORAGE_KEY)}, ${JSON.stringify(payloadJson)});
+              return true;
+            })()`,
+          );
+        } else {
+          await evaluateAuditExpression(
+            session,
+            `(() => {
+              localStorage.removeItem(${JSON.stringify(STORAGE_KEY)});
+              localStorage.removeItem(${JSON.stringify(LAST_PRESET_KEY)});
+              return true;
+            })()`,
+          );
+        }
+        const navRes = await session.send('Page.navigate', { url: targetUrl.href });
+        if (navRes && typeof navRes.errorText === 'string' && navRes.errorText.length > 0) {
+          throw new Error(`Page.navigate failed for ${targetUrl.href}: ${navRes.errorText}`);
+        }
+        await waitForAppReady(session, { timeoutMs, pollIntervalMs, sleep, now });
+        if (settleMs > 0) await sleep(settleMs);
+        statesMeasured[spec.state] = await evaluateAuditExpression(
+          session,
+          CHECK7_MEASURE_EXPRESSION,
+        );
+      }
+    }
+    await clearOriginStorageOnAboutBlank(session, origin, timing);
+    const navRes = await session.send('Page.navigate', { url: targetUrl.href });
+    if (navRes && typeof navRes.errorText === 'string' && navRes.errorText.length > 0) {
+      throw new Error(`Page.navigate failed for ${targetUrl.href}: ${navRes.errorText}`);
+    }
+    await waitForAppReady(session, { timeoutMs, pollIntervalMs, sleep, now });
+    if (settleMs > 0) await sleep(settleMs);
+    currentPreset = DEFAULT_AUDIT_PRESET;
+    return { liveHash, statesMeasured, baseFetched: Boolean(base) };
+  };
+
+  const measureTeacherAllLayersTextClipping = async () => {
+    const val = await evaluateAuditExpression(
+      session,
+      `new Promise((resolve) => {
+        const toggle = document.getElementById('btn-teacher-toggle');
+        if (toggle && toggle.textContent === 'Teacher Unlock') toggle.click();
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          const rows = Array.from(document.querySelectorAll('.layer-grid .layer-row'));
+          const visibleRows = rows.filter((el) => {
+            const r = el.getBoundingClientRect();
+            const s = window.getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden';
+          });
+          const infos = Array.from(document.querySelectorAll('.layer-grid .layer-info'));
+          const offenders = [];
+          let checked = 0;
+          for (const el of infos) {
+            const r = el.getBoundingClientRect();
+            const s = window.getComputedStyle(el);
+            if (r.width <= 0 || r.height <= 0 || s.display === 'none' || s.visibility === 'hidden') continue;
+            checked++;
+            const overflow = el.scrollWidth - el.clientWidth;
+            if (overflow > 1) {
+              offenders.push({
+                text: (el.textContent || '').trim().slice(0, 48),
+                scrollWidth: el.scrollWidth,
+                clientWidth: el.clientWidth,
+                overflow,
+              });
+            }
+          }
+          if (toggle && toggle.textContent === 'Student Mode') toggle.click();
+          requestAnimationFrame(() => resolve({
+            checked,
+            visibleRows: visibleRows.length,
+            offenders,
+          }));
+        }));
+      })`,
+      true,
+    );
+    return {
+      checked: typeof val?.checked === 'number' ? val.checked : 0,
+      visibleRows: typeof val?.visibleRows === 'number' ? val.visibleRows : 0,
+      offenders: Array.isArray(val?.offenders) ? val.offenders : [],
+    };
+  };
+
+  const measureTextClipping = async (selectors) => {
+    const val = await evaluateAuditExpression(session, buildTextClippingExpression(selectors));
+    const offenders = Array.isArray(val?.offenders) ? val.offenders : [];
+    return {
+      checked: typeof val?.checked === 'number' ? val.checked : 0,
+      offenders,
+    };
+  };
+
+  const measureTabletOverlayDrawers = async (vp) => {
+    const fineVal = await evaluateAuditExpression(
+      session,
+      `new Promise((resolve) => {
+        const btnLeft = document.getElementById('btn-toggle-left-sidebar');
+        const btnRight = document.getElementById('btn-toggle-right-sidebar');
+        const center = document.getElementById('center-column');
+        const select = document.getElementById('experiment-select');
+        const scrim = document.getElementById('drawer-scrim');
+        const leftPanel = document.getElementById('panel-brushes');
+        const rightPanel = document.getElementById('panel-params');
+        const teacher = document.getElementById('teacher-drawer');
+        const teacherBtn = document.getElementById('btn-teacher-toggle');
+        const visible = (el) => {
+          if (!el) return false;
+          const r = el.getBoundingClientRect();
+          const s = window.getComputedStyle(el);
+          return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden';
+        };
+        const centerW = () => (center ? center.getBoundingClientRect().width : 0);
+        const scrimVisible = () => Boolean(scrim && scrim.hidden !== true && visible(scrim));
+        const nextFrame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        (async () => {
+          const result = {
+            present: Boolean(btnLeft && btnRight && center),
+            centerWidth: centerW(),
+            leftVisible: visible(btnLeft),
+            rightVisible: visible(btnRight),
+            selectWidth: select ? select.getBoundingClientRect().width : 0,
+          };
+          if (!result.present) return resolve(result);
+          btnLeft.click();
+          await nextFrame();
+          result.leftOpen = Boolean(visible(leftPanel) && leftPanel.classList.contains('tablet-open'));
+          result.leftCenterWidth = centerW();
+          result.leftScrim = scrimVisible();
+          if (scrim) scrim.click();
+          await nextFrame();
+          result.leftClosed = Boolean(!leftPanel.classList.contains('tablet-open') && !visible(leftPanel));
+          result.leftScrimClosed = !scrimVisible();
+
+          btnRight.click();
+          await nextFrame();
+          result.rightOpen = Boolean(visible(rightPanel) && rightPanel.classList.contains('tablet-open'));
+          result.rightCenterWidth = centerW();
+          result.rightScrim = scrimVisible();
+          if (scrim) scrim.click();
+          await nextFrame();
+          result.rightClosed = Boolean(!rightPanel.classList.contains('tablet-open') && !visible(rightPanel));
+          result.rightScrimClosed = !scrimVisible();
+
+          if (teacherBtn) teacherBtn.click();
+          await nextFrame();
+          const teacherStyle = teacher ? window.getComputedStyle(teacher) : null;
+          result.teacherOpen = Boolean(visible(teacher) && teacher.hidden === false);
+          result.teacherPosition = teacherStyle ? teacherStyle.position : '';
+          result.teacherCenterWidth = centerW();
+          result.teacherScrim = scrimVisible();
+          if (scrim) scrim.click();
+          await nextFrame();
+          result.teacherClosed = Boolean(teacher && teacher.hidden === true);
+          result.teacherScrimClosed = !scrimVisible();
+          if (teacherBtn && teacherBtn.textContent === 'Student Mode') {
+            teacherBtn.click();
+            await nextFrame();
+          }
+          result.relocked = teacherBtn ? teacherBtn.textContent === 'Teacher Unlock' : false;
+          resolve(result);
+        })();
+      })`,
+      true,
+    );
+
+    const narrowVp = { width: 820, height: 1024 };
+    await setAuditViewport(narrowVp, { touchEnabled: false });
+    const narrowVal = await evaluateAuditExpression(
+      session,
+      `(() => {
+        const bar = document.getElementById('top-bar');
+        const barRect = bar ? bar.getBoundingClientRect() : null;
+        const select = document.getElementById('experiment-select');
+        const rightBtn = document.getElementById('btn-toggle-right-sidebar');
+        const leftBtn = document.getElementById('btn-toggle-left-sidebar');
+        const overflowBtn = document.getElementById('btn-mobile-overflow');
+        const visible = (el) => {
+          if (!el) return false;
+          const r = el.getBoundingClientRect();
+          const s = window.getComputedStyle(el);
+          return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden';
+        };
+        const contained = (el) => {
+          if (!el || !barRect) return false;
+          const r = el.getBoundingClientRect();
+          return r.left >= barRect.left - 1 && r.right <= barRect.right + 1 && r.top >= barRect.top - 1 && r.bottom <= barRect.bottom + 1;
+        };
+        return {
+          selectWidth: select ? select.getBoundingClientRect().width : 0,
+          leftVisible: visible(leftBtn),
+          rightVisible: visible(rightBtn),
+          rightContained: contained(rightBtn),
+          overflowVisible: visible(overflowBtn),
+          overflowContained: contained(overflowBtn),
+        };
+      })()`,
+    );
+
+    await setAuditViewport(vp, { touchEnabled: false });
+    await session.send('Emulation.setEmulatedMedia', {
+      features: [
+        { name: 'pointer', value: 'coarse' },
+        { name: 'hover', value: 'none' },
+      ],
+    });
+    await session.send('Emulation.setTouchEmulationEnabled', {
+      enabled: true,
+      maxTouchPoints: 5,
+    });
+    await waitForFrames(session, 3);
+    const coarseVal = await evaluateAuditExpression(
+      session,
+      `new Promise((resolve) => {
+        const teacherBtn = document.getElementById('btn-teacher-toggle');
+        if (teacherBtn && teacherBtn.textContent === 'Teacher Unlock') teacherBtn.click();
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          ${INTERACTIVE_SCAN_SOURCE}
+          const bar = document.getElementById('top-bar');
+          const barRect = bar ? bar.getBoundingClientRect() : null;
+          const teacher = document.getElementById('teacher-drawer');
+          const visible = (el) => {
+            if (!el) return false;
+            const r = el.getBoundingClientRect();
+            const s = window.getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden';
+          };
+          const sizeOf = (el) => {
+            if (!el) return null;
+            const r = el.getBoundingClientRect();
+            return { width: r.width, height: r.height };
+          };
+          const drawerTabs = Array.from(document.querySelectorAll('#teacher-drawer .drawer-tab')).map(sizeOf);
+          const closeDrawer = sizeOf(document.getElementById('btn-close-drawer'));
+          resolve({
+            barHeight: barRect ? barRect.height : 0,
+            checked,
+            offenders,
+            teacherOpen: Boolean(teacher && teacher.hidden === false && visible(teacher)),
+            drawerTabs,
+            closeDrawer,
+          });
+        }));
+      })`,
+      true,
+    );
+    await evaluateAuditExpression(
+      session,
+      `(() => {
+        const btn = document.getElementById('btn-teacher-toggle');
+        if (btn && btn.textContent === 'Student Mode') btn.click();
+        return true;
+      })()`,
+    );
+    await waitForFrames(session, 2);
+    await session.send('Emulation.setEmulatedMedia', { features: [] });
+    await session.send('Emulation.setTouchEmulationEnabled', {
+      enabled: false,
+      maxTouchPoints: 1,
+    });
+    await waitForFrames(session, 3);
+
+    const fineCenterTarget = 0.95 * vp.width;
+    const finePass =
+      fineVal?.present === true &&
+      typeof fineVal.centerWidth === 'number' &&
+      fineVal.centerWidth >= fineCenterTarget &&
+      fineVal.leftVisible === true &&
+      fineVal.rightVisible === true &&
+      typeof fineVal.selectWidth === 'number' &&
+      fineVal.selectWidth >= 96 &&
+      fineVal.leftOpen === true &&
+      typeof fineVal.leftCenterWidth === 'number' &&
+      fineVal.leftCenterWidth >= fineCenterTarget &&
+      fineVal.leftScrim === true &&
+      fineVal.leftClosed === true &&
+      fineVal.leftScrimClosed === true &&
+      fineVal.rightOpen === true &&
+      typeof fineVal.rightCenterWidth === 'number' &&
+      fineVal.rightCenterWidth >= fineCenterTarget &&
+      fineVal.rightScrim === true &&
+      fineVal.rightClosed === true &&
+      fineVal.rightScrimClosed === true &&
+      fineVal.teacherOpen === true &&
+      fineVal.teacherPosition === 'fixed' &&
+      typeof fineVal.teacherCenterWidth === 'number' &&
+      fineVal.teacherCenterWidth >= fineCenterTarget &&
+      fineVal.teacherScrim === true &&
+      fineVal.teacherClosed === true &&
+      fineVal.teacherScrimClosed === true &&
+      fineVal.relocked === true;
+    const narrowPass =
+      typeof narrowVal?.selectWidth === 'number' &&
+      narrowVal.selectWidth >= 96 &&
+      narrowVal.leftVisible === true &&
+      narrowVal.rightVisible === true &&
+      narrowVal.rightContained === true &&
+      narrowVal.overflowVisible === true &&
+      narrowVal.overflowContained === true;
+    const drawerTabsOk =
+      Array.isArray(coarseVal?.drawerTabs) &&
+      coarseVal.drawerTabs.length >= 3 &&
+      coarseVal.drawerTabs.every(
+        (t) => t && typeof t.width === 'number' && typeof t.height === 'number' && t.width >= 47.5 && t.height >= 47.5,
+      );
+    const closeDrawerOk =
+      coarseVal?.closeDrawer &&
+      typeof coarseVal.closeDrawer.width === 'number' &&
+      typeof coarseVal.closeDrawer.height === 'number' &&
+      coarseVal.closeDrawer.width >= 47.5 &&
+      coarseVal.closeDrawer.height >= 47.5;
+    const coarsePass =
+      typeof coarseVal?.barHeight === 'number' &&
+      coarseVal.barHeight >= 47 &&
+      coarseVal.barHeight <= 49 &&
+      typeof coarseVal.checked === 'number' &&
+      coarseVal.checked > 0 &&
+      Array.isArray(coarseVal.offenders) &&
+      coarseVal.offenders.length === 0 &&
+      coarseVal.teacherOpen === true &&
+      drawerTabsOk &&
+      closeDrawerOk;
+    addCheck(
+      'tablet-overlay-drawers',
+      vp,
+      null,
+      finePass && narrowPass && coarsePass,
+      { fine: fineVal, narrow: narrowVal, coarse: coarseVal },
+      'center >= 95%; left/right toggles visible; left/right/teacher fixed overlays keep center >= 95% with visible scrim and close on scrim; 820x1024 select >= 96 and right/overflow toggles contained; coarse 1024 top-bar in [47,49] with 0 controls < 47.5px',
+    );
+  };
+
+  const runPhoneL02Check = async (vp) => {
+    const baseVal = await evaluateAuditExpression(
+      session,
+      `(() => {
+        const canvas = document.getElementById('sim-canvas');
+        const rect = canvas ? canvas.getBoundingClientRect() : { width: 0, height: 0 };
+        const tabBar = document.getElementById('mobile-tab-bar');
+        const tabBarRect = tabBar ? tabBar.getBoundingClientRect() : { height: 0 };
+        const tabs = document.querySelectorAll('#mobile-tab-bar .mobile-tab');
+        const tabBrushes = document.getElementById('tab-brushes');
+        const tabBrushesStyle = tabBrushes ? window.getComputedStyle(tabBrushes) : null;
+        const stepBar = document.getElementById('mobile-step-bar');
+        const stepBarRect = stepBar ? stepBar.getBoundingClientRect() : null;
+        const stepBarStyle = stepBar ? window.getComputedStyle(stepBar) : null;
+        const scopeDock = document.getElementById('scope-dock');
+        const scopeHeader = document.getElementById('scope-header');
+        const stepLabel = document.getElementById('mobile-step-label');
+        return {
+          canvasWidth: rect.width,
+          canvasHeight: rect.height,
+          tabBarHeight: tabBarRect.height,
+          tabCount: tabs.length,
+          brushesHidden: Boolean(
+            tabBrushes &&
+              (tabBrushes.hidden === true ||
+                (tabBrushesStyle && tabBrushesStyle.display === 'none'))
+          ),
+          stepBarVisible: Boolean(
+            stepBar &&
+              !stepBar.hidden &&
+              stepBarRect &&
+              stepBarRect.width > 0 &&
+              stepBarRect.height > 0 &&
+              stepBarStyle &&
+              stepBarStyle.display !== 'none'
+          ),
+          stepBarScrollWidth: stepBar ? stepBar.scrollWidth : 0,
+          stepBarClientWidth: stepBar ? stepBar.clientWidth : 0,
+          stepLabel: stepLabel ? stepLabel.textContent || '' : '',
+          scopeCollapsed: Boolean(scopeDock && scopeDock.classList.contains('collapsed')),
+          scopeHeaderScrollWidth: scopeHeader ? scopeHeader.scrollWidth : 0,
+          scopeHeaderClientWidth: scopeHeader ? scopeHeader.clientWidth : 0,
+          innerHeight: window.innerHeight,
+        };
+      })()`,
+    );
+    const allOffenders = [];
+    const baseInteractive = await measureInteractiveControls(session);
+    allOffenders.push(...baseInteractive.offenders);
+
+    await clickById(session, 'btn-mobile-step-next');
+    await waitForFrames(session, 4);
+    const afterNextVal = await evaluateAuditExpression(
+      session,
+      `(() => {
+        const label = document.getElementById('mobile-step-label');
+        const bar = document.getElementById('mobile-step-bar');
+        return {
+          label: label ? label.textContent || '' : '',
+          scrollWidth: bar ? bar.scrollWidth : 0,
+          clientWidth: bar ? bar.clientWidth : 0,
+        };
+      })()`,
+    );
+    await clickById(session, 'btn-mobile-step-prev');
+    await waitForFrames(session, 4);
+    const afterPrevVal = await evaluateAuditExpression(
+      session,
+      `(() => {
+        const label = document.getElementById('mobile-step-label');
+        const bar = document.getElementById('mobile-step-bar');
+        return {
+          label: label ? label.textContent || '' : '',
+          scrollWidth: bar ? bar.scrollWidth : 0,
+          clientWidth: bar ? bar.clientWidth : 0,
+        };
+      })()`,
+    );
+
+    await clickById(session, 'btn-toggle-scope');
+    await waitForFrames(session, 3);
+    const expandedScopeVal = await evaluateAuditExpression(
+      session,
+      `(() => {
+        const dock = document.getElementById('scope-dock');
+        const header = document.getElementById('scope-header');
+        const r = header ? header.getBoundingClientRect() : null;
+        return {
+          collapsed: Boolean(dock && dock.classList.contains('collapsed')),
+          scrollWidth: header ? header.scrollWidth : 0,
+          clientWidth: header ? header.clientWidth : 0,
+          height: r ? r.height : 0,
+        };
+      })()`,
+    );
+    const expandedInteractive = await measureInteractiveControls(session);
+    allOffenders.push(...expandedInteractive.offenders);
+    await clickById(session, 'btn-toggle-scope');
+    await waitForFrames(session, 2);
+
+    const sheetResults = {};
+    for (const tab of ['guide', 'params', 'layers', 'probes']) {
+      await clickById(session, `tab-${tab}`);
+      await waitForFrames(session, 3);
+      const sheetVal = await evaluateAuditExpression(
+        session,
+        `(() => {
+          const tab = ${JSON.stringify(tab)};
+          const sheet = tab === 'guide'
+            ? document.getElementById('mobile-guide-sheet')
+            : document.getElementById('panel-params');
+          const rect = sheet ? sheet.getBoundingClientRect() : null;
+          const style = sheet ? window.getComputedStyle(sheet) : null;
+          const note = document.getElementById('mobile-probes-locked-note');
+          const noteRect = note ? note.getBoundingClientRect() : null;
+          const noteStyle = note ? window.getComputedStyle(note) : null;
+          const tabBtn = document.getElementById('tab-' + tab);
+          return {
+            height: rect ? rect.height : 0,
+            width: rect ? rect.width : 0,
+            display: style ? style.display : 'none',
+            overflowY: style ? style.overflowY : '',
+            mobileOpen: Boolean(sheet && sheet.classList.contains('mobile-open')),
+            section: sheet ? sheet.getAttribute('data-mobile-section') : null,
+            active: Boolean(tabBtn && tabBtn.classList.contains('active')),
+            ariaExpanded: tabBtn ? tabBtn.getAttribute('aria-expanded') : null,
+            probesNoteVisible: Boolean(
+              note &&
+                noteRect &&
+                noteRect.width > 0 &&
+                noteRect.height > 0 &&
+                noteStyle &&
+                noteStyle.display !== 'none' &&
+                noteStyle.visibility !== 'hidden'
+            ),
+            innerHeight: window.innerHeight,
+          };
+        })()`,
+      );
+      const sheetInteractive = await measureInteractiveControls(session);
+      allOffenders.push(...sheetInteractive.offenders);
+      await clickById(session, 'drawer-scrim');
+      await waitForFrames(session, 2);
+      const closedVal = await evaluateAuditExpression(
+        session,
+        `(() => {
+          const tab = ${JSON.stringify(tab)};
+          const sheet = tab === 'guide'
+            ? document.getElementById('mobile-guide-sheet')
+            : document.getElementById('panel-params');
+          const rect = sheet ? sheet.getBoundingClientRect() : null;
+          const style = sheet ? window.getComputedStyle(sheet) : null;
+          const scrim = document.getElementById('drawer-scrim');
+          const tabBtn = document.getElementById('tab-' + tab);
+          return {
+            visible: Boolean(
+              sheet && rect && rect.width > 0 && rect.height > 0 && style &&
+                style.display !== 'none' && style.visibility !== 'hidden'
+            ),
+            mobileOpen: Boolean(sheet && sheet.classList.contains('mobile-open')),
+            scrimHidden: Boolean(scrim && scrim.hidden === true),
+            ariaExpanded: tabBtn ? tabBtn.getAttribute('aria-expanded') : null,
+          };
+        })()`,
+      );
+      const sheetPass =
+        sheetVal?.height > 0 &&
+        sheetVal.height <= 0.60 * sheetVal.innerHeight + 2 &&
+        (sheetVal.overflowY === 'auto' || sheetVal.overflowY === 'scroll') &&
+        sheetVal.mobileOpen === true &&
+        sheetVal.active === true &&
+        sheetVal.ariaExpanded === 'true' &&
+        (tab === 'guide' ? true : sheetVal.section === tab) &&
+        (tab === 'probes' ? sheetVal.probesNoteVisible === true : true) &&
+        closedVal?.visible === false &&
+        closedVal.mobileOpen === false &&
+        closedVal.scrimHidden === true &&
+        closedVal.ariaExpanded === 'false';
+      sheetResults[tab] = { ...sheetVal, closed: closedVal, pass: sheetPass };
+    }
+
+    await clickById(session, 'btn-mobile-overflow');
+    await waitForFrames(session, 3);
+    const overflowVal = await evaluateAuditExpression(
+      session,
+      `(() => {
+        const menu = document.getElementById('mobile-overflow-menu');
+        const rect = menu ? menu.getBoundingClientRect() : null;
+        const style = menu ? window.getComputedStyle(menu) : null;
+        const items = menu ? Array.from(menu.querySelectorAll('button, select')) : [];
+        const visibleItems = items.filter((el) => {
+          const r = el.getBoundingClientRect();
+          const s = window.getComputedStyle(el);
+          return r.width > 0 && r.height > 0 && s.display !== 'none' && s.visibility !== 'hidden' && !el.hidden;
+        });
+        const smallItems = visibleItems
+          .filter((el) => {
+            const r = el.getBoundingClientRect();
+            return r.width < 47.5 || r.height < 47.5;
+          })
+          .map((el) => ({
+            id: el.id || null,
+            width: el.getBoundingClientRect().width,
+            height: el.getBoundingClientRect().height,
+          }));
+        return {
+          visible: Boolean(menu && !menu.hidden && rect && rect.width > 0 && rect.height > 0 && style && style.display !== 'none'),
+          height: rect ? rect.height : 0,
+          itemCount: visibleItems.length,
+          smallCount: smallItems.length,
+          smallItems,
+        };
+      })()`,
+    );
+    const overflowInteractive = await measureInteractiveControls(session);
+    allOffenders.push(...overflowInteractive.offenders);
+
+    await clickById(session, 'mobile-menu-teacher');
+    await waitForFrames(session, 4);
+    const teacherVal = await evaluateAuditExpression(
+      session,
+      `(() => {
+        const canvas = document.getElementById('sim-canvas');
+        const cr = canvas ? canvas.getBoundingClientRect() : { width: 0, height: 0 };
+        const teacher = document.getElementById('teacher-drawer');
+        const tr = teacher ? teacher.getBoundingClientRect() : null;
+        const ts = teacher ? window.getComputedStyle(teacher) : null;
+        const scrim = document.getElementById('drawer-scrim');
+        return {
+          canvasWidth: cr.width,
+          canvasHeight: cr.height,
+          teacherVisible: Boolean(
+            teacher && teacher.hidden === false && ts && ts.display !== 'none' &&
+              tr && tr.width > 0 && tr.height > 0
+          ),
+          teacherPosition: ts ? ts.position : '',
+          teacherHeight: tr ? tr.height : 0,
+          teacherOverflowY: ts ? ts.overflowY : '',
+          innerHeight: window.innerHeight,
+          scrimVisible: Boolean(scrim && scrim.hidden !== true),
+        };
+      })()`,
+    );
+    const teacherInteractive = await measureInteractiveControls(session);
+    allOffenders.push(...teacherInteractive.offenders);
+    await clickById(session, 'btn-teacher-toggle');
+    await waitForFrames(session, 3);
+    const relockVal = await evaluateAuditExpression(
+      session,
+      `(() => {
+        const teacher = document.getElementById('teacher-drawer');
+        const scrim = document.getElementById('drawer-scrim');
+        return {
+          teacherHidden: Boolean(teacher && teacher.hidden === true),
+          scrimHidden: Boolean(scrim && scrim.hidden === true),
+        };
+      })()`,
+    );
+
+    const basePass =
+      baseVal?.canvasWidth >= 351 &&
+      baseVal.canvasHeight > 200 &&
+      baseVal.tabBarHeight >= 55 &&
+      baseVal.tabBarHeight <= 57 &&
+      baseVal.tabCount === 5 &&
+      baseVal.brushesHidden === true &&
+      baseVal.stepBarVisible === true &&
+      baseVal.stepBarScrollWidth <= baseVal.stepBarClientWidth + 1 &&
+      baseVal.scopeCollapsed === true &&
+      baseVal.scopeHeaderScrollWidth <= baseVal.scopeHeaderClientWidth + 1 &&
+      labelFraction(baseVal.stepLabel) === '1/4';
+    const stepBarPass =
+      labelFraction(afterNextVal?.label) === '2/4' &&
+      afterNextVal.scrollWidth <= afterNextVal.clientWidth + 1 &&
+      labelFraction(afterPrevVal?.label) === '1/4' &&
+      afterPrevVal.scrollWidth <= afterPrevVal.clientWidth + 1;
+    const expandedScopePass =
+      expandedScopeVal?.collapsed === false &&
+      expandedScopeVal.scrollWidth <= expandedScopeVal.clientWidth + 1;
+    const sheetsPass = ['guide', 'params', 'layers', 'probes'].every((t) => sheetResults[t]?.pass === true);
+    const overflowPass =
+      overflowVal?.visible === true &&
+      overflowVal.height > 0 &&
+      overflowVal.itemCount > 0 &&
+      overflowVal.smallCount === 0;
+    const teacherPass =
+      teacherVal?.canvasWidth >= 351 &&
+      teacherVal.canvasHeight > 200 &&
+      teacherVal.teacherVisible === true &&
+      teacherVal.teacherPosition === 'fixed' &&
+      teacherVal.teacherHeight > 0 &&
+      teacherVal.teacherHeight <= 0.60 * teacherVal.innerHeight + 2 &&
+      teacherVal.scrimVisible === true &&
+      relockVal?.teacherHidden === true &&
+      relockVal.scrimHidden === true;
+    const touchTargetsPass =
+      baseInteractive.checked > 0 && allOffenders.length === 0;
+    const pass =
+      basePass && stepBarPass && expandedScopePass && sheetsPass && overflowPass && teacherPass && touchTargetsPass;
+    addCheck(
+      'phone-layout-and-touch',
+      vp,
+      DEFAULT_AUDIT_PRESET,
+      pass,
+      {
+        base: baseVal,
+        stepBar: {
+          afterNext: afterNextVal,
+          afterPrev: afterPrevVal,
+          pass: stepBarPass,
+        },
+        expandedScope: { ...expandedScopeVal, pass: expandedScopePass },
+        sheets: sheetResults,
+        overflowMenu: overflowVal,
+        teacher: { ...teacherVal, relock: relockVal, pass: teacherPass },
+        interactiveChecks: baseInteractive.checked,
+        smallTouchOffenders: allOffenders,
+      },
+      'canvas >= 351x200; 56px 5-tab bar (brushes hidden on L02); 1-line step bar advances 1/4->2/4->1/4; scope collapsed to expanded scroll fit; four 60vh auto-overflow sheets close via scrim; overflow menu and Teacher sheet; 0 controls < 47.5px',
+    );
+  };
+
+  const runPhoneF4Checks = async (vp) => {
+    const tabVal = await evaluateAuditExpression(
+      session,
+      `(() => {
+        const tab = document.getElementById('tab-brushes');
+        const r = tab ? tab.getBoundingClientRect() : null;
+        const s = tab ? window.getComputedStyle(tab) : null;
+        return {
+          visible: Boolean(tab && !tab.hidden && r && r.width > 0 && r.height > 0 && s && s.display !== 'none' && s.visibility !== 'hidden'),
+        };
+      })()`,
+    );
+    await clickById(session, 'tab-brushes');
+    await waitForFrames(session, 3);
+    const brushVal = await evaluateAuditExpression(
+      session,
+      `(() => {
+        const panel = document.getElementById('panel-brushes');
+        const rect = panel ? panel.getBoundingClientRect() : null;
+        const style = panel ? window.getComputedStyle(panel) : null;
+        return {
+          height: rect ? rect.height : 0,
+          width: rect ? rect.width : 0,
+          display: style ? style.display : 'none',
+          overflowY: style ? style.overflowY : '',
+          mobileOpen: Boolean(panel && panel.classList.contains('mobile-open')),
+          innerHeight: window.innerHeight,
+        };
+      })()`,
+    );
+    const brushInteractive = await measureInteractiveControls(session);
+    await clickById(session, 'drawer-scrim');
+    await waitForFrames(session, 2);
+
+    await clickById(session, 'btn-fit-camera');
+    await waitForFrames(session, 2);
+    const tapCoords = await evaluateAuditExpression(
+      session,
+      `(() => {
+        const canvas = document.getElementById('sim-canvas');
+        const rect = canvas ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+        const W = rect.width;
+        const H = rect.height;
+        const safeW = Math.max(1, W - 24);
+        const safeH = Math.max(1, H - 92);
+        const safeCy = 0.5 * (48 + (H - 44));
+        const fitZoom = Math.min(200, Math.max(4, 0.94 * Math.min(safeW / 38, safeH / 20)));
+        const wx = 23.5;
+        const wy = 19.5;
+        return {
+          startX: Math.round(rect.left + W * 0.5 + (wx - 35) * fitZoom),
+          startY: Math.round(rect.top + safeCy - (wy - 20) * fitZoom),
+          rect: { left: rect.left, top: rect.top, width: W, height: H },
+          fitZoom,
+        };
+      })()`,
+    );
+    const tapX = Number(tapCoords?.startX);
+    const tapY = Number(tapCoords?.startY);
+    let popoverVal = {
+      visible: false,
+      rect: null,
+      controlCount: 0,
+      small: [],
+    };
+    if (Number.isFinite(tapX) && Number.isFinite(tapY)) {
+      await dispatchTouchPoints(session, 'touchStart', [{ x: tapX, y: tapY, id: 1 }]);
+      await dispatchTouchPoints(session, 'touchEnd', [{ x: tapX, y: tapY, id: 1 }]);
+      await waitForFrames(session, 3);
+      await sleep(60);
+      popoverVal = await evaluateAuditExpression(
+        session,
+        `(() => {
+          const pop = document.getElementById('psu-electrode-popover');
+          const r = pop ? pop.getBoundingClientRect() : null;
+          const s = pop ? window.getComputedStyle(pop) : null;
+          const visible = Boolean(pop && r && r.width > 0 && r.height > 0 && s && s.display !== 'none' && s.visibility !== 'hidden');
+          const controls = pop ? Array.from(pop.querySelectorAll('button, select, input:not([type="hidden"])')) : [];
+          const visibleControls = controls.filter((el) => {
+            const cr = el.getBoundingClientRect();
+            const cs = window.getComputedStyle(el);
+            return cr.width > 0 && cr.height > 0 && cs.display !== 'none' && cs.visibility !== 'hidden';
+          });
+          const small = visibleControls
+            .filter((el) => {
+              const cr = el.getBoundingClientRect();
+              return cr.width < 47.5 || cr.height < 47.5;
+            })
+            .map((el) => ({
+              id: el.id || null,
+              width: el.getBoundingClientRect().width,
+              height: el.getBoundingClientRect().height,
+            }));
+          return {
+            visible,
+            rect: r ? { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height } : null,
+            controlCount: visibleControls.length,
+            small,
+          };
+        })()`,
+      );
+    }
+    const popInteractive = await measureInteractiveControls(session);
+    const popSmallOffenders = [...popInteractive.offenders];
+    await clickById(session, 'btn-close-popover');
+    await waitForFrames(session, 2);
+
+    const brushPass =
+      tabVal?.visible === true &&
+      brushVal?.mobileOpen === true &&
+      brushVal.height > 0 &&
+      brushVal.height <= 0.60 * brushVal.innerHeight + 2 &&
+      (brushVal.overflowY === 'auto' || brushVal.overflowY === 'scroll') &&
+      brushInteractive.offenders.length === 0;
+    const popoverRect = popoverVal?.rect;
+    const popoverBoundsOk = Boolean(
+      popoverRect &&
+        popoverRect.left >= -0.5 &&
+        popoverRect.top >= -0.5 &&
+        popoverRect.right <= 390.5 &&
+        popoverRect.bottom <= 788.5,
+    );
+    const popoverPass =
+      popoverVal?.visible === true &&
+      popoverBoundsOk &&
+      popoverVal.controlCount > 0 &&
+      Array.isArray(popoverVal.small) &&
+      popoverVal.small.length === 0 &&
+      popSmallOffenders.length === 0;
+    addCheck(
+      'phone-layout-and-touch',
+      vp,
+      'f4-capacitor',
+      brushPass && popoverPass,
+      {
+        tabBrushes: tabVal,
+        brushesSheet: { ...brushVal, pass: brushPass },
+        popover: { ...popoverVal, inBounds: popoverBoundsOk, interactiveOffenders: popSmallOffenders, pass: popoverPass },
+        tapCoords,
+      },
+      '#tab-brushes visible; #panel-brushes 60vh auto-overflow sheet with 0 controls < 47.5px; PSU popover inside [0,390]x[0,788] with controls >= 47.5px',
+    );
+
+    // Mobile touch gestures: 2-finger pinch zoom + single-touch v1 probe drag.
+    await waitForFrames(session, 2);
+    const gestureInit = await evaluateAuditExpression(
+      session,
+      `(() => {
+        const canvas = document.getElementById('sim-canvas');
+        const rect = canvas ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+        const zoomEl = document.getElementById('hud-zoom');
+        const badge = document.getElementById('canvas-diff-badge');
+        return {
+          cx: rect.left + rect.width * 0.5,
+          cy: rect.top + rect.height * 0.5,
+          zoom: zoomEl ? zoomEl.textContent || '' : '',
+          diffState: badge ? badge.dataset.diffState || '' : '',
+        };
+      })()`,
+    );
+    const cx = Number(gestureInit?.cx);
+    const cy = Number(gestureInit?.cy);
+    let zoomAfter = '';
+    let diffStateAfter = '';
+    if (Number.isFinite(cx) && Number.isFinite(cy)) {
+      await dispatchTouchPoints(session, 'touchStart', [
+        { x: Math.round(cx - 30), y: Math.round(cy), id: 1 },
+        { x: Math.round(cx + 30), y: Math.round(cy), id: 2 },
+      ]);
+      await dispatchTouchPoints(session, 'touchMove', [
+        { x: Math.round(cx - 75), y: Math.round(cy), id: 1 },
+        { x: Math.round(cx + 75), y: Math.round(cy), id: 2 },
+      ]);
+      await waitForFrames(session, 3);
+      await dispatchTouchPoints(session, 'touchEnd', [
+        { x: Math.round(cx - 75), y: Math.round(cy), id: 1 },
+      ]);
+      await dispatchTouchPoints(session, 'touchMove', [
+        { x: Math.round(cx - 70), y: Math.round(cy + 20), id: 2 },
+      ]);
+      await waitForFrames(session, 2);
+      await dispatchTouchPoints(session, 'touchEnd', [
+        { x: Math.round(cx - 70), y: Math.round(cy + 20), id: 2 },
+      ]);
+      await waitForFrames(session, 3);
+      const afterGesture = await evaluateAuditExpression(
+        session,
+        `(() => {
+          const zoomEl = document.getElementById('hud-zoom');
+          const badge = document.getElementById('canvas-diff-badge');
+          return {
+            zoom: zoomEl ? zoomEl.textContent || '' : '',
+            diffState: badge ? badge.dataset.diffState || '' : '',
+          };
+        })()`,
+      );
+      zoomAfter = typeof afterGesture?.zoom === 'string' ? afterGesture.zoom : '';
+      diffStateAfter = typeof afterGesture?.diffState === 'string' ? afterGesture.diffState : '';
+    }
+    const zoomStartPct = parseFloat(gestureInit?.zoom || '0');
+    const zoomEndPct = parseFloat(zoomAfter || '0');
+    const pinchScale = zoomStartPct > 0 ? zoomEndPct / zoomStartPct : 0;
+    const pinchPass =
+      pinchScale >= 1.4 &&
+      diffStateAfter === 'pristine' &&
+      gestureInit?.diffState === 'pristine';
+
+    // Probe v1 drag using handoff fit-camera projection.
+    await clickById(session, 'btn-fit-camera');
+    await waitForFrames(session, 3);
+    const dragCoords = await evaluateAuditExpression(
+      session,
+      `(() => {
+        const canvas = document.getElementById('sim-canvas');
+        const rect = canvas ? canvas.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+        const W = rect.width;
+        const H = rect.height;
+        const safeW = Math.max(1, W - 24);
+        const safeH = Math.max(1, H - 92);
+        const safeCy = 0.5 * (48 + (H - 44));
+        const fitZoom = Math.min(200, Math.max(4, 0.94 * Math.min(safeW / 38, safeH / 20)));
+        const zoomEl = document.getElementById('hud-zoom');
+        return {
+          startX: Math.round(rect.left + W * 0.5 + (32.5 - 35) * fitZoom),
+          startY: Math.round(rect.top + safeCy),
+          zoom: zoomEl ? zoomEl.textContent || '' : '',
+        };
+      })()`,
+    );
+    const dragStartX = Number(dragCoords?.startX);
+    const dragStartY = Number(dragCoords?.startY);
+    let dragZoomAfter = '';
+    let probeDelta = 0;
+    let probeMoved = false;
+    if (Number.isFinite(dragStartX) && Number.isFinite(dragStartY)) {
+      await dispatchTouchPoints(session, 'touchStart', [
+        { x: dragStartX, y: dragStartY, id: 11 },
+      ]);
+      await dispatchTouchPoints(session, 'touchMove', [
+        { x: dragStartX - 35, y: dragStartY - 30, id: 11 },
+      ]);
+      await waitForFrames(session, 2);
+      await dispatchTouchPoints(session, 'touchEnd', [
+        { x: dragStartX - 35, y: dragStartY - 30, id: 11 },
+      ]);
+      await waitForFrames(session, 3);
+      await sleep(40);
+      const dragResult = await evaluateAuditExpression(
+        session,
+        `(() => {
+          const zoomEl = document.getElementById('hud-zoom');
+          let state = null;
+          try {
+            state = JSON.parse(localStorage.getItem('electron-canvas:experiment-state:v2') || 'null');
+          } catch {
+            state = null;
+          }
+          const probes = state && Array.isArray(state.probes) ? state.probes : [];
+          const v1 = probes.find((p) => p && p.id === 'v1');
+          return {
+            zoom: zoomEl ? zoomEl.textContent || '' : '',
+            ax: v1 && typeof v1.ax === 'number' ? v1.ax : null,
+            ay: v1 && typeof v1.ay === 'number' ? v1.ay : null,
+            hasV1: Boolean(v1),
+          };
+        })()`,
+      );
+      dragZoomAfter = typeof dragResult?.zoom === 'string' ? dragResult.zoom : '';
+      if (typeof dragResult?.ax === 'number' && typeof dragResult?.ay === 'number') {
+        probeMoved = true;
+        probeDelta = Math.hypot(dragResult.ax - 32.5, dragResult.ay - 20);
+      }
+    }
+    await clearOriginStorageOnAboutBlank(session, origin, timing);
+    const navRes = await session.send('Page.navigate', { url: targetUrl.href });
+    if (navRes && typeof navRes.errorText === 'string' && navRes.errorText.length > 0) {
+      throw new Error(`Page.navigate failed for ${targetUrl.href}: ${navRes.errorText}`);
+    }
+    await waitForAppReady(session, { timeoutMs, pollIntervalMs, sleep, now });
+    if (settleMs > 0) await sleep(settleMs);
+    currentPreset = DEFAULT_AUDIT_PRESET;
+
+    const dragPass =
+      probeMoved &&
+      probeDelta > 1.5 &&
+      dragZoomAfter === dragCoords?.zoom;
+    addCheck(
+      'mobile-touch-gestures',
+      vp,
+      'f4-capacitor',
+      pinchPass && dragPass,
+      {
+        pinch: {
+          zoomBefore: gestureInit?.zoom ?? '',
+          zoomAfter,
+          scale: Math.round(pinchScale * 1000) / 1000,
+          diffBefore: gestureInit?.diffState ?? '',
+          diffAfter: diffStateAfter,
+          pass: pinchPass,
+        },
+        probeDrag: {
+          dragCoords,
+          zoomAfter: dragZoomAfter,
+          probeDelta: Math.round(probeDelta * 1000) / 1000,
+          probeMoved,
+          pass: dragPass,
+        },
+      },
+      '2-finger pinch scales #hud-zoom >= 1.4x while dataset.diffState === pristine; 1-finger v1 probe drag moves > 1.5 sites at unchanged zoom',
+    );
+  };
+
+  for (const vp of AUDIT_LAYOUT_VIEWPORTS) {
+    await setAuditViewport(vp);
     if (currentPreset !== DEFAULT_AUDIT_PRESET) {
       await switchPreset(DEFAULT_AUDIT_PRESET);
     }
     if (settleMs > 0) await sleep(settleMs);
     await captureScreenshot(vp);
+    const isPhone = vp.width <= 768;
+    const isDesktopWide = vp.width === 1920;
 
-    // 1. app-ready
     const appReadyVal = await evaluateAuditExpression(
       session,
       `(() => {
@@ -449,7 +1613,6 @@ async function runLayoutAudit(session, options) {
       "dataset.appReady === '1' && #boot-loading-overlay.hidden === true",
     );
 
-    // 5. band-t1-inside-safe-rect (1920x1080 only)
     if (vp.width === 1920) {
       const bandVal = await evaluateAuditExpression(
         session,
@@ -477,7 +1640,6 @@ async function runLayoutAudit(session, options) {
       );
     }
 
-    // 6. scope-dock-geometry (1920x1080 only)
     if (vp.width === 1920) {
       const scopeVal = await evaluateAuditExpression(
         session,
@@ -528,7 +1690,6 @@ async function runLayoutAudit(session, options) {
       );
     }
 
-    // 8. mid-desktop-teacher-overlay (1280x720 only)
     if (vp.width === 1280) {
       const teacherVal = await evaluateAuditExpression(
         session,
@@ -563,101 +1724,33 @@ async function runLayoutAudit(session, options) {
       );
     }
 
-    // 7. top-bar-height-and-diff-states (1920x1080 only)
-    if (vp.width === 1920) {
-      const liveHashRaw = await evaluateAuditExpression(
-        session,
-        "document.documentElement.dataset.presetHash || ''",
-      );
-      const liveHash = typeof liveHashRaw === 'string' ? liveHashRaw : '';
-      const baseRaw = await evaluateAuditExpression(
-        session,
-        "fetch('/lessons/f2-field-before-flow.json').then((r) => r.json())",
-        true,
-      );
-      const base = baseRaw && typeof baseRaw === 'object' ? baseRaw : null;
-      const statesMeasured = {};
-      if (base) {
-        const baseTitle = typeof base.title === 'string' ? base.title : '';
-        const edited = {
-          ...base,
-          v: 2,
-          presetHash: liveHash,
-          title: `${baseTitle} (edited)`,
-        };
-        const outdated = {
-          ...base,
-          v: 2,
-          presetHash: '00000000',
-          title: `${baseTitle} (edited)`,
-        };
-        const unknown = {
-          ...base,
-          v: 1,
-          title: `${baseTitle} (edited)`,
-        };
-        delete unknown.presetHash;
-        const stateSpecs = [
-          { state: 'pristine', payload: null },
-          { state: 'edited', payload: edited },
-          { state: 'outdated', payload: outdated },
-          { state: 'unknown', payload: unknown },
-        ];
-        const jsonUrl = `${origin}/lessons/f2-field-before-flow.json`;
-        for (const spec of stateSpecs) {
-          await navigateAuditPage(session, jsonUrl, timing);
-          if (spec.payload) {
-            const payloadJson = JSON.stringify(spec.payload);
-            await evaluateAuditExpression(
-              session,
-              `(() => {
-                localStorage.setItem(${JSON.stringify(STORAGE_KEY)}, ${JSON.stringify(payloadJson)});
-                return true;
-              })()`,
-            );
-          } else {
-            await evaluateAuditExpression(
-              session,
-              `(() => {
-                localStorage.removeItem(${JSON.stringify(STORAGE_KEY)});
-                localStorage.removeItem(${JSON.stringify(LAST_PRESET_KEY)});
-                return true;
-              })()`,
-            );
-          }
-          const navRes = await session.send('Page.navigate', { url: targetUrl.href });
-          if (navRes && typeof navRes.errorText === 'string' && navRes.errorText.length > 0) {
-            throw new Error(`Page.navigate failed for ${targetUrl.href}: ${navRes.errorText}`);
-          }
-          await waitForAppReady(session, { timeoutMs, pollIntervalMs, sleep, now });
-          if (settleMs > 0) await sleep(settleMs);
-          statesMeasured[spec.state] = await evaluateAuditExpression(
-            session,
-            CHECK7_MEASURE_EXPRESSION,
-          );
-        }
-      }
-      await clearOriginStorageOnAboutBlank(session, origin, timing);
-      const navRes = await session.send('Page.navigate', { url: targetUrl.href });
-      if (navRes && typeof navRes.errorText === 'string' && navRes.errorText.length > 0) {
-        throw new Error(`Page.navigate failed for ${targetUrl.href}: ${navRes.errorText}`);
-      }
-      await waitForAppReady(session, { timeoutMs, pollIntervalMs, sleep, now });
-      if (settleMs > 0) await sleep(settleMs);
-      currentPreset = DEFAULT_AUDIT_PRESET;
-
+    if (vp.width === 1920 || vp.width === 390) {
+      const check7 = await measureTopBarDiffStates();
+      const { liveHash, statesMeasured, baseFetched } = check7;
+      const phone = vp.width === 390;
       const heightValid = (v) =>
-        typeof v?.barHeight === 'number' && v.barHeight >= 43 && v.barHeight <= 45;
+        typeof v?.barHeight === 'number' &&
+        (phone ? v.barHeight >= 47 && v.barHeight <= 49 : v.barHeight >= 43 && v.barHeight <= 45);
       const liveHashValid = /^[0-9a-f]{8}$/.test(liveHash);
       const pristine = statesMeasured.pristine;
-      const pristinePass =
-        pristine?.diffState === 'pristine' &&
-        pristine?.badgeHidden === true &&
-        typeof pristine?.selectWidth === 'number' &&
-        pristine.selectWidth >= 96;
+      const pristinePass = phone
+        ? pristine?.diffState === 'pristine' &&
+          pristine?.badgeHidden === true &&
+          typeof pristine?.selectWidth === 'number' &&
+          pristine.selectWidth >= 96 &&
+          pristine?.contained === true &&
+          Array.isArray(pristine?.overlaps) &&
+          pristine.overlaps.length === 0 &&
+          pristine?.smallControlCount === 0 &&
+          typeof pristine?.controlCount === 'number' &&
+          pristine.controlCount > 0
+        : pristine?.diffState === 'pristine' &&
+          pristine?.badgeHidden === true &&
+          typeof pristine?.selectWidth === 'number' &&
+          pristine.selectWidth >= 96;
       const visiblePass = (stateName) => {
         const m = statesMeasured[stateName];
-        return (
+        const basePass =
           m?.diffState === stateName &&
           m?.badgeHidden === false &&
           typeof m?.selectWidth === 'number' &&
@@ -666,11 +1759,20 @@ async function runLayoutAudit(session, options) {
           Array.isArray(m?.overlaps) &&
           m.overlaps.length === 0 &&
           typeof m?.childCount === 'number' &&
-          m.childCount > 0
+          m.childCount > 0;
+        if (!phone) return basePass;
+        return (
+          basePass &&
+          m?.badgeVisible === true &&
+          typeof m.badgeWidth === 'number' &&
+          m.badgeWidth >= 47.5 &&
+          typeof m.badgeHeight === 'number' &&
+          m.badgeHeight >= 47.5 &&
+          m?.smallControlCount === 0
         );
       };
       const statesPass =
-        Boolean(base) &&
+        baseFetched &&
         liveHashValid &&
         heightValid(pristine) &&
         heightValid(statesMeasured.edited) &&
@@ -690,10 +1792,34 @@ async function runLayoutAudit(session, options) {
           liveHashValid,
           topBarHeight: pristine?.barHeight ?? null,
           states: statesMeasured,
-          baseFetched: Boolean(base),
+          baseFetched: Boolean(baseFetched),
         },
-        '#top-bar height in [43, 45]; pristine hidden with select >= 96 px; edited/outdated/unknown non-overlapping, contained, select >= 96 px',
+        phone
+          ? '#top-bar height in [47, 49]; pristine hidden with select >= 96 px; edited/outdated/unknown badge >= 47.5x47.5 px, non-overlapping, contained, select >= 96 px, 0 controls < 47.5px'
+          : '#top-bar height in [43, 45]; pristine hidden with select >= 96 px; edited/outdated/unknown non-overlapping, contained, select >= 96 px',
       );
+    }
+
+    if (vp.width === 1024) {
+      await measureTabletOverlayDrawers(vp);
+    }
+
+    if (vp.width === 1920 || vp.width === 1366 || vp.width === 1280) {
+      const teacherLayersVal = await measureTeacherAllLayersTextClipping();
+      addCheck(
+        'no-text-clipping',
+        vp,
+        DEFAULT_AUDIT_PRESET,
+        teacherLayersVal.checked >= 10 &&
+          teacherLayersVal.visibleRows >= 10 &&
+          teacherLayersVal.offenders.length === 0,
+        { teacherLayers: teacherLayersVal },
+        'Teacher-unlocked all-10-layers .layer-grid .layer-info scrollWidth <= clientWidth + 1',
+      );
+    }
+
+    if (isPhone) {
+      await runPhoneL02Check(vp);
     }
 
     const presetOrder = [];
@@ -707,7 +1833,6 @@ async function runLayoutAudit(session, options) {
     for (const preset of presetOrder) {
       if (currentPreset !== preset) await switchPreset(preset);
       if (presets.includes(preset)) {
-        // 2. no-visible-hidden
         const hiddenVal = await evaluateAuditExpression(
           session,
           `(() => {
@@ -733,36 +1858,37 @@ async function runLayoutAudit(session, options) {
           '0 elements matching [hidden] have width > 0 and height > 0',
         );
 
-        // 3. no-sidebar-overflow
-        const overflowVal = await evaluateAuditExpression(
-          session,
-          `(() => {
-            const params = document.getElementById('panel-params');
-            const brushes = document.getElementById('panel-brushes');
-            const p = params ? { scrollWidth: params.scrollWidth, clientWidth: params.clientWidth } : null;
-            const b = brushes ? { scrollWidth: brushes.scrollWidth, clientWidth: brushes.clientWidth } : null;
-            return { panelParams: p, panelBrushes: b };
-          })()`,
-        );
-        const overflowPass =
-          overflowVal?.panelParams &&
-          overflowVal.panelParams.scrollWidth <= overflowVal.panelParams.clientWidth &&
-          overflowVal?.panelBrushes &&
-          overflowVal.panelBrushes.scrollWidth <= overflowVal.panelBrushes.clientWidth;
-        addCheck(
-          'no-sidebar-overflow',
-          vp,
-          preset,
-          overflowPass,
-          {
-            panelParams: overflowVal?.panelParams ?? null,
-            panelBrushes: overflowVal?.panelBrushes ?? null,
-          },
-          'panel-params and panel-brushes scrollWidth <= clientWidth',
-        );
+        const sidebarOverflowViewports = vp.width === 1920 || vp.width === 1366 || vp.width === 1280;
+        if (sidebarOverflowViewports) {
+          const overflowVal = await evaluateAuditExpression(
+            session,
+            `(() => {
+              const params = document.getElementById('panel-params');
+              const brushes = document.getElementById('panel-brushes');
+              const p = params ? { scrollWidth: params.scrollWidth, clientWidth: params.clientWidth } : null;
+              const b = brushes ? { scrollWidth: brushes.scrollWidth, clientWidth: brushes.clientWidth } : null;
+              return { panelParams: p, panelBrushes: b };
+            })()`,
+          );
+          const overflowPass =
+            overflowVal?.panelParams &&
+            overflowVal.panelParams.scrollWidth <= overflowVal.panelParams.clientWidth &&
+            overflowVal?.panelBrushes &&
+            overflowVal.panelBrushes.scrollWidth <= overflowVal.panelBrushes.clientWidth;
+          addCheck(
+            'no-sidebar-overflow',
+            vp,
+            preset,
+            overflowPass,
+            {
+              panelParams: overflowVal?.panelParams ?? null,
+              panelBrushes: overflowVal?.panelBrushes ?? null,
+            },
+            'panel-params and panel-brushes scrollWidth <= clientWidth',
+          );
+        }
 
         if (vp.width === 1920) {
-          // 4. no-clipped-step-pills
           const pillsVal = await evaluateAuditExpression(
             session,
             `(() => {
@@ -799,7 +1925,6 @@ async function runLayoutAudit(session, options) {
             'every visible .step-pill scrollWidth <= clientWidth + 1',
           );
 
-          // 10. no-gpu-status-placeholder
           const statusVal = await evaluateAuditExpression(
             session,
             `(() => {
@@ -829,9 +1954,32 @@ async function runLayoutAudit(session, options) {
             "#status-bar does not contain 'φ = — V' or '|E| = — V/cell'",
           );
         }
+
+        let clippingSelectors = null;
+        if (vp.width === 1920 || vp.width === 1366 || vp.width === 1280) {
+          clippingSelectors = ['.layer-grid .layer-info', '.step-pill', '#band-t1', '#scope-header'];
+        } else if (vp.width === 1024) {
+          clippingSelectors = ['.step-pill', '#band-t1', '#scope-header'];
+        } else if (vp.width === 390) {
+          clippingSelectors = ['#scope-header'];
+        }
+        if (clippingSelectors) {
+          const clipVal = await measureTextClipping(clippingSelectors);
+          addCheck(
+            'no-text-clipping',
+            vp,
+            preset,
+            clipVal.offenders.length === 0,
+            {
+              selectors: clippingSelectors,
+              checked: clipVal.checked,
+              offenders: clipVal.offenders,
+            },
+            `${clippingSelectors.join(', ')} visible elements satisfy scrollWidth <= clientWidth + 1`,
+          );
+        }
       }
       if (vp.width === 1920 && AUDIT_CALLOUT_PRESETS.includes(preset)) {
-        // 9. callout-no-circuit-overlap
         const calloutVal = await evaluateAuditExpression(
           session,
           `(() => {
@@ -854,6 +2002,14 @@ async function runLayoutAudit(session, options) {
           "#guidance-banner.dataset.overlapsProtect === '0' on step 0",
         );
       }
+    }
+
+    if (isPhone) {
+      if (currentPreset !== 'f4-capacitor') {
+        await switchPreset('f4-capacitor');
+      }
+      if (settleMs > 0) await sleep(settleMs);
+      await runPhoneF4Checks(vp);
     }
   }
 

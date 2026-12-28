@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/app.ts — Coordinates the browser application shell, dual-engine animation loop, pointer/touch gestures, progressive disclosure, and oscilloscope rendering.
- * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, `showToastMessage`, `syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `syncVoltageSliderBounds`, `applyVoltageSliderInput`, `clampSessionVoltageToEffectiveRange`, `syncGuidedDesktopChrome`, `syncDockTabControls`, `syncPredictionPlacement`, `markAppReady`, `stripGpuHoverPlaceholder`, `syncGridBadges`, `shouldPollHover`, `formatSaveJsonToast`, `formatAcFrequencyLabel`, `evaluateShareLink`, `formatShareLinkToast`, `renderScopeLegend`, `MAX_IN_FLIGHT_GPU_FRAMES`, `SCOPE_LEGEND_SYNC_INTERVAL_MS`, `FramePacer`, `createFramePacer`, `ElectrodeGpuUploadInput`, `ElectrodeGpuUploadTracker`, `createElectrodeGpuUploadTracker`, `renderPredictionOptions`, `renderPredictionExplanation`, `createGpuRecoveryController`, `GPU_RECOVERY_BANNER_ID`, `renderGpuRecoveryBanner`, `hideGpuRecoveryBanner`, and `mountApp` DOM controller bindings.
+ * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, `showToastMessage`, `syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `syncVoltageSliderBounds`, `applyVoltageSliderInput`, `clampSessionVoltageToEffectiveRange`, `syncGuidedDesktopChrome`, `syncDockTabControls`, `syncPredictionPlacement`, `markAppReady`, `stripGpuHoverPlaceholder`, `syncGridBadges`, `shouldPollHover`, `formatSaveJsonToast`, `formatAcFrequencyLabel`, `evaluateShareLink`, `formatShareLinkToast`, `renderScopeLegend`, `MOBILE_BREAKPOINT_PX`, `TABLET_MAX_PX`, `ResponsiveTier`, `MobileSheetTab`, `resolveResponsiveTier`, `clampCanvasDevicePixelRatio`, `syncMobileTabBar`, `toggleMobileSheet`, `toggleMobileOverflowMenu`, `syncMobileStepBar`, `syncMobileGuideSheet`, `applyMobileDefaultScopeCollapse`, `toggleTabletDrawer`, `MAX_IN_FLIGHT_GPU_FRAMES`, `SCOPE_LEGEND_SYNC_INTERVAL_MS`, `FramePacer`, `createFramePacer`, `ElectrodeGpuUploadInput`, `ElectrodeGpuUploadTracker`, `createElectrodeGpuUploadTracker`, `renderPredictionOptions`, `renderPredictionExplanation`, `createGpuRecoveryController`, `GPU_RECOVERY_BANNER_ID`, `renderGpuRecoveryBanner`, `hideGpuRecoveryBanner`, and `mountApp` DOM controller bindings.
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks (`readSnapshot`) inside the `requestAnimationFrame` loop; must never import the Node-only `webgpu` npm package; must never allow probe handle touch radii below 24 CSS pixels (`48x48` px target).
  * @invariants
  * - WHEN the animation frame loop steps while `session.running === true` and `session.pendingLessonPreparation` is null, THE ui/app module SHALL run `gpuEngine.step(session.stepsPerFrame)`, `gpuEngine.pollDiagnostics()`, and `advanceClock(session.state, session.stepsPerFrame)` to maintain UI and AC phase synchronization on the GPU, with `#webgpu-fallback` shown when WebGPU is unavailable (ADR-0017 November 2026 amendment).
@@ -25,7 +25,9 @@
  * - THE ui/app module SHALL track `SimulationSession.sceneVersion` and increment it whenever the scene is loaded, reset, cleared, resized, or mutated by paint strokes or polarity flips.
  * - WHEN `syncGuidedDesktopChrome` runs, THE ui/app module SHALL show `#lesson-mission-card` and hide `#card-grid-size`/`#btn-clear-canvas` in guided Student Mode, hide `#card-brushes` only when `!unlockAllControls && visibleBrushes.length === 0`, and restore Grid Size/Clear Canvas/Brushes outside guided Student Mode.
  * - WHEN `syncDockTabControls` runs, THE ui/app module SHALL hide `#btn-scope-yt`, `#btn-scope-xy`, `#btn-scope-ghost`, `#scope-avg-select`, `#scope-timediv-select`, and `#scope-controls .scope-ctrl-label` while `session.activeDockTab === 'band'`.
- * - WHEN `syncPredictionPlacement` runs, THE ui/app module SHALL move the single `#prediction-card` into `#lesson-mission-prediction-slot` in guided Student Mode or back into `#guidance-body` otherwise, set mission title/text, toggle `#lesson-mission-dismiss-pred`, and toggle prediction visibility via `shouldShowPredictionCard`.
+ * - WHEN `syncPredictionPlacement` runs, THE ui/app module SHALL move the single `#prediction-card` into `#lesson-mission-prediction-slot` in guided Student Mode or back into `#guidance-body` otherwise (or into `#mobile-guide-prediction-slot` when `isMobileViewport` is true and that slot exists), set mission title/text, toggle `#lesson-mission-dismiss-pred`, and toggle prediction visibility via `shouldShowPredictionCard`.
+ * - WHEN viewport width changes across 768/1279 px tiers, THE ui/app module SHALL classify with `resolveResponsiveTier` (`phone <= 768`, `tablet 769..1279`, `desktop >= 1280`), clamp `initApp`/`resizeCanvas` canvas DPR via `clampCanvasDevicePixelRatio` to `[0.5, 2.0]`, close stale `#mobile-overflow-menu` at `>= 1024 px`, and on tier change close stale sheets/drawers/overflow state, refresh `#drawer-scrim`, re-apply phone-default `#scope-dock` collapse via `applyMobileDefaultScopeCollapse(viewportWidth, doc, scopeUserToggled)`, and re-run phone-aware `syncPredictionPlacement`.
+ * - WHEN `syncMobileTabBar`, `toggleMobileSheet`, `toggleMobileOverflowMenu`, `syncMobileStepBar`, `syncMobileGuideSheet`, `applyMobileDefaultScopeCollapse`, or `toggleTabletDrawer` runs, THE ui/app module SHALL hide `#tab-brushes` only when `!unlockAllControls && visibleBrushes.length === 0`, hide `#mobile-probes-locked-note` when `allowProbes()` is true, toggle `#panel-params` `data-mobile-section="params|layers|probes"` sheets with `#drawer-scrim` mutual exclusion against `#mobile-overflow-menu`, render stepless/1-step/guided `#mobile-step-bar` state, render `#mobile-guide-sheet` with `escapeHtmlText` titles/guidance and `sanitizeInlineHtml` callout HTML, and toggle `.tablet-open` drawers with `aria-expanded` and scrim state.
  * - WHEN `markAppReady` runs, THE ui/app module SHALL set `document.documentElement.dataset.appReady = '1'` and call `hideBootLoadingOverlay`; `updateUI` SHALL set `dataset.presetHash` to `computePresetHash(session.preset)` and pass `avgSteps: session.scopeAvgSteps` to `renderOscilloscope`.
  * - WHEN `stripGpuHoverPlaceholder` runs, THE ui/app module SHALL remove `' · φ = — V · |E| = — V/cell'` from `#status-bar` text in GPU mode while preserving `SimulationSession.formatCellTelemetry`.
  * - WHEN `syncGridBadges(session, doc)` runs, THE ui/app module SHALL dirty-check `#top-grid-badge` and `#grid-badge-label` against the live `width×height` text and sync `#grid-size-select` to a matching preset (`36x20`, `70x40`, `112x64`, `140x80`, even from `custom`) or to `custom` when a `custom` option exists.
@@ -157,6 +159,7 @@ import {
 } from './share.js';
 import { UI_STRINGS } from './strings.js';
 import { formatAcFrequencyLabel } from './format.js';
+import { escapeHtmlText, sanitizeInlineHtml } from './sanitizeHtml.js';
 import { renderCanvasOverlay, resolveCanvasCursor } from './overlay.js';
 import { SceneHistoryStack, type CanvasSnapshot } from './history.js';
 import { initHoverTooltips } from './tooltips.js';
@@ -1140,6 +1143,252 @@ export function syncDockTabControls(
   return isBand;
 }
 
+export const MOBILE_BREAKPOINT_PX = 768;
+export const TABLET_MAX_PX = 1279;
+
+export type ResponsiveTier = 'phone' | 'tablet' | 'desktop';
+export type MobileSheetTab = 'guide' | 'params' | 'layers' | 'probes' | 'brushes';
+
+export function resolveResponsiveTier(viewportWidth: number): ResponsiveTier {
+  if (viewportWidth <= MOBILE_BREAKPOINT_PX) return 'phone';
+  if (viewportWidth <= TABLET_MAX_PX) return 'tablet';
+  return 'desktop';
+}
+
+export function clampCanvasDevicePixelRatio(rawDpr: number): number {
+  const safe = Number.isFinite(rawDpr) && rawDpr > 0 ? rawDpr : 1;
+  return Math.min(Math.max(safe, 0.5), 2.0);
+}
+
+interface ClassListLike {
+  add(token: string): void;
+  remove(token: string): void;
+  toggle(token: string, force?: boolean): boolean;
+  contains(token: string): boolean;
+}
+
+interface ResponsiveElementLike {
+  hidden?: boolean;
+  classList?: ClassListLike;
+  textContent?: string | null;
+  innerHTML?: string;
+  disabled?: boolean;
+  value?: string;
+  dataset?: Record<string, string | undefined>;
+  style?: { display?: string };
+  setAttribute?: (name: string, value: string) => void;
+}
+
+type ResponsiveDocumentLike = { getElementById(id: string): unknown };
+
+function resolveResponsiveDoc(doc?: ResponsiveDocumentLike | null): ResponsiveDocumentLike | null {
+  if (doc) return doc;
+  if (typeof document === 'undefined') return null;
+  return document as unknown as ResponsiveDocumentLike;
+}
+
+export function syncMobileTabBar(
+  session: SimulationSession,
+  doc?: ResponsiveDocumentLike | null,
+): { hideBrushesTab: boolean } {
+  const targetDoc = resolveResponsiveDoc(doc);
+  const hideBrushesTab =
+    !session.unlockAllControls && session.getEffectiveUIProfile().visibleBrushes.length === 0;
+  if (!targetDoc) return { hideBrushesTab };
+  const tabBrushes = targetDoc.getElementById('tab-brushes') as ResponsiveElementLike | null;
+  if (tabBrushes) {
+    tabBrushes.hidden = hideBrushesTab;
+    if (hideBrushesTab && tabBrushes.classList?.contains('active')) {
+      toggleMobileSheet(null, targetDoc);
+    }
+  }
+  const lockedNote = targetDoc.getElementById('mobile-probes-locked-note') as ResponsiveElementLike | null;
+  if (lockedNote) {
+    lockedNote.hidden = session.allowProbes();
+  }
+  return { hideBrushesTab };
+}
+
+export function toggleMobileSheet(
+  tab: MobileSheetTab | null,
+  doc?: ResponsiveDocumentLike | null,
+): MobileSheetTab | null {
+  const targetDoc = resolveResponsiveDoc(doc);
+  if (!targetDoc) return tab;
+  const activeTabEl = tab
+    ? (targetDoc.getElementById(`tab-${tab}`) as ResponsiveElementLike | null)
+    : null;
+  const alreadyOpen = Boolean(tab && activeTabEl?.classList?.contains('active'));
+  const nextTab: MobileSheetTab | null = alreadyOpen ? null : tab;
+
+  const guideSheet = targetDoc.getElementById('mobile-guide-sheet') as ResponsiveElementLike | null;
+  const panelBrushes = targetDoc.getElementById('panel-brushes') as ResponsiveElementLike | null;
+  const panelParams = targetDoc.getElementById('panel-params') as ResponsiveElementLike | null;
+  const scrim = targetDoc.getElementById('drawer-scrim') as ResponsiveElementLike | null;
+  const tabIds: MobileSheetTab[] = ['guide', 'params', 'layers', 'probes', 'brushes'];
+  for (const id of tabIds) {
+    const el = targetDoc.getElementById(`tab-${id}`) as ResponsiveElementLike | null;
+    if (!el) continue;
+    const isActive = nextTab === id;
+    el.classList?.toggle('active', isActive);
+    el.setAttribute?.('aria-expanded', isActive ? 'true' : 'false');
+  }
+
+  panelBrushes?.classList?.remove('mobile-open');
+  panelParams?.classList?.remove('mobile-open');
+  guideSheet?.classList?.remove('mobile-open');
+  if (guideSheet) guideSheet.hidden = nextTab !== 'guide';
+
+  if (nextTab === 'params' || nextTab === 'layers' || nextTab === 'probes') {
+    if (panelParams) {
+      panelParams.classList?.add('mobile-open');
+      panelParams.setAttribute?.('data-mobile-section', nextTab);
+    }
+  } else if (nextTab === 'brushes') {
+    panelBrushes?.classList?.add('mobile-open');
+  } else if (nextTab === 'guide') {
+    if (guideSheet) {
+      guideSheet.hidden = false;
+      guideSheet.classList?.add('mobile-open');
+    }
+  }
+  if (scrim) scrim.hidden = nextTab === null;
+  if (nextTab !== null) {
+    toggleMobileOverflowMenu(false, targetDoc);
+  }
+  return nextTab;
+}
+
+export function toggleMobileOverflowMenu(
+  forceOpen?: boolean,
+  doc?: ResponsiveDocumentLike | null,
+): boolean {
+  const targetDoc = resolveResponsiveDoc(doc);
+  if (!targetDoc) return false;
+  const menu = targetDoc.getElementById('mobile-overflow-menu') as ResponsiveElementLike | null;
+  if (!menu) return false;
+  const btn = targetDoc.getElementById('btn-mobile-overflow') as ResponsiveElementLike | null;
+  const nextOpen = forceOpen !== undefined ? forceOpen : Boolean(menu.hidden);
+  menu.hidden = !nextOpen;
+  btn?.setAttribute?.('aria-expanded', nextOpen ? 'true' : 'false');
+  if (nextOpen === true) {
+    toggleMobileSheet(null, targetDoc);
+  }
+  return nextOpen;
+}
+
+export function syncMobileStepBar(
+  session: SimulationSession,
+  doc?: ResponsiveDocumentLike | null,
+): { visible: boolean; label: string; activeIndex: number; totalSteps: number } {
+  const targetDoc = resolveResponsiveDoc(doc);
+  const steps = session.steps;
+  const totalSteps = steps.length;
+  const bar = targetDoc?.getElementById('mobile-step-bar') as ResponsiveElementLike | null;
+  const labelEl = targetDoc?.getElementById('mobile-step-label') as ResponsiveElementLike | null;
+  const prev = targetDoc?.getElementById('btn-mobile-step-prev') as ResponsiveElementLike | null;
+  const next = targetDoc?.getElementById('btn-mobile-step-next') as ResponsiveElementLike | null;
+  if (totalSteps === 0) {
+    if (bar) bar.hidden = true;
+    if (labelEl) labelEl.textContent = '';
+    if (prev) prev.disabled = true;
+    if (next) next.disabled = true;
+    return { visible: false, label: '', activeIndex: -1, totalSteps: 0 };
+  }
+  if (totalSteps === 1) {
+    if (bar) bar.hidden = true;
+    if (labelEl) labelEl.textContent = '';
+    if (prev) prev.disabled = true;
+    if (next) next.disabled = true;
+    return { visible: false, label: '', activeIndex: 0, totalSteps: 1 };
+  }
+  const activeIndex = Math.max(0, Math.min(totalSteps - 1, Math.floor(session.activeStepIndex)));
+  const step = steps[activeIndex];
+  const shortText = step?.shortLabel || step?.label || '';
+  const label = `${activeIndex + 1}/${totalSteps}${shortText ? ` · ${shortText}` : ''}`;
+  if (bar) bar.hidden = false;
+  if (labelEl) labelEl.textContent = label;
+  if (prev) prev.disabled = activeIndex <= 0;
+  if (next) next.disabled = activeIndex >= totalSteps - 1;
+  return { visible: true, label, activeIndex, totalSteps };
+}
+
+export function syncMobileGuideSheet(
+  session: SimulationSession,
+  doc?: ResponsiveDocumentLike | null,
+): void {
+  const targetDoc = resolveResponsiveDoc(doc);
+  if (!targetDoc) return;
+  const titleEl = targetDoc.getElementById('mobile-guide-title') as ResponsiveElementLike | null;
+  if (titleEl) titleEl.textContent = session.getEffectiveTitle();
+  const bodyEl = targetDoc.getElementById('mobile-guide-body') as ResponsiveElementLike | null;
+  if (!bodyEl) return;
+  const steps = session.getEffectiveSteps();
+  if (session.steps.length === 0) {
+    bodyEl.innerHTML = `<div class="mobile-guide-callout"><p>${escapeHtmlText(session.getEffectiveGuidance())}</p></div>`;
+    return;
+  }
+  const activeIndex = Math.max(0, Math.min(steps.length - 1, Math.floor(session.activeStepIndex)));
+  const step = steps[activeIndex];
+  const callouts = step?.callouts ?? [];
+  bodyEl.innerHTML = callouts
+    .map((co) => {
+      const heading = escapeHtmlText(co.title || 'Step Guide');
+      const body = co.bodyHtml
+        ? sanitizeInlineHtml(co.bodyHtml)
+        : escapeHtmlText(session.getEffectiveGuidance());
+      return `<div class="mobile-guide-callout"><h4>${heading}</h4><p>${body}</p></div>`;
+    })
+    .join('');
+}
+
+export function applyMobileDefaultScopeCollapse(
+  viewportWidth: number,
+  doc?: ResponsiveDocumentLike | null,
+  userToggled = false,
+): boolean {
+  const targetDoc = resolveResponsiveDoc(doc);
+  const shouldCollapse = resolveResponsiveTier(viewportWidth) === 'phone';
+  if (!targetDoc || userToggled) return shouldCollapse;
+  const dock = targetDoc.getElementById('scope-dock') as ResponsiveElementLike | null;
+  const btn = targetDoc.getElementById('btn-toggle-scope') as ResponsiveElementLike | null;
+  if (dock) dock.classList?.toggle('collapsed', shouldCollapse);
+  if (btn) {
+    btn.setAttribute?.('aria-expanded', shouldCollapse ? 'false' : 'true');
+    btn.setAttribute?.('aria-label', shouldCollapse ? 'Expand oscilloscope' : 'Minimize oscilloscope');
+    btn.textContent = shouldCollapse ? '+' : '−';
+  }
+  return shouldCollapse;
+}
+
+export function toggleTabletDrawer(
+  side: 'left' | 'right' | null,
+  doc?: ResponsiveDocumentLike | null,
+): 'left' | 'right' | null {
+  const targetDoc = resolveResponsiveDoc(doc);
+  if (!targetDoc) return null;
+  const leftPanel = targetDoc.getElementById('panel-brushes') as ResponsiveElementLike | null;
+  const rightPanel = targetDoc.getElementById('panel-params') as ResponsiveElementLike | null;
+  const btnLeft = targetDoc.getElementById('btn-toggle-left-sidebar') as ResponsiveElementLike | null;
+  const btnRight = targetDoc.getElementById('btn-toggle-right-sidebar') as ResponsiveElementLike | null;
+  const scrim = targetDoc.getElementById('drawer-scrim') as ResponsiveElementLike | null;
+  let nextSide: 'left' | 'right' | null = null;
+  if (side === 'left') {
+    const alreadyOpen = Boolean(leftPanel?.classList?.contains('tablet-open'));
+    nextSide = alreadyOpen ? null : 'left';
+  } else if (side === 'right') {
+    const alreadyOpen = Boolean(rightPanel?.classList?.contains('tablet-open'));
+    nextSide = alreadyOpen ? null : 'right';
+  }
+  leftPanel?.classList?.toggle('tablet-open', nextSide === 'left');
+  rightPanel?.classList?.toggle('tablet-open', nextSide === 'right');
+  btnLeft?.setAttribute?.('aria-expanded', nextSide === 'left' ? 'true' : 'false');
+  btnRight?.setAttribute?.('aria-expanded', nextSide === 'right' ? 'true' : 'false');
+  toggleMobileOverflowMenu(false, targetDoc);
+  if (scrim) scrim.hidden = nextSide === null;
+  return nextSide;
+}
+
 interface PredictionCardElement {
   hidden: boolean;
   style: { display: string };
@@ -1158,6 +1407,7 @@ export function syncPredictionPlacement(
   session: SimulationSession,
   doc: { getElementById(id: string): unknown } | null,
   step0Dismissed: boolean,
+  isMobileViewport = false,
 ): { visible: boolean; inMissionSlot: boolean } {
   const visible = shouldShowPredictionCard(session, step0Dismissed);
   const inMissionSlot = session.steps.length > 0 && !session.unlockAllControls;
@@ -1166,13 +1416,21 @@ export function syncPredictionPlacement(
   const missionSlot = doc.getElementById(
     'lesson-mission-prediction-slot',
   ) as unknown as PredictionContainerElement | null;
+  const mobilePredictionSlot = doc.getElementById(
+    'mobile-guide-prediction-slot',
+  ) as unknown as PredictionContainerElement | null;
   const guidanceBody = doc.getElementById('guidance-body') as unknown as PredictionContainerElement | null;
   const titleEl = doc.getElementById('lesson-mission-title') as { textContent: string | null } | null;
   const textEl = doc.getElementById('lesson-mission-text') as { textContent: string | null } | null;
   const dismissBtn = doc.getElementById('lesson-mission-dismiss-pred') as { hidden: boolean } | null;
   if (titleEl) titleEl.textContent = session.getEffectiveTitle();
   if (textEl) textEl.textContent = session.getEffectiveGuidance();
-  const targetContainer = inMissionSlot ? missionSlot : guidanceBody;
+  const targetContainer =
+    isMobileViewport && mobilePredictionSlot
+      ? mobilePredictionSlot
+      : inMissionSlot
+        ? missionSlot
+        : guidanceBody;
   if (predCard && targetContainer && predCard.parentElement !== targetContainer) {
     targetContainer.appendChild(predCard);
   }
@@ -1935,6 +2193,39 @@ export class BrowserApp {
     this.syncSwitchControlState(targetDoc as Document);
     syncGridBadges(this.session, targetDoc);
     syncCanvasDiffBadge(this.session, targetDoc);
+    syncMobileTabBar(this.session, targetDoc as unknown as ResponsiveDocumentLike);
+    syncMobileStepBar(this.session, targetDoc as unknown as ResponsiveDocumentLike);
+    syncMobileGuideSheet(this.session, targetDoc as unknown as ResponsiveDocumentLike);
+    const mobileSpeed = targetDoc.getElementById('mobile-menu-speed-select') as HTMLSelectElement | null;
+    if (mobileSpeed) {
+      mobileSpeed.value = this.session.stepsPerFrame.toString();
+    }
+    const mobileTeacher = targetDoc.getElementById('mobile-menu-teacher') as {
+      textContent: string | null;
+    } | null;
+    if (mobileTeacher) {
+      mobileTeacher.textContent = this.session.unlockAllControls
+        ? UI_STRINGS.controls.teacherLock
+        : UI_STRINGS.controls.teacherUnlock;
+    }
+    const mobileEdit = targetDoc.getElementById('mobile-menu-edit-lesson') as HTMLButtonElement | null;
+    if (mobileEdit) {
+      mobileEdit.hidden = !this.session.unlockAllControls;
+    }
+    const mobileWorldSettings = targetDoc.getElementById(
+      'mobile-menu-world-settings',
+    ) as HTMLButtonElement | null;
+    if (mobileWorldSettings) {
+      mobileWorldSettings.hidden = !this.session.showWorldSettings();
+    }
+    const btnMobileUndo = targetDoc.getElementById('btn-mobile-undo') as HTMLButtonElement | null;
+    const btnMobileRedo = targetDoc.getElementById('btn-mobile-redo') as HTMLButtonElement | null;
+    if (btnMobileUndo) {
+      btnMobileUndo.disabled = !this.session.canUndo();
+    }
+    if (btnMobileRedo) {
+      btnMobileRedo.disabled = !this.session.canRedo();
+    }
   }
 
   syncWorldParams(world: WorldSettings): void {
@@ -2510,6 +2801,8 @@ export async function initApp(): Promise<void> {
   let boxPreview: { x0: number; y0: number; x1: number; y1: number } | null = null;
   let rebuildingEngines = false;
   let recoveryController: GpuRecoveryController | undefined;
+  let scopeUserToggled = false;
+  let lastResponsiveTier: ResponsiveTier | null = null;
   const pendingStartupLosses: GPUDeviceLostInfo[] = [];
   const pendingStartupGpuErrors: GPUError[] = [];
   const framePacer = createFramePacer();
@@ -2582,7 +2875,7 @@ export async function initApp(): Promise<void> {
   });
 
   // Setup ViewportCamera
-  const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
+  const dpr = clampCanvasDevicePixelRatio(window.devicePixelRatio || 1);
   const camera = new ViewportCamera(
     session.scene.width,
     session.scene.height,
@@ -2607,8 +2900,29 @@ export async function initApp(): Promise<void> {
     camera.fitToRect(targetRect, safe);
   }
 
+  function refreshOverlayScrim(): void {
+    const scrim = document.getElementById('drawer-scrim') as HTMLElement | null;
+    if (!scrim) return;
+    const tier = resolveResponsiveTier(window.innerWidth || 1280);
+    const guideSheet = document.getElementById('mobile-guide-sheet');
+    const panelBrushes = document.getElementById('panel-brushes');
+    const panelParams = document.getElementById('panel-params');
+    const mobileSheetOpen = Boolean(
+      (guideSheet && !guideSheet.hidden) ||
+        panelBrushes?.classList.contains('mobile-open') ||
+        panelParams?.classList.contains('mobile-open'),
+    );
+    const tabletDrawerOpen = Boolean(
+      panelBrushes?.classList.contains('tablet-open') ||
+        panelParams?.classList.contains('tablet-open'),
+    );
+    const teacherOverlayOpen =
+      tier !== 'desktop' && session.unlockAllControls && session.teacherDrawerOpen;
+    scrim.hidden = !(mobileSheetOpen || tabletDrawerOpen || teacherOverlayOpen);
+  }
+
   function resizeCanvas() {
-    const curDpr = Math.min(window.devicePixelRatio || 1, 2.0);
+    const curDpr = clampCanvasDevicePixelRatio(window.devicePixelRatio || 1);
     const rect = canvas!.getBoundingClientRect();
     const w = Math.floor(rect.width || 800);
     const h = Math.floor(rect.height || 600);
@@ -2629,6 +2943,27 @@ export async function initApp(): Promise<void> {
 
     browserApp?.storyboard?.layoutCalloutsAndLeaders();
     framePacer.markAllDirty();
+
+    const viewportWidth = window.innerWidth || 1280;
+    const curTier = resolveResponsiveTier(viewportWidth);
+    if (viewportWidth >= 1024) {
+      toggleMobileOverflowMenu(false, document);
+    }
+    if (curTier !== lastResponsiveTier) {
+      if (lastResponsiveTier === 'phone' && curTier !== 'phone') {
+        toggleMobileSheet(null, document);
+      }
+      if (curTier === 'desktop') {
+        toggleMobileOverflowMenu(false, document);
+      }
+      if (lastResponsiveTier === 'tablet' && curTier !== 'tablet') {
+        toggleTabletDrawer(null, document);
+      }
+      refreshOverlayScrim();
+      applyMobileDefaultScopeCollapse(viewportWidth, document, scopeUserToggled);
+      syncPredictionPlacement(session, document, step0PredictionDismissed, curTier === 'phone');
+      lastResponsiveTier = curTier;
+    }
   }
   window.addEventListener('resize', resizeCanvas);
   const canvasContainerEl =
@@ -3267,6 +3602,9 @@ export async function initApp(): Promise<void> {
     document.documentElement.dataset.presetHash = computePresetHash(session.preset);
     syncGuidedDesktopChrome(session, document);
     syncDockTabControls(session, document as unknown as Parameters<typeof syncDockTabControls>[1]);
+    syncMobileTabBar(session, document);
+    syncMobileStepBar(session, document);
+    syncMobileGuideSheet(session, document);
     refreshProbeValues();
     if (playBtn) {
       playBtn.textContent = session.running ? UI_STRINGS.controls.pause : UI_STRINGS.controls.run;
@@ -3279,6 +3617,28 @@ export async function initApp(): Promise<void> {
       teacherToggleBtn.textContent = session.unlockAllControls
         ? UI_STRINGS.controls.teacherLock
         : UI_STRINGS.controls.teacherUnlock;
+    }
+    const mobileMenuSpeedSelect = document.getElementById(
+      'mobile-menu-speed-select',
+    ) as HTMLSelectElement | null;
+    if (mobileMenuSpeedSelect) {
+      mobileMenuSpeedSelect.value = session.stepsPerFrame.toString();
+    }
+    const mobileMenuTeacher = document.getElementById('mobile-menu-teacher');
+    if (mobileMenuTeacher && teacherToggleBtn) {
+      mobileMenuTeacher.textContent = teacherToggleBtn.textContent;
+    }
+    const mobileMenuEditLesson = document.getElementById(
+      'mobile-menu-edit-lesson',
+    ) as HTMLButtonElement | null;
+    if (mobileMenuEditLesson) {
+      mobileMenuEditLesson.hidden = !session.unlockAllControls;
+    }
+    const mobileMenuWorldSettings = document.getElementById(
+      'mobile-menu-world-settings',
+    ) as HTMLButtonElement | null;
+    if (mobileMenuWorldSettings) {
+      mobileMenuWorldSettings.hidden = !session.showWorldSettings();
     }
 
     // Edit lesson button visibility (shown in Teacher Unlock, hidden in Student Mode)
@@ -3324,7 +3684,12 @@ export async function initApp(): Promise<void> {
         }
       }
     }
-    syncPredictionPlacement(session, document, step0PredictionDismissed);
+    syncPredictionPlacement(
+      session,
+      document,
+      step0PredictionDismissed,
+      resolveResponsiveTier(window.innerWidth || 1280) === 'phone',
+    );
 
     storyboard.syncAll();
 
@@ -3429,6 +3794,14 @@ export async function initApp(): Promise<void> {
     if (btnRedo) {
       btnRedo.disabled = !session.canRedo();
     }
+    const btnMobileUndo = document.getElementById('btn-mobile-undo') as HTMLButtonElement | null;
+    const btnMobileRedo = document.getElementById('btn-mobile-redo') as HTMLButtonElement | null;
+    if (btnMobileUndo) {
+      btnMobileUndo.disabled = !session.canUndo();
+    }
+    if (btnMobileRedo) {
+      btnMobileRedo.disabled = !session.canRedo();
+    }
 
     if (btnDockScope) {
       const isScope = session.activeDockTab === 'scope';
@@ -3458,6 +3831,7 @@ export async function initApp(): Promise<void> {
 
     syncCanvasDiffBadge(session, document);
     syncPopoverToActiveElectrode();
+    refreshOverlayScrim();
     updateCanvasCursor();
   }
   browserApp.updateUIFn = updateUI;
@@ -3625,6 +3999,12 @@ export async function initApp(): Promise<void> {
   if (speedSelect) {
     speedSelect.addEventListener('change', () => {
       session.stepsPerFrame = Number(speedSelect.value) || 4;
+      const mobileSpeedMirror = document.getElementById(
+        'mobile-menu-speed-select',
+      ) as HTMLSelectElement | null;
+      if (mobileSpeedMirror) {
+        mobileSpeedMirror.value = speedSelect.value;
+      }
     });
   }
 
@@ -3636,6 +4016,10 @@ export async function initApp(): Promise<void> {
         clampSessionVoltageToEffectiveRange(session, { voltageSlider, voltageVal }).clamped
       ) {
         syncGpuParams();
+      }
+      if (session.unlockAllControls && session.teacherDrawerOpen) {
+        toggleMobileSheet(null, document);
+        toggleTabletDrawer(null, document);
       }
       updateUI();
       resizeCanvas();
@@ -3984,6 +4368,7 @@ export async function initApp(): Promise<void> {
   if (btnCloseDrawer) {
     btnCloseDrawer.addEventListener('click', () => {
       browserApp.setTeacherDrawerOpen(false, document);
+      updateUI();
       resizeCanvas();
     });
   }
@@ -4417,6 +4802,7 @@ export async function initApp(): Promise<void> {
   if (btnToggleScope && scopeDock) {
     btnToggleScope.addEventListener('click', (e) => {
       e.stopPropagation();
+      scopeUserToggled = true;
       const isCollapsed = scopeDock.classList.toggle('collapsed');
       btnToggleScope.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
       btnToggleScope.setAttribute(
@@ -4465,8 +4851,14 @@ export async function initApp(): Promise<void> {
   const btnToggleRightSidebar = document.getElementById('btn-toggle-right-sidebar') as HTMLButtonElement | null;
   const appMain = document.querySelector('.app-main') as HTMLElement | null;
 
-  if (btnToggleLeftSidebar && appMain) {
+  if (btnToggleLeftSidebar) {
     btnToggleLeftSidebar.addEventListener('click', () => {
+      if (resolveResponsiveTier(window.innerWidth || 1280) === 'tablet') {
+        toggleTabletDrawer('left', document);
+        resizeCanvas();
+        return;
+      }
+      if (!appMain) return;
       const isCollapsed = appMain.classList.toggle('left-collapsed');
       document.body?.classList.toggle('left-collapsed', isCollapsed);
       btnToggleLeftSidebar.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
@@ -4475,12 +4867,117 @@ export async function initApp(): Promise<void> {
     });
   }
 
-  if (btnToggleRightSidebar && appMain) {
+  if (btnToggleRightSidebar) {
     btnToggleRightSidebar.addEventListener('click', () => {
+      if (resolveResponsiveTier(window.innerWidth || 1280) === 'tablet') {
+        toggleTabletDrawer('right', document);
+        resizeCanvas();
+        return;
+      }
+      if (!appMain) return;
       const isCollapsed = appMain.classList.toggle('right-collapsed');
       document.body?.classList.toggle('right-collapsed', isCollapsed);
       btnToggleRightSidebar.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
       framePacer.markAllDirty();
+      resizeCanvas();
+    });
+  }
+
+  // UX-3 mobile tab bar, sheets, overflow menu, step bar, undo/redo, and scrim
+  const mobileTabIds: MobileSheetTab[] = ['guide', 'params', 'layers', 'probes', 'brushes'];
+  for (const tabId of mobileTabIds) {
+    const tabEl = document.getElementById(`tab-${tabId}`) as HTMLButtonElement | null;
+    if (!tabEl) continue;
+    tabEl.addEventListener('click', () => {
+      const nextTab = toggleMobileSheet(tabId, document);
+      if (nextTab !== null && resolveResponsiveTier(window.innerWidth || 1280) === 'phone') {
+        browserApp?.setTeacherDrawerOpen(false, document);
+      }
+      syncMobileGuideSheet(session, document);
+      updateUI();
+      resizeCanvas();
+    });
+  }
+  const btnCloseMobileGuide = document.getElementById('btn-close-mobile-guide');
+  if (btnCloseMobileGuide) {
+    btnCloseMobileGuide.addEventListener('click', () => {
+      toggleMobileSheet(null, document);
+      updateUI();
+    });
+  }
+  const btnMobileOverflow = document.getElementById('btn-mobile-overflow');
+  if (btnMobileOverflow) {
+    btnMobileOverflow.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleMobileOverflowMenu(undefined, document);
+    });
+  }
+  const delegateMobileMenu = (menuId: string, targetId: string): void => {
+    const menuItem = document.getElementById(menuId);
+    if (!menuItem) return;
+    menuItem.addEventListener('click', () => {
+      toggleMobileOverflowMenu(false, document);
+      const target = document.getElementById(targetId) as HTMLButtonElement | null;
+      target?.click();
+    });
+  };
+  delegateMobileMenu('mobile-menu-why-world', 'btn-why-world');
+  delegateMobileMenu('mobile-menu-teacher', 'btn-teacher-toggle');
+  delegateMobileMenu('mobile-menu-edit-lesson', 'btn-edit-lesson');
+  delegateMobileMenu('mobile-menu-world-settings', 'btn-open-world-settings');
+  delegateMobileMenu('mobile-menu-share', 'btn-share');
+  delegateMobileMenu('mobile-menu-save-json', 'btn-save-json');
+  delegateMobileMenu('mobile-menu-load-json', 'btn-load-json');
+  const mobileMenuSpeedSelect = document.getElementById(
+    'mobile-menu-speed-select',
+  ) as HTMLSelectElement | null;
+  if (mobileMenuSpeedSelect) {
+    mobileMenuSpeedSelect.addEventListener('change', () => {
+      const val = mobileMenuSpeedSelect.value;
+      session.stepsPerFrame = Number(val) || 4;
+      if (speedSelect) speedSelect.value = val;
+      toggleMobileOverflowMenu(false, document);
+      updateUI();
+    });
+  }
+  const btnMobileStepPrev = document.getElementById('btn-mobile-step-prev');
+  if (btnMobileStepPrev) {
+    btnMobileStepPrev.addEventListener('click', () => {
+      void browserApp!.applyLessonStep(session.activeStepIndex - 1);
+    });
+  }
+  const btnMobileStepNext = document.getElementById('btn-mobile-step-next');
+  if (btnMobileStepNext) {
+    btnMobileStepNext.addEventListener('click', () => {
+      void browserApp!.applyLessonStep(session.activeStepIndex + 1);
+    });
+  }
+  const btnMobileUndo = document.getElementById('btn-mobile-undo');
+  if (btnMobileUndo) {
+    btnMobileUndo.addEventListener('click', async () => {
+      await browserApp!.undo();
+    });
+  }
+  const btnMobileRedo = document.getElementById('btn-mobile-redo');
+  if (btnMobileRedo) {
+    btnMobileRedo.addEventListener('click', async () => {
+      await browserApp!.redo();
+    });
+  }
+  const drawerScrim = document.getElementById('drawer-scrim');
+  if (drawerScrim) {
+    drawerScrim.addEventListener('click', () => {
+      toggleMobileSheet(null, document);
+      toggleTabletDrawer(null, document);
+      toggleMobileOverflowMenu(false, document);
+      if (
+        resolveResponsiveTier(window.innerWidth || 1280) !== 'desktop' &&
+        session.unlockAllControls &&
+        session.teacherDrawerOpen
+      ) {
+        browserApp!.setTeacherDrawerOpen(false, document);
+      }
+      updateUI();
       resizeCanvas();
     });
   }
@@ -4913,6 +5410,43 @@ export async function initApp(): Promise<void> {
         session.activeElectrodeId = null;
         if (popoverEl) popoverEl.style.display = 'none';
         updateUI();
+        return;
+      }
+      const overflowMenuEl = document.getElementById('mobile-overflow-menu') as HTMLElement | null;
+      if (overflowMenuEl && !overflowMenuEl.hidden) {
+        e.preventDefault();
+        toggleMobileOverflowMenu(false, document);
+        return;
+      }
+      const guideSheetEl = document.getElementById('mobile-guide-sheet') as HTMLElement | null;
+      if (
+        (guideSheetEl && !guideSheetEl.hidden) ||
+        document.getElementById('panel-brushes')?.classList.contains('mobile-open') ||
+        document.getElementById('panel-params')?.classList.contains('mobile-open')
+      ) {
+        e.preventDefault();
+        toggleMobileSheet(null, document);
+        updateUI();
+        return;
+      }
+      if (
+        document.getElementById('panel-brushes')?.classList.contains('tablet-open') ||
+        document.getElementById('panel-params')?.classList.contains('tablet-open')
+      ) {
+        e.preventDefault();
+        toggleTabletDrawer(null, document);
+        updateUI();
+        return;
+      }
+      if (
+        resolveResponsiveTier(window.innerWidth || 1280) !== 'desktop' &&
+        session.unlockAllControls &&
+        session.teacherDrawerOpen
+      ) {
+        e.preventDefault();
+        browserApp!.setTeacherDrawerOpen(false, document);
+        updateUI();
+        resizeCanvas();
         return;
       }
     }
