@@ -145,6 +145,27 @@ describe('UI Strings and Liberties (Spec §4.2 & §5.5)', () => {
       expect(item.body.length).toBeGreaterThan(15);
     }
   });
+
+  it('UX-2 Fold A/B and 7A Decision 6A: index.html syncs 70×40 placeholders, dopant density labels, config-only titles, and README WebGPU browsers', () => {
+    const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf-8');
+    expect(html).toContain('<span id="top-grid-badge" class="top-grid-badge" title="Active Grid Dimensions">70×40</span>');
+    expect(html).toContain('<span id="grid-badge-label" class="slider-val">70×40</span>');
+    expect(html).toContain('<div id="status-bar" class="hud-pill">Grid 70×40 · Cell (—, —) · —</div>');
+    expect(html).not.toContain('64×36');
+    expect(html).toContain('<option value="2" selected>Medium 1:4 (25%)</option>');
+    expect(html).toContain('<option value="3">Sparse 1:9 (11%)</option>');
+    expect(html).toContain('<option value="1">Dense 1:1 (100%)</option>');
+    expect(html).not.toContain('Sparse 1:4');
+    expect(html).toContain(
+      'id="btn-save-json" class="btn-secondary" title="Save experiment JSON file (circuit, probe, step, and world configuration; re-seeded at t = 0, not mid-flight particle positions)"',
+    );
+    expect(html).toContain(
+      'id="btn-share" class="btn-secondary" title="Copy shareable experiment link (circuit, probe, step, and world configuration; re-seeded at t = 0, not mid-flight particle positions)"',
+    );
+    expect(html).toContain('Chrome / Edge 113+, Safari 26+, or Firefox with WebGPU enabled');
+    expect(html).not.toContain('Safari 18+');
+    expect(html).not.toContain('Firefox Nightly');
+  });
 });
 
 describe('SimulationSession State & Controller', () => {
@@ -909,6 +930,9 @@ describe('GPU-Native Animation Frame Execution and Autonomous Diagnostics (ADR-0
       'framePacer.consumeDockDirty()',
       'framePacer.shouldSyncLegend(',
       'framePacer.trackQueueWork(',
+      'hoverSampler.poll(',
+      'hoverSampler.getCached(',
+      'shouldPollHover(',
     ]) {
       expect(frameBody).toContain(token);
     }

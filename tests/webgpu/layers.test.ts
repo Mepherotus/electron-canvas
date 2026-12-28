@@ -129,9 +129,29 @@ describe('LayerVisibility and RenderUniforms Packing', () => {
     // offset 52: invMu0 f32 (defaults to 1.0 when omitted)
     expect(f32[13]).toBe(1.0);
 
-    // offset 56: _pad1 vec2<u32>
-    expect(u32[14]).toBe(0);
+    // offset 56: f32 zoomRel (defaults to 1.0 when omitted)
+    expect(f32[14]).toBe(1.0);
     expect(u32[15]).toBe(0);
+  });
+
+  it('packs finite positive zoomRel verbatim at byte offset 56 (f32[14]) and defaults invalid values to 1.0', () => {
+    const base: RenderUniformValues = {
+      ndcTransform: [1, 1, 0, 0],
+      viewportPx: [256, 160],
+      zoom: 1,
+      time: 0,
+      layerFlags: 0,
+      fieldGain: 1,
+      pointScale: 1,
+    };
+    const explicit = packRenderUniforms({ ...base, zoomRel: 2.75 });
+    expect(new Float32Array(explicit)[14]).toBeCloseTo(2.75);
+    expect(new Uint32Array(explicit)[15]).toBe(0);
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const packed = packRenderUniforms({ ...base, zoomRel: bad });
+      expect(new Float32Array(packed)[14]).toBe(1.0);
+      expect(new Uint32Array(packed)[15]).toBe(0);
+    }
   });
 
   it('packs a finite positive invMu0 verbatim at byte offset 52 (f32[13])', () => {

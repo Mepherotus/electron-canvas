@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/renderer.ts — Renders material grids, smoothed potential maps, electromagnetic vector/scalar fields, bond springs, hole rings, and cometed particles directly from GPU storage buffers with zero CPU readback.
- * @scope Re-exports `WGSL_RENDER_GRID`, `WGSL_RENDER_VECTORS`, and `WGSL_RENDER_PARTICLES` from `./wgsl/renderShaders.js`; owns `CanvasRenderer` (`create`, `rebindState`, `renderToView`, `destroy`).
- * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks (`mapAsync`); must never bind more than 8 storage buffers in a single render pipeline stage; must never render holes as particle sprites.
+ * @scope Re-exports `WGSL_RENDER_GRID`, `WGSL_RENDER_VOLTAGE_PREPASS`, `WGSL_RENDER_VECTORS`, and `WGSL_RENDER_PARTICLES` from `./wgsl/renderShaders.js`; owns `CanvasRenderer` (`create`, `rebindState`, `renderToView`, `getConvolvedVoltageBuffer`, `destroy`).
+ * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks (`mapAsync`); must never bind more than 8 storage buffers in a single shader stage; must never render holes as particle sprites.
  * @invariants
- * - THE renderer module SHALL split rendering across `gridPipeline`, `vectorPipeline`, `nucleiPipeline`, `vacanciesPipeline` and `electronsPipeline` within a single render pass so each pipeline binds at most 4 storage buffers (below the mobile limit of 8).
- * - WHEN rendering free electrons (`mode === 2u`), THE renderer module SHALL threshold velocity comet tails at `speed > 0.35` so thermal jitters at rest do not produce omnidirectional tail noise.
+ * - THE renderer module SHALL keep storage-buffer budgets at grid `5`, voltage pre-pass `4`, and `vectorPipeline`/`nucleiPipeline`/`vacanciesPipeline`/`electronsPipeline` at most `4` (below the mobile limit of 8).
+ * - WHEN `layers.voltageMap` is enabled with `kernelRadius > 0`, THE renderer module SHALL dispatch the separable `WGSL_RENDER_VOLTAGE_PREPASS` compute passes `convolveVoltageX` then `convolveVoltageY` (`ceil(nRho / 64)` workgroups) on the same command encoder before Pass A, and `sampleConvolvedVoltage` SHALL read `convolvedVoltage` through one bilinear fetch.
+ * - WHEN rendering free electrons (`mode === 2u`), THE renderer module SHALL threshold thermal-scaled velocity comet tails at `speed > 1.25 * vTh` so sub-thermal jitters at rest do not produce omnidirectional tail noise.
  * - WHEN rendering valence bond slots (`mode === 1u`), THE renderer module SHALL draw vacant slots (`slotOccupant[slot] < 0` on spots with `capacity >= 1`) as hollow orbital rings at `slotAnchor(slot).pos`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
@@ -25,11 +26,13 @@ import {
 
 export {
   WGSL_RENDER_GRID,
+  WGSL_RENDER_VOLTAGE_PREPASS,
   WGSL_RENDER_VECTORS,
   WGSL_RENDER_PARTICLES,
 } from './wgsl/renderShaders.js';
 import {
   WGSL_RENDER_GRID,
+  WGSL_RENDER_VOLTAGE_PREPASS,
   WGSL_RENDER_VECTORS,
   WGSL_RENDER_PARTICLES,
 } from './wgsl/renderShaders.js';
@@ -67,12 +70,12 @@ export class CanvasRenderer {
       entries: [
         {
           binding: 0,
-          visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+          visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT | GPUShaderStage.COMPUTE,
           buffer: { type: 'uniform' },
         },
         {
           binding: 1,
-          visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+          visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT | GPUShaderStage.COMPUTE,
           buffer: { type: 'uniform' },
         },
       ],
@@ -101,6 +104,38 @@ export class CanvasRenderer {
           binding: 3,
           visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
           buffer: { type: 'read-only-storage' },
+        },
+        {
+          binding: 4,
+          visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT,
+          buffer: { type: 'read-only-storage' },
+        },
+      ],
+    });
+
+    // Pass A pre-convolution: Voltage pre-pass Group 1 layout (rho, phi, voltageScratch, convolvedVoltage)
+    const voltagePrepassGroup1Layout = device.createBindGroupLayout({
+      label: 'voltagePrepassGroup1Layout',
+      entries: [
+        {
+          binding: 0,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'read-only-storage' },
+        },
+        {
+          binding: 1,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'read-only-storage' },
+        },
+        {
+          binding: 2,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'storage' },
+        },
+        {
+          binding: 3,
+          visibility: GPUShaderStage.COMPUTE,
+          buffer: { type: 'storage' },
         },
       ],
     });
@@ -160,6 +195,11 @@ export class CanvasRenderer {
       bindGroupLayouts: [renderGroup0Layout, gridGroup1Layout],
     });
 
+    const voltagePrepassPipelineLayout = device.createPipelineLayout({
+      label: 'voltagePrepassPipelineLayout',
+      bindGroupLayouts: [renderGroup0Layout, voltagePrepassGroup1Layout],
+    });
+
     const vectorPipelineLayout = device.createPipelineLayout({
       label: 'vectorPipelineLayout',
       bindGroupLayouts: [renderGroup0Layout, vectorGroup1Layout],
@@ -174,6 +214,11 @@ export class CanvasRenderer {
     const gridModule = device.createShaderModule({
       label: 'gridModule',
       code: WGSL_RENDER_GRID,
+    });
+
+    const voltagePrepassModule = device.createShaderModule({
+      label: 'voltagePrepassModule',
+      code: WGSL_RENDER_VOLTAGE_PREPASS,
     });
 
     const vectorModule = device.createShaderModule({
@@ -200,6 +245,24 @@ export class CanvasRenderer {
         targets: [{ format, blend: ALPHA_BLEND }],
       },
       primitive: { topology: 'triangle-list' },
+    });
+
+    const voltagePrepassXPipeline = device.createComputePipeline({
+      label: 'voltagePrepassXPipeline',
+      layout: voltagePrepassPipelineLayout,
+      compute: {
+        module: voltagePrepassModule,
+        entryPoint: 'convolveVoltageX',
+      },
+    });
+
+    const voltagePrepassYPipeline = device.createComputePipeline({
+      label: 'voltagePrepassYPipeline',
+      layout: voltagePrepassPipelineLayout,
+      compute: {
+        module: voltagePrepassModule,
+        entryPoint: 'convolveVoltageY',
+      },
     });
 
     const vectorPipeline = device.createRenderPipeline({
@@ -268,8 +331,11 @@ export class CanvasRenderer {
       renderUniformBuffer,
       renderGroup0Layout,
       gridGroup1Layout,
+      voltagePrepassGroup1Layout,
       vectorGroup1Layout,
       particleGroup1Layout,
+      voltagePrepassXPipeline,
+      voltagePrepassYPipeline,
       gridPipeline,
       vectorPipeline,
       nucleiPipeline,
@@ -289,9 +355,12 @@ export class CanvasRenderer {
 
   readonly renderGroup0Layout: GPUBindGroupLayout;
   readonly gridGroup1Layout: GPUBindGroupLayout;
+  readonly voltagePrepassGroup1Layout: GPUBindGroupLayout;
   readonly vectorGroup1Layout: GPUBindGroupLayout;
   readonly particleGroup1Layout: GPUBindGroupLayout;
 
+  readonly voltagePrepassXPipeline: GPUComputePipeline;
+  readonly voltagePrepassYPipeline: GPUComputePipeline;
   readonly gridPipeline: GPURenderPipeline;
   readonly vectorPipeline: GPURenderPipeline;
   readonly nucleiPipeline: GPURenderPipeline;
@@ -300,8 +369,12 @@ export class CanvasRenderer {
 
   renderGroup0!: GPUBindGroup;
   gridGroup1!: GPUBindGroup;
+  voltagePrepassGroup1!: GPUBindGroup;
   vectorGroup1!: GPUBindGroup;
   particleGroup1!: GPUBindGroup;
+  voltageScratchBuffer: GPUBuffer | null = null;
+  convolvedVoltageBuffer: GPUBuffer | null = null;
+  convolvedVoltageCapacity = 0;
 
   constructor(
     device: GPUDevice,
@@ -309,8 +382,11 @@ export class CanvasRenderer {
     renderUniformBuffer: GPUBuffer,
     renderGroup0Layout: GPUBindGroupLayout,
     gridGroup1Layout: GPUBindGroupLayout,
+    voltagePrepassGroup1Layout: GPUBindGroupLayout,
     vectorGroup1Layout: GPUBindGroupLayout,
     particleGroup1Layout: GPUBindGroupLayout,
+    voltagePrepassXPipeline: GPUComputePipeline,
+    voltagePrepassYPipeline: GPUComputePipeline,
     gridPipeline: GPURenderPipeline,
     vectorPipeline: GPURenderPipeline,
     nucleiPipeline: GPURenderPipeline,
@@ -324,9 +400,12 @@ export class CanvasRenderer {
 
     this.renderGroup0Layout = renderGroup0Layout;
     this.gridGroup1Layout = gridGroup1Layout;
+    this.voltagePrepassGroup1Layout = voltagePrepassGroup1Layout;
     this.vectorGroup1Layout = vectorGroup1Layout;
     this.particleGroup1Layout = particleGroup1Layout;
 
+    this.voltagePrepassXPipeline = voltagePrepassXPipeline;
+    this.voltagePrepassYPipeline = voltagePrepassYPipeline;
     this.gridPipeline = gridPipeline;
     this.vectorPipeline = vectorPipeline;
     this.nucleiPipeline = nucleiPipeline;
@@ -336,6 +415,26 @@ export class CanvasRenderer {
 
   rebindState(state: GpuState): void {
     this.state = state;
+    if (
+      state.layout.nRho > this.convolvedVoltageCapacity ||
+      !this.voltageScratchBuffer ||
+      !this.convolvedVoltageBuffer
+    ) {
+      const bytes = Math.max(16, state.layout.nRho * 4);
+      this.voltageScratchBuffer?.destroy();
+      this.convolvedVoltageBuffer?.destroy();
+      this.voltageScratchBuffer = this.device.createBuffer({
+        label: 'voltageScratch',
+        size: bytes,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+      });
+      this.convolvedVoltageBuffer = this.device.createBuffer({
+        label: 'convolvedVoltage',
+        size: bytes,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+      });
+      this.convolvedVoltageCapacity = state.layout.nRho;
+    }
 
     this.renderGroup0 = this.device.createBindGroup({
       label: 'renderGroup0',
@@ -354,6 +453,18 @@ export class CanvasRenderer {
         { binding: 1, resource: { buffer: state.buffers.fieldEB } },
         { binding: 2, resource: { buffer: state.buffers.rho } },
         { binding: 3, resource: { buffer: state.buffers.phi } },
+        { binding: 4, resource: { buffer: this.convolvedVoltageBuffer! } },
+      ],
+    });
+
+    this.voltagePrepassGroup1 = this.device.createBindGroup({
+      label: 'voltagePrepassGroup1',
+      layout: this.voltagePrepassGroup1Layout,
+      entries: [
+        { binding: 0, resource: { buffer: state.buffers.rho } },
+        { binding: 1, resource: { buffer: state.buffers.phi } },
+        { binding: 2, resource: { buffer: this.voltageScratchBuffer! } },
+        { binding: 3, resource: { buffer: this.convolvedVoltageBuffer! } },
       ],
     });
 
@@ -390,6 +501,7 @@ export class CanvasRenderer {
       voltageKernelRadius?: number;
       voltageMapMode?: VoltageMapMode | number;
       invMu0?: number;
+      zoomRel?: number;
     },
   ): void {
     const flags = packLayerFlags(layers);
@@ -412,6 +524,9 @@ export class CanvasRenderer {
       ? this.state.params.c
       : 1.0;
     const invMu0 = opts?.invMu0 ?? eps0 * c * c;
+    const fitZoomApprox = Math.max(1e-6, 0.94 * Math.min(Math.max(1, camera.viewportWidth) / Math.max(1, this.state.params.sceneW), Math.max(1, camera.viewportHeight) / Math.max(1, this.state.params.sceneH)));
+    const zoomRel = opts?.zoomRel ?? camera.state.zoom / fitZoomApprox;
+    const kernelRadius = Math.max(0, Math.min(16, Math.round(opts?.voltageKernelRadius ?? 3)));
 
     const uniformValues: RenderUniformValues = {
       ndcTransform: ndc,
@@ -421,10 +536,11 @@ export class CanvasRenderer {
       layerFlags: flags,
       fieldGain: adaptiveGain,
       pointScale: opts?.pointScale ?? 1.0,
-      voltageKernelRadius: opts?.voltageKernelRadius ?? 3,
+      voltageKernelRadius: kernelRadius,
       voltageMapMode:
         opts?.voltageMapMode === 'rho' || opts?.voltageMapMode === 1 ? 1 : 0,
       invMu0,
+      zoomRel,
     };
 
     packRenderUniforms(uniformValues, this.renderUniformArrayBuffer);
@@ -437,6 +553,25 @@ export class CanvasRenderer {
     const commandEncoder = this.device.createCommandEncoder({
       label: 'CanvasRendererEncoder',
     });
+
+    if (layers.voltageMap && kernelRadius > 0) {
+      const workgroups = Math.ceil(this.state.layout.nRho / 64);
+      if (workgroups > 0 && this.voltageScratchBuffer && this.convolvedVoltageBuffer) {
+        const passX = commandEncoder.beginComputePass({ label: 'VoltagePrepassX' });
+        passX.setPipeline(this.voltagePrepassXPipeline);
+        passX.setBindGroup(0, this.renderGroup0);
+        passX.setBindGroup(1, this.voltagePrepassGroup1);
+        passX.dispatchWorkgroups(workgroups);
+        passX.end();
+        const passY = commandEncoder.beginComputePass({ label: 'VoltagePrepassY' });
+        passY.setPipeline(this.voltagePrepassYPipeline);
+        passY.setBindGroup(0, this.renderGroup0);
+        passY.setBindGroup(1, this.voltagePrepassGroup1);
+        passY.dispatchWorkgroups(workgroups);
+        passY.end();
+      }
+    }
+
     const pass = commandEncoder.beginRenderPass({
       colorAttachments: [
         {
@@ -508,7 +643,16 @@ export class CanvasRenderer {
     this.device.queue.submit([commandEncoder.finish()]);
   }
 
+  getConvolvedVoltageBuffer(): GPUBuffer | null {
+    return this.convolvedVoltageBuffer;
+  }
+
   destroy(): void {
     this.renderUniformBuffer.destroy();
+    this.voltageScratchBuffer?.destroy();
+    this.convolvedVoltageBuffer?.destroy();
+    this.voltageScratchBuffer = null;
+    this.convolvedVoltageBuffer = null;
+    this.convolvedVoltageCapacity = 0;
   }
 }

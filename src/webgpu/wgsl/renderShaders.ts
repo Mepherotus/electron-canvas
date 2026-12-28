@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/webgpu/wgsl/renderShaders.ts — Embedded WGSL vertex and fragment shaders for the multi-layer WebGPU canvas renderer.
- * @scope Owns `WGSL_RENDER_GRID`, `WGSL_RENDER_VECTORS`, and `WGSL_RENDER_PARTICLES`.
+ * @scope Owns `WGSL_RENDER_GRID`, `WGSL_RENDER_VOLTAGE_PREPASS`, `WGSL_RENDER_VECTORS`, and `WGSL_RENDER_PARTICLES`.
  * @anti-scope Must never import DOM or runtime WebGPU device instances; must never exceed mobile workgroup/buffer limits.
  * @invariants
- * - THE renderShaders module SHALL declare `WGSL_RENDER_GRID`, `WGSL_RENDER_VECTORS`, and `WGSL_RENDER_PARTICLES` as pure WGSL string templates with explicit struct offsets.
- * - WHEN rendering particles in `WGSL_RENDER_PARTICLES`, THE module SHALL threshold comet tails at `speed > 0.35` and render holes as vacant orbital rings at `slotAnchor(slot).pos`.
+ * - THE renderShaders module SHALL declare `WGSL_RENDER_GRID`, `WGSL_RENDER_VOLTAGE_PREPASS`, `WGSL_RENDER_VECTORS`, and `WGSL_RENDER_PARTICLES` as pure WGSL string templates with explicit struct offsets.
+ * - WHEN rendering particles in `WGSL_RENDER_PARTICLES`, THE module SHALL threshold free-electron comet tails at `1.25 * vTh` with `vTh = sqrt(max(0.05, 2.0 * params.surroundingsT / max(1e-4, params.electronMass)))`, gate dopant `+`/`-` glyphs on `renderParams.zoomRel >= 2.5`, and render holes as vacant orbital rings at `slotAnchor(slot).pos`.
  * - WHEN rendering the `energyFlow` layer, THE module SHALL form `S = renderParams.invMu0 * (E x B)` from `fieldGain`-scaled fields and compress `|S|` through the monotone `sComp / (1.0 + sComp)` transfer with `sComp = pow(max(0.0, |S| * 2.0), 0.35)`.
- * - WHEN rendering the `voltageMap` layer, THE renderShaders module SHALL sample its convolution at `stepDist = params.dx` with `rTaps = R * (1/dx)` Yee steps and a `3*sigma` lattice-cell window capped at `16` Yee steps in Charge-rho mode, keep Charge-rho gain voltage-invariant (`mapGain = select(renderParams.fieldGain, 1.0, isRhoMode)` and `scale = select(0.85, 2.5, isRhoMode)`), and use `strideE = select(1u, (nElec + 4095u) / 4096u, nElec > 4096u)` when screening `Donor (+)` glyphs.
+ * - WHEN rendering the `voltageMap` layer, THE renderShaders module SHALL pre-convolve potential/rho on the `(nx + 1) x (ny + 1)` Yee node grid in `WGSL_RENDER_VOLTAGE_PREPASS` via separable `convolveVoltageX` -> `convolveVoltageY` kernels (`rTaps = R * (1/dx)` Yee steps, `3*sigma` lattice-cell window capped at `16` Yee steps in Charge-rho mode), sample `convolvedVoltage` with one bilinear fetch in `WGSL_RENDER_GRID` (falling back to raw `sampleRawVoltageSource` when `R <= 0`), cap vacuum voltage tint at `25%`, keep Charge-rho gain voltage-invariant (`mapGain = select(renderParams.fieldGain, 1.0, isRhoMode)` and `scale = select(0.85, 2.5, isRhoMode)`), and use `strideE = select(1u, (nElec + 4095u) / 4096u, nElec > 4096u)` when screening `Donor (+)` glyphs.
  * @see ../../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
  * @see ../../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
@@ -62,7 +62,7 @@ struct RenderUniforms {
   voltageKernelRadius: u32,   // offset 44, size 4
   voltageMapMode: u32,        // offset 48, size 4
   invMu0: f32,                // offset 52, size 4
-  _pad1b: u32,                // offset 56, size 4
+  zoomRel: f32,               // offset 56, size 4
   _pad1c: u32,                // offset 60, size 4 -> total stride: 64 bytes
 };
 
@@ -73,6 +73,7 @@ struct RenderUniforms {
 @group(1) @binding(1) var<storage, read> fieldEB: array<f32>;
 @group(1) @binding(2) var<storage, read> rho: array<f32>;
 @group(1) @binding(3) var<storage, read> phi: array<f32>;
+@group(1) @binding(4) var<storage, read> convolvedVoltage: array<f32>;
 
 fn sampleE(p: vec2<f32>) -> vec2<f32> {
   let nx = params.nx;
@@ -231,28 +232,24 @@ fn sampleConvolvedVoltage(p: vec2<f32>) -> f32 {
   if (R <= 0) {
     return sampleRawVoltageSource(p);
   }
-  let sub = max(1, i32(round(1.0 / params.dx)));
-  let isRho = renderParams.voltageMapMode == 1u;
-  let rTaps = select(R * sub, min(R * sub, 16), isRho);
-  let stepK = select(max(1, (rTaps + 11) / 12), 1, isRho);
-  let sigma = max(0.5 * f32(sub), f32(rTaps) / 3.0);
-  let inv2Sigma2 = 1.0 / (2.0 * sigma * sigma);
-  let stepDist = params.dx;
-  let maxX = f32(params.sceneW);
-  let maxY = f32(params.sceneH);
-  var sumVal: f32 = 0.0;
-  var sumW: f32 = 0.0;
-  for (var dj: i32 = -rTaps; dj <= rTaps; dj = dj + stepK) {
-    for (var di: i32 = -rTaps; di <= rTaps; di = di + stepK) {
-      let d2 = f32(di * di + dj * dj);
-      let w = exp(-d2 * inv2Sigma2);
-      let qx = clamp(p.x + f32(di) * stepDist, 0.0, maxX);
-      let qy = clamp(p.y + f32(dj) * stepDist, 0.0, maxY);
-      sumVal = sumVal + w * sampleRawVoltageSource(vec2<f32>(qx, qy));
-      sumW = sumW + w;
-    }
-  }
-  return sumVal / max(1e-6, sumW);
+  let nx = params.nx;
+  let ny = params.ny;
+  let dx = params.dx;
+  let u = p.x / dx;
+  let v = p.y / dx;
+  let i0 = clamp(i32(floor(u)), 0, i32(nx - 1u));
+  let j0 = clamp(i32(floor(v)), 0, i32(ny - 1u));
+  let fx = clamp(u - f32(i0), 0.0, 1.0);
+  let fy = clamp(v - f32(j0), 0.0, 1.0);
+  let stride = nx + 1u;
+  let c00 = convolvedVoltage[u32(j0) * stride + u32(i0)];
+  let c10 = convolvedVoltage[u32(j0) * stride + u32(i0 + 1)];
+  let c01 = convolvedVoltage[u32(j0 + 1) * stride + u32(i0)];
+  let c11 = convolvedVoltage[u32(j0 + 1) * stride + u32(i0 + 1)];
+  return (1.0 - fx) * (1.0 - fy) * c00 +
+         fx * (1.0 - fy) * c10 +
+         (1.0 - fx) * fy * c01 +
+         fx * fy * c11;
 }
 
 fn siteAt(i: i32, j: i32) -> vec2<i32> {
@@ -318,9 +315,9 @@ fn fsGrid(in: VsOutGrid) -> @location(0) vec4<f32> {
   } else if (matCode == 3) {
     color = vec3<f32>(49.0 / 255.0, 46.0 / 255.0, 129.0 / 255.0);
   } else if (matCode == 4) {
-    color = vec3<f32>(2.0 / 255.0, 132.0 / 255.0, 199.0 / 255.0);
+    color = vec3<f32>(36.0 / 255.0, 62.0 / 255.0, 138.0 / 255.0);
   } else if (matCode == 5) {
-    color = vec3<f32>(225.0 / 255.0, 29.0 / 255.0, 72.0 / 255.0);
+    color = vec3<f32>(76.0 / 255.0, 42.0 / 255.0, 118.0 / 255.0);
   } else if (matCode == 6 || matCode == 7) {
     var vContact = samplePhi(vec2<f32>(f32(siteI) + 0.5, f32(siteJ) + 0.5));
     if ((params._pad0 & 1u) == 0u && abs(vContact) < 1e-5) {
@@ -353,10 +350,11 @@ fn fsGrid(in: VsOutGrid) -> @location(0) vec4<f32> {
     let vVal = sampleConvolvedVoltage(vec2<f32>(wx, wy)) * mapGain;
     let scale = select(0.85, 2.5, isRhoMode);
     let t = tanh(abs(vVal) * scale);
+    let vAlpha = select(0.72, 0.25, matCode == 0);
     if (vVal > 0.0) {
-      color = mix(color, vec3<f32>(0.95, 0.25, 0.15), t * 0.72);
+      color = mix(color, vec3<f32>(0.95, 0.25, 0.15), t * vAlpha);
     } else if (vVal < 0.0) {
-      color = mix(color, vec3<f32>(0.15, 0.45, 0.95), t * 0.72);
+      color = mix(color, vec3<f32>(0.15, 0.45, 0.95), t * vAlpha);
     }
   }
 
@@ -446,6 +444,132 @@ fn fsGrid(in: VsOutGrid) -> @location(0) vec4<f32> {
 }
 `;
 
+export const WGSL_RENDER_VOLTAGE_PREPASS = `
+struct SimParams {
+  sceneW: u32,               // offset 0, size 4
+  sceneH: u32,               // offset 4, size 4
+  nx: u32,                   // offset 8, size 4
+  ny: u32,                   // offset 12, size 4
+  electronCount: u32,        // offset 16, size 4
+  nucleusCount: u32,         // offset 20, size 4
+  spotCount: u32,            // offset 24, size 4
+  seed: u32,                 // offset 28, size 4
+  dx: f32,                   // offset 32, size 4
+  dt: f32,                   // offset 36, size 4
+  c: f32,                    // offset 40, size 4
+  eps0: f32,                 // offset 44, size 4
+  electronMass: f32,         // offset 48, size 4
+  nucleusSpring: f32,        // offset 52, size 4
+  coreRepulsion: f32,        // offset 56, size 4
+  coreRadius: f32,           // offset 60, size 4
+  latticeMode: u32,          // offset 64, size 4
+  boundary: u32,             // offset 68, size 4
+  sourceOn: u32,             // offset 72, size 4
+  switchOpen: u32,           // offset 76, size 4
+  surroundingsT: f32,        // offset 80, size 4
+  heatExchangeRate: f32,     // offset 84, size 4
+  sourceVoltage: f32,        // offset 88, size 4
+  pumpRate: u32,             // offset 92, size 4
+  externalEx: f32,           // offset 96, size 4
+  externalEy: f32,           // offset 100, size 4
+  captureRadius: u32,        // offset 104, size 4
+  counterCount: u32,         // offset 108, size 4
+  minusCentroid: vec2<f32>,  // offset 112, size 8
+  plusCentroid: vec2<f32>,   // offset 120, size 8
+  minusSiteCount: u32,       // offset 128, size 4
+  plusSiteCount: u32,        // offset 132, size 4
+  _pad0: u32,                // offset 136, size 4 (flag word; bit0 usePinnedPhi, see packSimFlags)
+  _pad1: u32,                // offset 140, size 4 -> total stride: 144 bytes
+};
+
+struct RenderUniforms {
+  ndcTransform: vec4<f32>,    // offset 0, size 16
+  viewportPx: vec2<f32>,      // offset 16, size 8
+  zoom: f32,                  // offset 24, size 4
+  time: f32,                  // offset 28, size 4
+  layerFlags: u32,            // offset 32, size 4
+  fieldGain: f32,             // offset 36, size 4
+  pointScale: f32,            // offset 40, size 4
+  voltageKernelRadius: u32,   // offset 44, size 4
+  voltageMapMode: u32,        // offset 48, size 4
+  invMu0: f32,                // offset 52, size 4
+  zoomRel: f32,               // offset 56, size 4
+  _pad1c: u32,                // offset 60, size 4 -> total stride: 64 bytes
+};
+
+@group(0) @binding(0) var<uniform> params: SimParams;
+@group(0) @binding(1) var<uniform> renderParams: RenderUniforms;
+
+@group(1) @binding(0) var<storage, read> rho: array<f32>;
+@group(1) @binding(1) var<storage, read> phi: array<f32>;
+@group(1) @binding(2) var<storage, read_write> voltageScratch: array<f32>;
+@group(1) @binding(3) var<storage, read_write> convolvedVoltage: array<f32>;
+
+struct VoltageKernelParams {
+  rTaps: i32,                 // offset 0, size 4
+  stepK: i32,                 // offset 4, size 4
+  inv2Sigma2: f32,            // offset 8, size 4
+};
+
+fn voltageKernelParams(R: i32) -> VoltageKernelParams {
+  let sub = max(1, i32(round(1.0 / params.dx)));
+  let isRho = renderParams.voltageMapMode == 1u;
+  let rTaps = select(R * sub, min(R * sub, 16), isRho);
+  let stepK = select(max(1, (rTaps + 11) / 12), 1, isRho);
+  let sigma = max(0.5 * f32(sub), f32(rTaps) / 3.0);
+  let inv2Sigma2 = 1.0 / (2.0 * sigma * sigma);
+  var kp: VoltageKernelParams;
+  kp.rTaps = rTaps;
+  kp.stepK = stepK;
+  kp.inv2Sigma2 = inv2Sigma2;
+  return kp;
+}
+
+@compute @workgroup_size(64)
+fn convolveVoltageX(@builtin(global_invocation_id) id: vec3<u32>) {
+  let stride = params.nx + 1u;
+  let nNodes = stride * (params.ny + 1u);
+  let idx = id.x;
+  if (idx >= nNodes) { return; }
+  let ni = i32(idx % stride);
+  let nj = i32(idx / stride);
+  let R = i32(min(renderParams.voltageKernelRadius, 16u));
+  let kp = voltageKernelParams(R);
+  let isRho = renderParams.voltageMapMode == 1u;
+  var sumVal: f32 = 0.0;
+  var sumW: f32 = 0.0;
+  for (var di: i32 = -kp.rTaps; di <= kp.rTaps; di = di + kp.stepK) {
+    let qi = u32(clamp(ni + di, 0, i32(params.nx)));
+    let sIdx = u32(nj) * stride + qi;
+    let w = exp(-f32(di * di) * kp.inv2Sigma2);
+    sumVal = sumVal + w * select(phi[sIdx], rho[sIdx], isRho);
+    sumW = sumW + w;
+  }
+  voltageScratch[idx] = sumVal / max(1e-6, sumW);
+}
+
+@compute @workgroup_size(64)
+fn convolveVoltageY(@builtin(global_invocation_id) id: vec3<u32>) {
+  let stride = params.nx + 1u;
+  let nNodes = stride * (params.ny + 1u);
+  let idx = id.x;
+  if (idx >= nNodes) { return; }
+  let ni = idx % stride;
+  let nj = i32(idx / stride);
+  let R = i32(min(renderParams.voltageKernelRadius, 16u));
+  let kp = voltageKernelParams(R);
+  var sumVal: f32 = 0.0;
+  var sumW: f32 = 0.0;
+  for (var dj: i32 = -kp.rTaps; dj <= kp.rTaps; dj = dj + kp.stepK) {
+    let qj = u32(clamp(nj + dj, 0, i32(params.ny)));
+    let w = exp(-f32(dj * dj) * kp.inv2Sigma2);
+    sumVal = sumVal + w * voltageScratch[qj * stride + u32(ni)];
+    sumW = sumW + w;
+  }
+  convolvedVoltage[idx] = sumVal / max(1e-6, sumW);
+}
+`;
+
 export const WGSL_RENDER_VECTORS = `
 struct SimParams {
   sceneW: u32,               // offset 0, size 4
@@ -495,7 +619,7 @@ struct RenderUniforms {
   voltageKernelRadius: u32,   // offset 44, size 4
   voltageMapMode: u32,        // offset 48, size 4
   invMu0: f32,                // offset 52, size 4
-  _pad1b: u32,                // offset 56, size 4
+  zoomRel: f32,               // offset 56, size 4
   _pad1c: u32,                // offset 60, size 4 -> total stride: 64 bytes
 };
 
@@ -724,10 +848,24 @@ fn vsVectors(
     return degenerateVector();
   }
 
+  if (kind == 0u) {
+    let eStride = select(1u, select(2u, 3u, renderParams.zoomRel < 0.75), renderParams.zoomRel < 1.5);
+    if ((col % eStride) != 0u || (row % eStride) != 0u) {
+      return degenerateVector();
+    }
+  }
+
   var vecVal = vec2<f32>(0.0, 0.0);
   var arrowColor = vec3<f32>(1.0, 0.84, 0.0); // #FFD600 for E
 
   if (kind == 0u) {
+    let siteI = clamp(i32(floor(centerWorld.x)), 0, i32(params.sceneW) - 1);
+    let siteJ = clamp(i32(floor(centerWorld.y)), 0, i32(params.sceneH) - 1);
+    let siteMat = sites[u32(siteJ) * params.sceneW + u32(siteI)].x;
+    let isConductorSite = siteMat == 1 || siteMat == 6 || siteMat == 7 || (siteMat == 8 && params.switchOpen == 0u);
+    if (isConductorSite) {
+      return degenerateVector();
+    }
     vecVal = sampleE(centerWorld) * renderParams.fieldGain;
     arrowColor = vec3<f32>(1.0, 0.84, 0.0);
   } else if (kind == 1u) {
@@ -757,9 +895,12 @@ fn vsVectors(
   var alpha: f32;
   var widthFactor: f32 = 0.22;
   if (kind == 0u) {
-    // Electric field vectors: log-compressed arrow sizing so internal wire and PN junction fields remain visible alongside vacuum fringes
+    // Electric field vectors: log-compressed arrow sizing for gaps, insulators, semiconductors, and surrounding space; conductor interiors are culled so electrons and J show the wire response
     let logMag = log(1.0 + mag * 8.0) / log(9.0);
     lenScale = clamp(logMag, 0.0, 1.25) * 0.9 * renderParams.pointScale;
+    if (lenScale <= 0.2 * renderParams.pointScale) {
+      return degenerateVector();
+    }
     alpha = clamp(logMag * 1.15, 0.18, 0.95);
   } else if (kind == 1u) {
     // Poynting energy flow vectors: monotone saturating compression
@@ -869,7 +1010,7 @@ struct RenderUniforms {
   voltageKernelRadius: u32,   // offset 44, size 4
   voltageMapMode: u32,        // offset 48, size 4
   invMu0: f32,                // offset 52, size 4
-  _pad1b: u32,                // offset 56, size 4
+  zoomRel: f32,               // offset 56, size 4
   _pad1c: u32,                // offset 60, size 4 -> total stride: 64 bytes
 };
 
@@ -1047,7 +1188,7 @@ fn vsNuclei(
         break;
       }
     }
-    alpha = select(0.95, 0.42, hasNearbyFree);
+    alpha = select(0.58, 0.24, hasNearbyFree);
   } else if (isAcceptor) {
     col = vec3<f32>(253.0 / 255.0, 124.0 / 255.0, 143.0 / 255.0); // #FD7C8F Acceptor (-)
     mode = 5u;
@@ -1060,10 +1201,10 @@ fn vsNuclei(
     if (sp1 >= 0 && slotOccupant[sp1 * 2] == -1) { hasVacancy = true; }
     if (sp2 >= 0 && slotOccupant[sp2 * 2] == -1) { hasVacancy = true; }
     if (sp3 >= 0 && slotOccupant[sp3 * 2] == -1) { hasVacancy = true; }
-    alpha = select(0.95, 0.42, hasVacancy);
+    alpha = select(0.58, 0.24, hasVacancy);
   }
 
-  let radius = 0.30 * renderParams.pointScale;
+  let radius = select(0.24, 0.175, isDopant) * renderParams.pointScale;
   let worldPos = nuc.pos + corner * radius;
   let ndcPos = worldPos * renderParams.ndcTransform.xy + renderParams.ndcTransform.zw;
 
@@ -1155,13 +1296,15 @@ fn vsElectrons(
   if (isFree) {
     radius = 0.24 * renderParams.pointScale;
     let speed = length(elec.vel);
-    let speedBlend = clamp((speed - 0.35) / 1.1, 0.0, 1.0);
+    let vTh = sqrt(max(0.05, 2.0 * params.surroundingsT / max(1e-4, params.electronMass)));
+    let tailThreshold = 1.25 * vTh;
+    let driftFactor = clamp((speed - tailThreshold) / max(0.35, 1.5 * vTh), 0.0, 1.0);
     let baseCyan = vec3<f32>(0.0 / 255.0, 229.0 / 255.0, 255.0 / 255.0);
-    let fastCyan = vec3<f32>(191.0 / 255.0, 250.0 / 255.0, 255.0 / 255.0);
-    col = vec4<f32>(mix(baseCyan, fastCyan, speedBlend), 0.95);
+    let brightCyan = vec3<f32>(191.0 / 255.0, 250.0 / 255.0, 255.0 / 255.0);
+    col = vec4<f32>(mix(baseCyan, brightCyan, driftFactor * 0.45), 0.95);
     mode = 2u;
-    if (speed > 0.35) {
-      tailLen = clamp((speed - 0.30) * 0.85, 0.0, 1.10) * renderParams.pointScale;
+    if (speed > tailThreshold) {
+      tailLen = clamp((speed - tailThreshold) / max(0.35, vTh) * 0.40, 0.0, 0.65) * renderParams.pointScale;
       vDir = normalize(elec.vel);
     }
   } else if (elec.slot >= 0) {
@@ -1243,9 +1386,10 @@ fn fsParticle(in: VsOutParticle) -> @location(0) vec4<f32> {
     }
     let discAlpha = in.color.a * 0.55 * smoothstep(1.0, 0.82, r);
     let ringAlpha = in.color.a * smoothstep(0.14, 0.04, abs(r - 0.84));
+    let showGlyph = renderParams.zoomRel >= 2.5;
     let hBar = step(abs(in.uv.x), 0.52) * step(abs(in.uv.y), 0.14);
     let vBar = select(0.0, step(abs(in.uv.y), 0.52) * step(abs(in.uv.x), 0.14), in.mode == 4u);
-    let symbolMask = max(hBar, vBar);
+    let symbolMask = select(0.0, max(hBar, vBar), showGlyph);
     let outColor = mix(in.color.rgb, vec3<f32>(1.0, 1.0, 1.0), symbolMask * 0.65);
     let outAlpha = clamp(max(max(discAlpha, ringAlpha), in.color.a * symbolMask), 0.0, 1.0);
     return vec4<f32>(outColor, outAlpha);
@@ -1312,7 +1456,7 @@ fn fsParticle(in: VsOutParticle) -> @location(0) vec4<f32> {
         }
         let widthNorm = abs(y) / max(1e-4, tailWidth);
         let crossFade = smoothstep(1.0, 0.4, widthNorm);
-        let alongFade = (1.0 - t);
+        let alongFade = smoothstep(1.0, 0.0, t);
         alpha = in.color.a * alongFade * crossFade * 0.85;
       }
       return vec4<f32>(in.color.rgb, clamp(alpha, 0.0, 1.0));

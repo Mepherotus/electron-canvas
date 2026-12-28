@@ -238,10 +238,10 @@
       "label": "4. Ohm's Law & Wire Cross-Section",
       "shortLabel": "4. Ohm's Law & Width",
       "cameraRect": {
-        "x0": 0,
-        "y0": 0,
-        "x1": 70,
-        "y1": 40
+        "x0": 2,
+        "y0": 21,
+        "x1": 68,
+        "y1": 31
       },
       "spotlightRect": null,
       "sourceVoltage": 8,

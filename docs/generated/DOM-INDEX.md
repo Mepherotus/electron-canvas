@@ -35,8 +35,8 @@ Every element with an `id` in `index.html`, grouped by its nearest identified an
 | `#experiment-select` | `select` | Select Classroom Experiment Preset |
 | `#canvas-diff-badge` | `button[type=button]` | Shipped lesson (unmodified) |
 | `#top-grid-badge` | `span` | Active Grid Dimensions |
-| `#btn-share` | `button` | Copy shareable experiment link |
-| `#btn-save-json` | `button` | Save experiment JSON file |
+| `#btn-share` | `button` | Copy shareable experiment link (circuit, probe, step, and world configuration; re-seeded at t = 0, not mid-flight particle positions) |
+| `#btn-save-json` | `button` | Save experiment JSON file (circuit, probe, step, and world configuration; re-seeded at t = 0, not mid-flight particle positions) |
 | `#btn-load-json` | `button` | Load experiment JSON file |
 | `#file-load-json` | `input[type=file]` | — |
 | `#btn-why-world` | `button` | Explain the simulated world's 6 physical liberties |
@@ -82,7 +82,7 @@ Every element with an `id` in `index.html`, grouped by its nearest identified an
 
 | id | Element | Label |
 | :--- | :--- | :--- |
-| `#grid-badge-label` | `span` | 64×36 <select id="grid-size-select" aria-label="Simulation Grid Size" title="Simulation grid |
+| `#grid-badge-label` | `span` | 70×40 <select id="grid-size-select" aria-label="Simulation Grid Size" title="Simulation grid |
 | `#grid-size-select` | `select` | Simulation Grid Size |
 | `#grid-anchor-select` | `select` | Grid Resize Anchor |
 | `#custom-grid-controls` | `div` | — |

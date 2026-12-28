@@ -6,6 +6,7 @@
  * @invariants
  * - THE webgpu/renderContracts module SHALL pack `RenderUniformValues` into exactly `RENDER_UNIFORMS_BYTES = 64` bytes (four 16-byte std140 `vec4` slots) in little-endian format.
  * - WHEN `RenderUniformValues.invMu0` is a finite positive number, THE webgpu/renderContracts module SHALL pack it verbatim at byte offset `52` (`f32[13]`) and otherwise pack `1.0`.
+ * - WHEN `RenderUniformValues.zoomRel` is a finite positive number, THE webgpu/renderContracts module SHALL pack it verbatim at byte offset `56` (`f32[14]`) and otherwise pack `1.0`, with `u32[15]` always `0`.
  * - WHEN `packLayerFlags` and `unpackLayerFlags` are composed on any `LayerVisibility` object, THE webgpu/renderContracts module SHALL round-trip all 10 boolean layer flags losslessly.
  * - THE webgpu/renderContracts module SHALL define `CameraTransform` as the minimal viewport and projection contract required by `CanvasRenderer`.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
@@ -68,6 +69,7 @@ export interface RenderUniformValues {
   voltageKernelRadius?: number; // 0..16 cells (default 3)
   voltageMapMode?: number; // 0 = 'potential' (default), 1 = 'rho'
   invMu0?: number; // 1 / mu0 = eps0 * c^2 (default 1.0)
+  zoomRel?: number; // relative zoom multiplier (finite > 0, default 1.0)
 }
 
 /**
@@ -141,7 +143,8 @@ export function unpackLayerFlags(mask: number): LayerVisibility {
  * offset 44: voltageKernelRadius u32 (4 bytes)
  * offset 48: voltageMapMode u32 (4 bytes)
  * offset 52: invMu0 f32 (4 bytes)
- * offset 56: _pad1 vec2<u32> (8 bytes)
+ * offset 56: zoomRel f32 (4 bytes)
+ * offset 60: _pad1c u32 (4 bytes)
  * Total stride: 64 bytes.
  */
 export function packRenderUniforms(
@@ -188,7 +191,9 @@ export function packRenderUniforms(
   // offset 52: f32 invMu0 (1 / mu0 = eps0 * c^2)
   const invMu0 = v.invMu0 !== undefined && Number.isFinite(v.invMu0) && v.invMu0 > 0 ? v.invMu0 : 1.0;
   f32[13] = invMu0;
-  u32[14] = 0;
+  // offset 56: f32 zoomRel (finite > 0, else default 1.0)
+  const zoomRel = v.zoomRel !== undefined && Number.isFinite(v.zoomRel) && v.zoomRel > 0 ? v.zoomRel : 1.0;
+  f32[14] = zoomRel;
   u32[15] = 0;
 
   return buf;

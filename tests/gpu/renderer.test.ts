@@ -266,9 +266,78 @@ describe('CanvasRenderer Headless WebGPU Rendering', () => {
     });
   });
 
-  it('suppresses free-electron tails for sub-thermal speeds and renders elongated comet tails for drifting electrons', async () => {
-    expect(WGSL_RENDER_PARTICLES).toContain('speed > 0.35');
-    expect(WGSL_RENDER_PARTICLES).toContain('clamp((speed - 0.30) * 0.85, 0.0, 1.10)');
+  it('renders thermal-scaled cyan free-electron tails strictly behind fast drifting electrons while slow sub-thermal electrons stay tailless', async () => {
+    await withValidationScope(device, async () => {
+      const width = 240;
+      const height = 240;
+      const texture = device.createTexture({
+        size: { width, height },
+        format: 'rgba8unorm',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+      });
+      const scene = createScene(6, 6, 1);
+      scene.fieldBoundary = 'conducting';
+      paintRect(scene, 0, 0, 6, 6, MaterialCode.Metal);
+      const freeElectronOnly: LayerVisibility = {
+        freeElectrons: true,
+        bondingElectrons: false,
+        vacancies: false,
+        nucleiVibration: false,
+        electricField: false,
+        magneticField: false,
+        voltageMap: false,
+        energyFlow: false,
+        surfaceCharge: false,
+        currentDensity: false,
+      };
+      const renderElectron = async (vx: number) => {
+        const state = buildSimState(scene, { surroundingsTemperature: 0.25, electronMass: 1.0 });
+        expect(state.electrons.count).toBeGreaterThan(0);
+        for (let i = 0; i < state.electrons.count; i++) {
+          state.electrons.bound[i] = 2;
+        }
+        state.electrons.bound[0] = 0;
+        state.electrons.slot[0] = -1;
+        state.electrons.x[0] = 3.0;
+        state.electrons.y[0] = 3.0;
+        state.electrons.vx[0] = vx;
+        state.electrons.vy[0] = 0.0;
+        const gpu = await WebGPUEngine.create(device, state);
+        const renderer = await CanvasRenderer.create(gpu.state, 'rgba8unorm');
+        const camera = new ViewportCamera(scene.width, scene.height, width, height, 1.0);
+        renderer.renderToView(texture.createView(), camera, freeElectronOnly, {
+          zoomRel: 1.0,
+          time: 0,
+        });
+        const pixels = await readTexturePixels(texture, width, height);
+        renderer.destroy();
+        gpu.state.destroy();
+        return { pixels, camera };
+      };
+      const slow = await renderElectron(0.1);
+      const fast = await renderElectron(2.4);
+      expectPositiveNorm('slowPixels', slow.pixels);
+      expectPositiveNorm('fastPixels', fast.pixels);
+
+      const headPos = slow.camera.worldToScreen(3.0, 3.0);
+      const headRadiusPx = 0.24 * slow.camera.pixelsPerSite();
+      const wakeXLimit = Math.floor(headPos.x - headRadiusPx);
+      const tailBand = Math.ceil(headRadiusPx * 1.5);
+      let cyanWakeDeltaPixels = 0;
+      for (let y = Math.max(0, Math.floor(headPos.y - tailBand)); y <= Math.min(height - 1, Math.ceil(headPos.y + tailBand)); y++) {
+        for (let x = 0; x < wakeXLimit; x++) {
+          const idx = (y * width + x) * 4;
+          const dg = fast.pixels[idx + 1]! - slow.pixels[idx + 1]!;
+          const db = fast.pixels[idx + 2]! - slow.pixels[idx + 2]!;
+          if (dg >= 15 && db >= 20) {
+            cyanWakeDeltaPixels++;
+          }
+        }
+      }
+      expectPositiveNorm('cyanWakeDeltaPixels', cyanWakeDeltaPixels);
+      expect(cyanWakeDeltaPixels).toBeGreaterThanOrEqual(8);
+      texture.destroy();
+    });
   });
 
   it('renders dual-mode smoothed voltage map with arbitrary Gaussian convolution kernel', async () => {
@@ -776,6 +845,354 @@ describe('CanvasRenderer Headless WebGPU Rendering', () => {
 
         renderer.destroy();
         gpu.state.destroy();
+        texture.destroy();
+      });
+    });
+  });
+
+  describe('UX-2 Visual Hierarchy & DEBT-19 Render Oracles', () => {
+    const allLayersOff: LayerVisibility = {
+      freeElectrons: false,
+      bondingElectrons: false,
+      vacancies: false,
+      nucleiVibration: false,
+      electricField: false,
+      magneticField: false,
+      voltageMap: false,
+      energyFlow: false,
+      surfaceCharge: false,
+      currentDensity: false,
+    };
+    const voltageLayerOnly: LayerVisibility = {
+      ...allLayersOff,
+      voltageMap: true,
+    };
+
+    it('U1: DEBT-19 pre-convolution renders a uniform potential voltage map', async () => {
+      await withValidationScope(device, async () => {
+        const width = 160;
+        const height = 160;
+        const texture = device.createTexture({
+          size: { width, height },
+          format: 'rgba8unorm',
+          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+        });
+        const scene = createScene(16, 16, 1);
+        scene.fieldBoundary = 'conducting';
+        paintRect(scene, 2, 2, 14, 14, MaterialCode.Silicon);
+        const state = buildSimState(scene);
+        const gpu = await WebGPUEngine.create(device, state);
+        const renderer = await CanvasRenderer.create(gpu.state, 'rgba8unorm');
+        const camera = new ViewportCamera(16, 16, width, height, 1.0);
+        const nRho = gpu.state.layout.nRho;
+        device.queue.writeBuffer(
+          gpu.state.buffers.phi,
+          0,
+          new Float32Array(nRho).fill(5.0),
+        );
+        renderer.renderToView(texture.createView(), camera, allLayersOff);
+        const basePixels = await readTexturePixels(texture, width, height);
+        expectPositiveNorm('basePixels', basePixels);
+        renderer.renderToView(texture.createView(), camera, voltageLayerOnly, {
+          voltageMapMode: 'potential',
+          voltageKernelRadius: 3,
+          zoomRel: 1.0,
+        });
+        const mappedPixels = await readTexturePixels(texture, width, height);
+        expectPositiveNorm('mappedPixels', mappedPixels);
+        let sum = 0;
+        let count = 0;
+        for (let i = 0; i < basePixels.length; i += 4) {
+          sum += mappedPixels[i]! - basePixels[i]!;
+          count++;
+        }
+        const meanRedDelta = sum / count;
+        expectPositiveNorm('meanRedDelta', meanRedDelta);
+        expect(meanRedDelta).toBeGreaterThan(15);
+
+        const convolved = renderer.getConvolvedVoltageBuffer();
+        expect(convolved).not.toBeNull();
+        const convolvedData = new Float32Array(await gpu.state.readBuffer(convolved!));
+        expect(convolvedData[0]!).toBeCloseTo(5.0, 3);
+        expect(convolvedData[nRho - 1]!).toBeCloseTo(5.0, 3);
+
+        renderer.destroy();
+        gpu.state.destroy();
+        texture.destroy();
+      });
+    });
+
+    it('DEBT-19: separable pre-convolution matches closed-form rank-2 boundary and off-diagonal impulse response', async () => {
+      await withValidationScope(device, async () => {
+        const width = 120;
+        const height = 80;
+        const texture = device.createTexture({
+          size: { width, height },
+          format: 'rgba8unorm',
+          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+        });
+        const scene = createScene(12, 8, 1);
+        scene.fieldBoundary = 'conducting';
+        const state = buildSimState(scene);
+        const gpu = await WebGPUEngine.create(device, state);
+        const renderer = await CanvasRenderer.create(gpu.state, 'rgba8unorm');
+        const camera = new ViewportCamera(12, 8, width, height, 1.0);
+        const nx = gpu.state.layout.nx;
+        const ny = gpu.state.layout.ny;
+        const stride = nx + 1;
+        const nRho = gpu.state.layout.nRho;
+        expect(nx).toBe(24);
+        expect(ny).toBe(16);
+        const dx = 0.5;
+        const R = 3;
+        const sub = Math.max(1, Math.round(1 / dx));
+        const rTaps = R * sub;
+        const stepK = Math.max(1, Math.trunc((rTaps + 11) / 12));
+        const sigma = Math.max(0.5 * sub, rTaps / 3);
+        const inv2Sigma2 = 1 / (2 * sigma * sigma);
+        const expectedAt = (i0: number, j0: number, i: number, j: number): number => {
+          let sumY = 0;
+          let sumWY = 0;
+          for (let dj = -rTaps; dj <= rTaps; dj += stepK) {
+            const qj = Math.min(ny, Math.max(0, j + dj));
+            let sumX = 0;
+            let sumWX = 0;
+            for (let di = -rTaps; di <= rTaps; di += stepK) {
+              const qi = Math.min(nx, Math.max(0, i + di));
+              const sample = qi === i0 && qj === j0 ? 1 : 0;
+              const wX = Math.exp(-(di * di) * inv2Sigma2);
+              sumX += wX * sample;
+              sumWX += wX;
+            }
+            const wY = Math.exp(-(dj * dj) * inv2Sigma2);
+            sumY += wY * (sumX / Math.max(1e-6, sumWX));
+            sumWY += wY;
+          }
+          return sumY / Math.max(1e-6, sumWY);
+        };
+        const checkImpulse = async (i0: number, j0: number) => {
+          const phi = new Float32Array(nRho);
+          phi[j0 * stride + i0] = 1.0;
+          device.queue.writeBuffer(gpu.state.buffers.phi, 0, phi);
+          renderer.renderToView(texture.createView(), camera, voltageLayerOnly, {
+            voltageMapMode: 'potential',
+            voltageKernelRadius: R,
+            zoomRel: 1.0,
+          });
+          const buffer = renderer.getConvolvedVoltageBuffer();
+          expect(buffer).not.toBeNull();
+          const actual = new Float32Array(await gpu.state.readBuffer(buffer!));
+          let maxAbsError = 0;
+          for (let j = 0; j <= ny; j++) {
+            for (let i = 0; i <= nx; i++) {
+              const idx = j * stride + i;
+              const error = Math.abs(actual[idx]! - expectedAt(i0, j0, i, j));
+              if (error > maxAbsError) maxAbsError = error;
+            }
+          }
+          expectPositiveNorm('impulsePeak', actual[j0 * stride + i0]!);
+          expect(maxAbsError).toBeLessThan(1e-4);
+          return actual;
+        };
+        const interior = await checkImpulse(7, 9);
+        expect(interior[12 * stride + 9]!).toBeGreaterThan(0.005);
+        const boundary = await checkImpulse(0, 0);
+        expectPositiveNorm('boundaryImpulse', boundary[0]!);
+        expect(boundary[0]!).toBeGreaterThan(0.01);
+        expect(boundary[10 * stride + 0]!).toBeCloseTo(0.0, 6);
+
+        renderer.destroy();
+        gpu.state.destroy();
+        texture.destroy();
+      });
+    });
+
+    it('U2: caps voltageMap opacity on vacuum cells to 25% while keeping Silicon tint uncapped', async () => {
+      await withValidationScope(device, async () => {
+        const width = 160;
+        const height = 160;
+        const texture = device.createTexture({
+          size: { width, height },
+          format: 'rgba8unorm',
+          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+        });
+        const scene = createScene(16, 16, 1);
+        scene.fieldBoundary = 'conducting';
+        paintRect(scene, 8, 0, 16, 16, MaterialCode.Silicon);
+        const state = buildSimState(scene);
+        const gpu = await WebGPUEngine.create(device, state);
+        const renderer = await CanvasRenderer.create(gpu.state, 'rgba8unorm');
+        const camera = new ViewportCamera(16, 16, width, height, 1.0);
+        device.queue.writeBuffer(
+          gpu.state.buffers.phi,
+          0,
+          new Float32Array(gpu.state.layout.nRho).fill(5.0),
+        );
+        renderer.renderToView(texture.createView(), camera, allLayersOff);
+        const basePixels = await readTexturePixels(texture, width, height);
+        expectPositiveNorm('basePixels', basePixels);
+        renderer.renderToView(texture.createView(), camera, voltageLayerOnly, {
+          voltageMapMode: 'potential',
+          voltageKernelRadius: 3,
+          zoomRel: 1.0,
+        });
+        const mappedPixels = await readTexturePixels(texture, width, height);
+        expectPositiveNorm('mappedPixels', mappedPixels);
+        const averageRed = (pixels: Uint8Array, cx: number, cy: number): number => {
+          let sum = 0;
+          let count = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              const x = Math.min(width - 1, Math.max(0, cx + dx));
+              const y = Math.min(height - 1, Math.max(0, cy + dy));
+              sum += pixels[(y * width + x) * 4]!;
+              count++;
+            }
+          }
+          return sum / count;
+        };
+        const vacScreen = camera.worldToScreen(4.5, 8.5);
+        const siScreen = camera.worldToScreen(12.5, 8.5);
+        const vacDelta =
+          averageRed(mappedPixels, Math.round(vacScreen.x), Math.round(vacScreen.y)) -
+          averageRed(basePixels, Math.round(vacScreen.x), Math.round(vacScreen.y));
+        const siDelta =
+          averageRed(mappedPixels, Math.round(siScreen.x), Math.round(siScreen.y)) -
+          averageRed(basePixels, Math.round(siScreen.x), Math.round(siScreen.y));
+        expectPositiveNorm('vacDelta', vacDelta);
+        expectPositiveNorm('siDelta', siDelta);
+        expect(vacDelta).toBeLessThan(0.55 * siDelta);
+
+        renderer.destroy();
+        gpu.state.destroy();
+        texture.destroy();
+      });
+    });
+
+    it('U3: gates Donor/Acceptor polarity glyphs on zoomRel >= 2.5 while keeping discs visible', async () => {
+      await withValidationScope(device, async () => {
+        const width = 360;
+        const height = 360;
+        const texture = device.createTexture({
+          size: { width, height },
+          format: 'rgba8unorm',
+          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+        });
+        const scene = createScene(20, 12, 1);
+        scene.fieldBoundary = 'conducting';
+        paintRect(scene, 0, 9, 20, 12, MaterialCode.Metal);
+        paintRect(scene, 4, 4, 16, 6, MaterialCode.Donor);
+        const state = buildSimState(scene);
+        for (let i = 0; i < state.electrons.count; i++) {
+          if (state.electrons.bound[i] === 0) {
+            state.electrons.x[i] = 1.0;
+            state.electrons.y[i] = 10.5;
+          }
+        }
+        const gpu = await WebGPUEngine.create(device, state);
+        const renderer = await CanvasRenderer.create(gpu.state, 'rgba8unorm');
+        const camera = new ViewportCamera(scene.width, scene.height, width, height, 1.0);
+        const vacanciesOnly: LayerVisibility = {
+          ...allLayersOff,
+          vacancies: true,
+        };
+        renderer.renderToView(texture.createView(), camera, vacanciesOnly, {
+          zoomRel: 1.0,
+        });
+        const pixelsZoom1 = await readTexturePixels(texture, width, height);
+        expectPositiveNorm('pixelsZoom1', pixelsZoom1);
+        renderer.renderToView(texture.createView(), camera, vacanciesOnly, {
+          zoomRel: 3.0,
+        });
+        const pixelsZoom3 = await readTexturePixels(texture, width, height);
+        expectPositiveNorm('pixelsZoom3', pixelsZoom3);
+        const topLeft = camera.worldToScreen(3.8, 6.2);
+        const bottomRight = camera.worldToScreen(16.2, 3.8);
+        const x0 = Math.max(0, Math.floor(Math.min(topLeft.x, bottomRight.x)));
+        const x1 = Math.min(width - 1, Math.ceil(Math.max(topLeft.x, bottomRight.x)));
+        const y0 = Math.max(0, Math.floor(Math.min(topLeft.y, bottomRight.y)));
+        const y1 = Math.min(height - 1, Math.ceil(Math.max(topLeft.y, bottomRight.y)));
+        let glyphDeltaSum = 0;
+        for (let y = y0; y <= y1; y++) {
+          for (let x = x0; x <= x1; x++) {
+            const idx = (y * width + x) * 4;
+            const delta =
+              Math.abs(pixelsZoom3[idx]! - pixelsZoom1[idx]!) +
+              Math.abs(pixelsZoom3[idx + 1]! - pixelsZoom1[idx + 1]!) +
+              Math.abs(pixelsZoom3[idx + 2]! - pixelsZoom1[idx + 2]!);
+            glyphDeltaSum += delta;
+          }
+        }
+        expectPositiveNorm('glyphDeltaSum', glyphDeltaSum);
+        expect(glyphDeltaSum).toBeGreaterThan(100);
+
+        renderer.destroy();
+        gpu.state.destroy();
+        texture.destroy();
+      });
+    });
+
+    it('U4: culls E-field arrows on Metal conductors and sub-threshold vacuum fields', async () => {
+      await withValidationScope(device, async () => {
+        const width = 320;
+        const height = 240;
+        const texture = device.createTexture({
+          size: { width, height },
+          format: 'rgba8unorm',
+          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+        });
+        const scene = createScene(16, 12, 1);
+        scene.fieldBoundary = 'conducting';
+        paintRect(scene, 0, 0, 8, 12, MaterialCode.Metal);
+        const electricOnly: LayerVisibility = {
+          ...allLayersOff,
+          electricField: true,
+        };
+        const renderEx = async (ex: number) => {
+          const state = buildSimState(scene);
+          state.grid.ex.fill(ex);
+          state.grid.ey.fill(0.0);
+          state.grid.bz.fill(0.0);
+          const gpu = await WebGPUEngine.create(device, state);
+          const renderer = await CanvasRenderer.create(gpu.state, 'rgba8unorm');
+          const camera = new ViewportCamera(scene.width, scene.height, width, height, 1.0);
+          renderer.renderToView(texture.createView(), camera, electricOnly, {
+            zoomRel: 1.0,
+            fieldGain: 1.0,
+          });
+          const pixels = await readTexturePixels(texture, width, height);
+          renderer.destroy();
+          gpu.state.destroy();
+          return { pixels, camera };
+        };
+        const strong = await renderEx(2.0);
+        expectPositiveNorm('strongPixels', strong.pixels);
+        const midScreenX = strong.camera.worldToScreen(8.0, 6.0).x;
+        const countYellow = (pixels: Uint8Array): { metal: number; vacuum: number } => {
+          let metal = 0;
+          let vacuum = 0;
+          for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+              const idx = (y * width + x) * 4;
+              const yellow =
+                pixels[idx]! > 120 && pixels[idx + 1]! > 100 && pixels[idx + 2]! < 80;
+              if (!yellow) continue;
+              if (x < midScreenX) metal++;
+              else vacuum++;
+            }
+          }
+          return { metal, vacuum };
+        };
+        const strongYellow = countYellow(strong.pixels);
+        expect(strongYellow.metal).toBe(0);
+        expectPositiveNorm('vacuumYellowStrong', strongYellow.vacuum);
+        expect(strongYellow.vacuum).toBeGreaterThan(15);
+        const weak = await renderEx(0.005);
+        expectPositiveNorm('weakPixels', weak.pixels);
+        const weakYellow = countYellow(weak.pixels);
+        expect(weakYellow.metal).toBe(0);
+        expect(weakYellow.vacuum).toBe(0);
+
         texture.destroy();
       });
     });

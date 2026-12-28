@@ -2030,12 +2030,12 @@
 
       <select id="experiment-select" aria-label="Select Classroom Experiment Preset"></select>
       <button type="button" id="canvas-diff-badge" class="canvas-diff-badge" data-diff-state="pristine" aria-haspopup="dialog" aria-expanded="false" aria-label="Shipped lesson (unmodified)" hidden>Edited</button>
-      <span id="top-grid-badge" class="top-grid-badge" title="Active Grid Dimensions">64×36</span>
+      <span id="top-grid-badge" class="top-grid-badge" title="Active Grid Dimensions">70×40</span>
     </div>
 
     <div class="header-actions">
-      <button id="btn-share" class="btn-secondary" title="Copy shareable experiment link">Share Link</button>
-      <button id="btn-save-json" class="btn-secondary" title="Save experiment JSON file">Save JSON</button>
+      <button id="btn-share" class="btn-secondary" title="Copy shareable experiment link (circuit, probe, step, and world configuration; re-seeded at t = 0, not mid-flight particle positions)">Share Link</button>
+      <button id="btn-save-json" class="btn-secondary" title="Save experiment JSON file (circuit, probe, step, and world configuration; re-seeded at t = 0, not mid-flight particle positions)">Save JSON</button>
       <button id="btn-load-json" class="btn-secondary" title="Load experiment JSON file">Load JSON</button>
       <input type="file" id="file-load-json" accept=".json" style="display: none;" />
       <button id="btn-why-world" class="btn-secondary" title="Explain the simulated world's 6 physical liberties">Why this world?</button>
@@ -2067,7 +2067,7 @@
       <div class="panel-card" id="card-grid-size">
         <div class="panel-card-header">
           <h3>Grid Size</h3>
-          <span id="grid-badge-label" class="slider-val">64×36</span>
+          <span id="grid-badge-label" class="slider-val">70×40</span>
         </div>
         <div class="panel-card-body">
           <div class="control-row">
@@ -2149,9 +2149,9 @@
               <span>Dopant Density</span>
             </div>
             <select id="select-dopant-stride" aria-label="Dopant Brush Density">
-              <option value="2" selected>Sparse 1:4</option>
-              <option value="3">Medium 1:9</option>
-              <option value="1">Dense 1:1</option>
+              <option value="2" selected>Medium 1:4 (25%)</option>
+              <option value="3">Sparse 1:9 (11%)</option>
+              <option value="1">Dense 1:1 (100%)</option>
             </select>
           </div>
 
@@ -2304,7 +2304,7 @@
           <div id="toast" role="status" aria-live="polite"></div>
 
           <div class="hud-band" id="band-b">
-            <div id="status-bar" class="hud-pill">Grid 64×36 · Cell (—, —) · —</div>
+            <div id="status-bar" class="hud-pill">Grid 70×40 · Cell (—, —) · —</div>
             <div id="hud-right" class="hud-pill">
               <span id="hud-zoom">100%</span>
               <span>·</span>
@@ -2370,7 +2370,7 @@
       <div class="webgpu-fallback-overlay" id="webgpu-fallback">
         <div class="fallback-box">
           <h2>WebGPU Required</h2>
-          <p class="fallback-msg">WebGPU is not supported in this browser. Please use Chrome 113+, Edge 113+, Safari 18+, or Firefox Nightly.</p>
+          <p class="fallback-msg">WebGPU is not supported in this browser. Please use Chrome / Edge 113+, Safari 26+, or Firefox with WebGPU enabled.</p>
           <p id="webgpu-fallback-legal">GNU AGPL-3.0-only · No warranty · <a href="https://github.com/Mepherotus/electron-canvas">https://github.com/Mepherotus/electron-canvas</a></p>
         </div>
       </div>

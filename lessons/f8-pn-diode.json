@@ -150,10 +150,10 @@
       "label": "3. Forward Bias (+13 V): Collapsing the Depletion Zone",
       "shortLabel": "3. Forward Bias (+13V)",
       "cameraRect": {
-        "x0": 0,
-        "y0": 0,
-        "x1": 70,
-        "y1": 40
+        "x0": 6,
+        "y0": 4,
+        "x1": 64,
+        "y1": 32
       },
       "spotlightRect": null,
       "sourceVoltage": 13,

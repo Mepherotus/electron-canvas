@@ -110,10 +110,10 @@
       "label": "1. Series R + Capacitor Topology & DC Pass-Through",
       "shortLabel": "1. DC Pass-Through",
       "cameraRect": {
-        "x0": 0,
-        "y0": 0,
-        "x1": 112,
-        "y1": 64
+        "x0": 15,
+        "y0": 12,
+        "x1": 97,
+        "y1": 50
       },
       "spotlightRect": null,
       "protectRects": [
@@ -176,10 +176,10 @@
       "label": "2. Low-Frequency AC Passband (f < f_c)",
       "shortLabel": "2. Low-f Passband",
       "cameraRect": {
-        "x0": 0,
-        "y0": 0,
-        "x1": 112,
-        "y1": 64
+        "x0": 15,
+        "y0": 12,
+        "x1": 97,
+        "y1": 50
       },
       "spotlightRect": null,
       "protectRects": [
@@ -314,10 +314,10 @@
       "label": "4. Interactive Corner Frequency Explorer",
       "shortLabel": "4. Corner f_c Explorer",
       "cameraRect": {
-        "x0": 0,
-        "y0": 0,
-        "x1": 112,
-        "y1": 64
+        "x0": 15,
+        "y0": 12,
+        "x1": 97,
+        "y1": 50
       },
       "spotlightRect": null,
       "protectRects": [

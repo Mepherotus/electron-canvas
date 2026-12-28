@@ -6,6 +6,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 | Module | File | Entry points | Composed storage buffers |
 | :--- | :--- | :--- | ---: |
+| `WGSL_HOVER_TELEMETRY` | `src/webgpu/hoverTelemetry.ts:25` | 1 | 3 |
 | `WGSL_BOND_HELPERS` | `src/webgpu/stages/bonds.ts:28` | 0 | 0 |
 | `WGSL_BONDS` | `src/webgpu/stages/bonds.ts:660` | 7 | 8 |
 | `WGSL_DEPOSIT` | `src/webgpu/stages/deposit.ts:19` | 4 | 5 |
@@ -19,10 +20,84 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 | `WGSL_FIELD_SAMPLE` | `src/webgpu/wgsl/common.ts:200` | 0 | 0 |
 | `WGSL_SLOT_ANCHOR` | `src/webgpu/wgsl/common.ts:347` | 0 | 0 |
 | `WGSL_FIXED` | `src/webgpu/wgsl/common.ts:398` | 0 | 0 |
-| `WGSL_RENDER_GRID` | `src/webgpu/wgsl/renderShaders.ts:16` | 2 | 4 |
-| `WGSL_RENDER_VECTORS` | `src/webgpu/wgsl/renderShaders.ts:449` | 2 | 3 |
-| `WGSL_RENDER_PARTICLES` | `src/webgpu/wgsl/renderShaders.ts:823` | 4 | 4 |
+| `WGSL_RENDER_GRID` | `src/webgpu/wgsl/renderShaders.ts:16` | 2 | 5 |
+| `WGSL_RENDER_VOLTAGE_PREPASS` | `src/webgpu/wgsl/renderShaders.ts:447` | 2 | 4 |
+| `WGSL_RENDER_VECTORS` | `src/webgpu/wgsl/renderShaders.ts:573` | 2 | 3 |
+| `WGSL_RENDER_PARTICLES` | `src/webgpu/wgsl/renderShaders.ts:964` | 4 | 4 |
 | `WGSL_RNG` | `src/webgpu/wgsl/rng.ts:18` | 0 | 0 |
+
+## `WGSL_HOVER_TELEMETRY` — `src/webgpu/hoverTelemetry.ts:25`
+
+- Host: `src/webgpu/hoverTelemetry.ts::WGSL_HOVER_TELEMETRY` in [src/webgpu/hoverTelemetry.ts](../../src/webgpu/hoverTelemetry.ts)
+- Includes: `WGSL_FIELD_SAMPLE`
+
+### Entry points of `WGSL_HOVER_TELEMETRY`
+
+- `sampleHoverCell` — `@compute @workgroup_size(1)`
+
+### Bindings of `WGSL_HOVER_TELEMETRY`
+
+| Group | Binding | Address space | Name | Type |
+| ---: | ---: | :--- | :--- | :--- |
+| 0 | 0 | `uniform` | `params` | `SimParams` |
+| 0 | 1 | `uniform` | `hoverParams` | `HoverParams` |
+| 1 | 0 | `storage,read` | `fieldEB` | `array<f32>` |
+| 1 | 1 | `storage,read` | `fieldPhi` | `array<f32>` |
+| 1 | 2 | `storage,read_write` | `hoverResult` | `HoverResult` |
+
+### Struct `SimParams` (in `WGSL_HOVER_TELEMETRY`)
+
+- `sceneW: u32, // offset 0, size 4`
+- `sceneH: u32, // offset 4, size 4`
+- `nx: u32, // offset 8, size 4`
+- `ny: u32, // offset 12, size 4`
+- `electronCount: u32, // offset 16, size 4`
+- `nucleusCount: u32, // offset 20, size 4`
+- `spotCount: u32, // offset 24, size 4`
+- `seed: u32, // offset 28, size 4`
+- `dx: f32, // offset 32, size 4`
+- `dt: f32, // offset 36, size 4`
+- `c: f32, // offset 40, size 4`
+- `eps0: f32, // offset 44, size 4`
+- `electronMass: f32, // offset 48, size 4`
+- `nucleusSpring: f32, // offset 52, size 4`
+- `coreRepulsion: f32, // offset 56, size 4`
+- `coreRadius: f32, // offset 60, size 4`
+- `latticeMode: u32, // offset 64, size 4`
+- `boundary: u32, // offset 68, size 4`
+- `sourceOn: u32, // offset 72, size 4`
+- `switchOpen: u32, // offset 76, size 4`
+- `surroundingsT: f32, // offset 80, size 4`
+- `heatExchangeRate: f32, // offset 84, size 4`
+- `sourceVoltage: f32, // offset 88, size 4`
+- `pumpRate: u32, // offset 92, size 4`
+- `externalEx: f32, // offset 96, size 4`
+- `externalEy: f32, // offset 100, size 4`
+- `captureRadius: u32, // offset 104, size 4`
+- `counterCount: u32, // offset 108, size 4`
+- `minusCentroid: vec2<f32>, // offset 112, size 8`
+- `plusCentroid: vec2<f32>, // offset 120, size 8`
+- `minusSiteCount: u32, // offset 128, size 4`
+- `plusSiteCount: u32, // offset 132, size 4`
+- `_pad0: u32, // offset 136, size 4 (flag word; bit0 usePinnedPhi, see packSimFlags)`
+- `_pad1: u32, // offset 140, size 4 -> total stride: 144 bytes`
+
+### Struct `HoverParams` (in `WGSL_HOVER_TELEMETRY`)
+
+- `pos: vec2<f32>, // offset 0, size 8`
+- `cellI: u32, // offset 8, size 4`
+- `cellJ: u32, // offset 12, size 4 -> total stride: 16 bytes`
+
+### Struct `HoverResult` (in `WGSL_HOVER_TELEMETRY`)
+
+- `phi: f32, // offset 0, size 4`
+- `eMag: f32, // offset 4, size 4`
+- `cellI: u32, // offset 8, size 4`
+- `cellJ: u32, // offset 12, size 4 -> total stride: 16 bytes`
+
+### Functions of `WGSL_HOVER_TELEMETRY`
+
+`samplePhi`
 
 ## `WGSL_BOND_HELPERS` — `src/webgpu/stages/bonds.ts:28`
 
@@ -395,7 +470,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 ## `WGSL_FIELD_SAMPLE` — `src/webgpu/wgsl/common.ts:200`
 
 - Host: `src/webgpu/wgsl/common.ts::WGSL_FIELD_SAMPLE` in [src/webgpu/wgsl/common.ts](../../src/webgpu/wgsl/common.ts)
-- Included by: `WGSL_PUSH`, `WGSL_THERMOSTAT`
+- Included by: `WGSL_HOVER_TELEMETRY`, `WGSL_PUSH`, `WGSL_THERMOSTAT`
 
 ### Functions of `WGSL_FIELD_SAMPLE`
 
@@ -443,6 +518,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 | 1 | 1 | `storage,read` | `fieldEB` | `array<f32>` |
 | 1 | 2 | `storage,read` | `rho` | `array<f32>` |
 | 1 | 3 | `storage,read` | `phi` | `array<f32>` |
+| 1 | 4 | `storage,read` | `convolvedVoltage` | `array<f32>` |
 
 ### Struct `SimParams` (in `WGSL_RENDER_GRID`)
 
@@ -493,7 +569,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 - `voltageKernelRadius: u32, // offset 44, size 4`
 - `voltageMapMode: u32, // offset 48, size 4`
 - `invMu0: f32, // offset 52, size 4`
-- `_pad1b: u32, // offset 56, size 4`
+- `zoomRel: f32, // offset 56, size 4`
 - `_pad1c: u32, // offset 60, size 4 -> total stride: 64 bytes`
 
 ### Struct `VsOutGrid` (in `WGSL_RENDER_GRID`)
@@ -503,7 +579,89 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `sampleE`, `sampleB`, `sampleRho`, `samplePhi`, `sampleRawVoltageSource`, `sampleConvolvedVoltage`, `siteAt`, `isNonConductingAt`
 
-## `WGSL_RENDER_VECTORS` — `src/webgpu/wgsl/renderShaders.ts:449`
+## `WGSL_RENDER_VOLTAGE_PREPASS` — `src/webgpu/wgsl/renderShaders.ts:447`
+
+- Host: `src/webgpu/wgsl/renderShaders.ts::WGSL_RENDER_VOLTAGE_PREPASS` in [src/webgpu/wgsl/renderShaders.ts](../../src/webgpu/wgsl/renderShaders.ts)
+
+### Entry points of `WGSL_RENDER_VOLTAGE_PREPASS`
+
+- `convolveVoltageX` — `@compute @workgroup_size(64)`
+- `convolveVoltageY` — `@compute @workgroup_size(64)`
+
+### Bindings of `WGSL_RENDER_VOLTAGE_PREPASS`
+
+| Group | Binding | Address space | Name | Type |
+| ---: | ---: | :--- | :--- | :--- |
+| 0 | 0 | `uniform` | `params` | `SimParams` |
+| 0 | 1 | `uniform` | `renderParams` | `RenderUniforms` |
+| 1 | 0 | `storage,read` | `rho` | `array<f32>` |
+| 1 | 1 | `storage,read` | `phi` | `array<f32>` |
+| 1 | 2 | `storage,read_write` | `voltageScratch` | `array<f32>` |
+| 1 | 3 | `storage,read_write` | `convolvedVoltage` | `array<f32>` |
+
+### Struct `SimParams` (in `WGSL_RENDER_VOLTAGE_PREPASS`)
+
+- `sceneW: u32, // offset 0, size 4`
+- `sceneH: u32, // offset 4, size 4`
+- `nx: u32, // offset 8, size 4`
+- `ny: u32, // offset 12, size 4`
+- `electronCount: u32, // offset 16, size 4`
+- `nucleusCount: u32, // offset 20, size 4`
+- `spotCount: u32, // offset 24, size 4`
+- `seed: u32, // offset 28, size 4`
+- `dx: f32, // offset 32, size 4`
+- `dt: f32, // offset 36, size 4`
+- `c: f32, // offset 40, size 4`
+- `eps0: f32, // offset 44, size 4`
+- `electronMass: f32, // offset 48, size 4`
+- `nucleusSpring: f32, // offset 52, size 4`
+- `coreRepulsion: f32, // offset 56, size 4`
+- `coreRadius: f32, // offset 60, size 4`
+- `latticeMode: u32, // offset 64, size 4`
+- `boundary: u32, // offset 68, size 4`
+- `sourceOn: u32, // offset 72, size 4`
+- `switchOpen: u32, // offset 76, size 4`
+- `surroundingsT: f32, // offset 80, size 4`
+- `heatExchangeRate: f32, // offset 84, size 4`
+- `sourceVoltage: f32, // offset 88, size 4`
+- `pumpRate: u32, // offset 92, size 4`
+- `externalEx: f32, // offset 96, size 4`
+- `externalEy: f32, // offset 100, size 4`
+- `captureRadius: u32, // offset 104, size 4`
+- `counterCount: u32, // offset 108, size 4`
+- `minusCentroid: vec2<f32>, // offset 112, size 8`
+- `plusCentroid: vec2<f32>, // offset 120, size 8`
+- `minusSiteCount: u32, // offset 128, size 4`
+- `plusSiteCount: u32, // offset 132, size 4`
+- `_pad0: u32, // offset 136, size 4 (flag word; bit0 usePinnedPhi, see packSimFlags)`
+- `_pad1: u32, // offset 140, size 4 -> total stride: 144 bytes`
+
+### Struct `RenderUniforms` (in `WGSL_RENDER_VOLTAGE_PREPASS`)
+
+- `ndcTransform: vec4<f32>, // offset 0, size 16`
+- `viewportPx: vec2<f32>, // offset 16, size 8`
+- `zoom: f32, // offset 24, size 4`
+- `time: f32, // offset 28, size 4`
+- `layerFlags: u32, // offset 32, size 4`
+- `fieldGain: f32, // offset 36, size 4`
+- `pointScale: f32, // offset 40, size 4`
+- `voltageKernelRadius: u32, // offset 44, size 4`
+- `voltageMapMode: u32, // offset 48, size 4`
+- `invMu0: f32, // offset 52, size 4`
+- `zoomRel: f32, // offset 56, size 4`
+- `_pad1c: u32, // offset 60, size 4 -> total stride: 64 bytes`
+
+### Struct `VoltageKernelParams` (in `WGSL_RENDER_VOLTAGE_PREPASS`)
+
+- `rTaps: i32, // offset 0, size 4`
+- `stepK: i32, // offset 4, size 4`
+- `inv2Sigma2: f32, // offset 8, size 4`
+
+### Functions of `WGSL_RENDER_VOLTAGE_PREPASS`
+
+`voltageKernelParams`
+
+## `WGSL_RENDER_VECTORS` — `src/webgpu/wgsl/renderShaders.ts:573`
 
 - Host: `src/webgpu/wgsl/renderShaders.ts::WGSL_RENDER_VECTORS` in [src/webgpu/wgsl/renderShaders.ts](../../src/webgpu/wgsl/renderShaders.ts)
 
@@ -571,7 +729,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 - `voltageKernelRadius: u32, // offset 44, size 4`
 - `voltageMapMode: u32, // offset 48, size 4`
 - `invMu0: f32, // offset 52, size 4`
-- `_pad1b: u32, // offset 56, size 4`
+- `zoomRel: f32, // offset 56, size 4`
 - `_pad1c: u32, // offset 60, size 4 -> total stride: 64 bytes`
 
 ### Struct `VsOutVectors` (in `WGSL_RENDER_VECTORS`)
@@ -581,7 +739,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 `sampleJ`, `sampleE`, `sampleB`, `degenerateVector`
 
-## `WGSL_RENDER_PARTICLES` — `src/webgpu/wgsl/renderShaders.ts:823`
+## `WGSL_RENDER_PARTICLES` — `src/webgpu/wgsl/renderShaders.ts:964`
 
 - Host: `src/webgpu/wgsl/renderShaders.ts::WGSL_RENDER_PARTICLES` in [src/webgpu/wgsl/renderShaders.ts](../../src/webgpu/wgsl/renderShaders.ts)
 
@@ -652,7 +810,7 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 - `voltageKernelRadius: u32, // offset 44, size 4`
 - `voltageMapMode: u32, // offset 48, size 4`
 - `invMu0: f32, // offset 52, size 4`
-- `_pad1b: u32, // offset 56, size 4`
+- `zoomRel: f32, // offset 56, size 4`
 - `_pad1c: u32, // offset 60, size 4 -> total stride: 64 bytes`
 
 ### Struct `Electron` (in `WGSL_RENDER_PARTICLES`)

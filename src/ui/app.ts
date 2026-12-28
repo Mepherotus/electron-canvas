@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/app.ts — Coordinates the browser application shell, dual-engine animation loop, pointer/touch gestures, progressive disclosure, and oscilloscope rendering.
- * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, `showToastMessage`, `syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `syncVoltageSliderBounds`, `applyVoltageSliderInput`, `clampSessionVoltageToEffectiveRange`, `syncGuidedDesktopChrome`, `syncDockTabControls`, `syncPredictionPlacement`, `markAppReady`, `stripGpuHoverPlaceholder`, `formatAcFrequencyLabel`, `evaluateShareLink`, `formatShareLinkToast`, `renderScopeLegend`, `MAX_IN_FLIGHT_GPU_FRAMES`, `SCOPE_LEGEND_SYNC_INTERVAL_MS`, `FramePacer`, `createFramePacer`, `ElectrodeGpuUploadInput`, `ElectrodeGpuUploadTracker`, `createElectrodeGpuUploadTracker`, `renderPredictionOptions`, `renderPredictionExplanation`, `createGpuRecoveryController`, `GPU_RECOVERY_BANNER_ID`, `renderGpuRecoveryBanner`, `hideGpuRecoveryBanner`, and `mountApp` DOM controller bindings.
+ * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, `showToastMessage`, `syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `syncVoltageSliderBounds`, `applyVoltageSliderInput`, `clampSessionVoltageToEffectiveRange`, `syncGuidedDesktopChrome`, `syncDockTabControls`, `syncPredictionPlacement`, `markAppReady`, `stripGpuHoverPlaceholder`, `syncGridBadges`, `shouldPollHover`, `formatSaveJsonToast`, `formatAcFrequencyLabel`, `evaluateShareLink`, `formatShareLinkToast`, `renderScopeLegend`, `MAX_IN_FLIGHT_GPU_FRAMES`, `SCOPE_LEGEND_SYNC_INTERVAL_MS`, `FramePacer`, `createFramePacer`, `ElectrodeGpuUploadInput`, `ElectrodeGpuUploadTracker`, `createElectrodeGpuUploadTracker`, `renderPredictionOptions`, `renderPredictionExplanation`, `createGpuRecoveryController`, `GPU_RECOVERY_BANNER_ID`, `renderGpuRecoveryBanner`, `hideGpuRecoveryBanner`, and `mountApp` DOM controller bindings.
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks (`readSnapshot`) inside the `requestAnimationFrame` loop; must never import the Node-only `webgpu` npm package; must never allow probe handle touch radii below 24 CSS pixels (`48x48` px target).
  * @invariants
  * - WHEN the animation frame loop steps while `session.running === true` and `session.pendingLessonPreparation` is null, THE ui/app module SHALL run `gpuEngine.step(session.stepsPerFrame)`, `gpuEngine.pollDiagnostics()`, and `advanceClock(session.state, session.stepsPerFrame)` to maintain UI and AC phase synchronization on the GPU, with `#webgpu-fallback` shown when WebGPU is unavailable (ADR-0017 November 2026 amendment).
@@ -28,6 +28,9 @@
  * - WHEN `syncPredictionPlacement` runs, THE ui/app module SHALL move the single `#prediction-card` into `#lesson-mission-prediction-slot` in guided Student Mode or back into `#guidance-body` otherwise, set mission title/text, toggle `#lesson-mission-dismiss-pred`, and toggle prediction visibility via `shouldShowPredictionCard`.
  * - WHEN `markAppReady` runs, THE ui/app module SHALL set `document.documentElement.dataset.appReady = '1'` and call `hideBootLoadingOverlay`; `updateUI` SHALL set `dataset.presetHash` to `computePresetHash(session.preset)` and pass `avgSteps: session.scopeAvgSteps` to `renderOscilloscope`.
  * - WHEN `stripGpuHoverPlaceholder` runs, THE ui/app module SHALL remove `' · φ = — V · |E| = — V/cell'` from `#status-bar` text in GPU mode while preserving `SimulationSession.formatCellTelemetry`.
+ * - WHEN `syncGridBadges(session, doc)` runs, THE ui/app module SHALL dirty-check `#top-grid-badge` and `#grid-badge-label` against the live `width×height` text and sync `#grid-size-select` to a matching preset (`36x20`, `70x40`, `112x64`, `140x80`, even from `custom`) or to `custom` when a `custom` option exists.
+ * - WHEN `BrowserApp.updateHoverStatusBar(cell, doc, liveSample)` runs in GPU mode, THE ui/app module SHALL append ` · φ = ±φ V · |E| = |E| V/cell` only for a matching finite in-scene `liveSample`, preserve non-GPU `formatCellTelemetry`, update `#status-bar`, call `syncGridBadges`, and return the exact `string`.
+ * - WHEN `downloadCurrentJson()` runs, THE ui/app module SHALL toast via `showToast(formatSaveJsonToast(session.preset.id))` stating that saved JSON (`electron-canvas-${presetId}.json`) and share links preserve circuit, probe, step, and world configuration re-seeded at `t = 0`, not mid-flight particle positions.
  * - WHEN `syncVoltageSliderBounds`, `applyVoltageSliderInput`, or `clampSessionVoltageToEffectiveRange` runs, THE ui/app module SHALL map `#slider-voltage` and `#val-voltage` through `session.getSignedSourceVoltage()` (canonical `+` forward / `-` reverse bias regardless of contact flip), clamp input and post-flip/Teacher-relock values into `session.getEffectiveVoltageRange()`, and synchronize `#btn-flip-polarity` `aria-pressed` to `session.isContactPolarityFlipped()`.
  * - WHEN `resolveStartupSession` finds a non-empty raw `STORAGE_KEY` payload that `loadStorageState` rejects, THE ui/app module SHALL NOT call `clearStorageState`, SHALL return a fallback session with `snapshotDetached = true`, and SHALL set `startupNotice` to the safety-limit preservation message.
  * - WHEN `BrowserApp.handleDeviceLost` receives a non-destroyed loss for the active device, THE ui/app module SHALL latch `deviceLost`, pause the session, persist diverging user edits, render `#gpu-recovery-banner` with the retry callback, and halt `stepFrame`, `stepSingle` (first statement), and `frame()` GPU stepping/polling/rendering; destroyed or stale-device losses SHALL return false without latching; `handleUncapturedGpuError` SHALL latch fatal `GPUOutOfMemoryError`/`GPUInternalError` or out-of-memory/device-lost errors and toast non-fatal warnings.
@@ -35,7 +38,7 @@
  * - WHEN `#btn-share` runs, THE ui/app module SHALL refuse copy/prompt with `evaluateShareLink` when the hash exceeds `MAX_SHARE_HASH_CHARS` and otherwise toast via `formatShareLinkToast`; `#btn-share` and `#file-load-json` SHALL use `showToast` instead of `alert`, and `#file-load-json` SHALL reject files larger than `MAX_EXPERIMENT_JSON_BYTES` before reading.
  * - WHEN `initApp` renders `#scope-legend`, `#prediction-options`, or `#prediction-text`, THE ui/app module SHALL use DOM `createElement`/`textContent` helpers (`renderScopeLegend`, `renderPredictionOptions`, `renderPredictionExplanation`) with zero user-string `innerHTML` interpolation.
  * - WHEN `renderScopeLegend` is called with an unchanged probe structural signature `(id, type, label, resolvedColor, scopeAvgSteps)` and container child count, THE ui/app module SHALL reuse existing `.scope-legend-item` DOM nodes and mutate only changed label text nodes in-place (`CharacterData.data` when present, else `textContent`), while staying synchronous and deterministic for every call; continuous-playback legend refreshes SHALL be throttled to `100 ms` only at the `frame()` call site via `framePacer.shouldSyncLegend(nowMs)`, with `framePacer.resetLegendThrottle()` on play/pause/step/`updateUI()`/`refreshProbeValues()`.
- * - WHEN the animation frame loop runs in `initApp()`, THE ui/app module SHALL gate simulation stepping on `framePacer.canAdvanceSim()` (`MAX_IN_FLIGHT_GPU_FRAMES = 3` unawaited `queue.onSubmittedWorkDone()` submissions), skip the step/clock/poll/sample block atomically when at the cap, reuse `refreshElectrodesFast` with `electrodeFastCache`, run caller-side `gpuUploadTracker.shouldUpload` dirty checks around `gpuEngine.setSource` + `gpuEngine.uploadPhi(phi, true)` for static-DC frames, gate swapchain `context!.getCurrentTexture().createView()` + `renderer.renderToView` on `framePacer.consumeSimViewDirty()`, gate `renderCanvasOverlay` + `updateHoverStatusBar` on `consumeOverlayDirty()` (paused hover marks only overlay dirty), gate bottom-dock renders on `consumeDockDirty()`, dirty-check `#status-bar`/`#top-grid-badge`/`#grid-badge-label`/`#hud-zoom` `.textContent` writes, and track submitted GPU work with `framePacer.trackQueueWork(gpuEngine.state.device.queue)`.
+ * - WHEN the animation frame loop runs in `initApp()`, THE ui/app module SHALL gate simulation stepping on `framePacer.canAdvanceSim()` (`MAX_IN_FLIGHT_GPU_FRAMES = 3` unawaited `queue.onSubmittedWorkDone()` submissions), skip the step/clock/poll/sample block atomically when at the cap, reuse `refreshElectrodesFast` with `electrodeFastCache`, run caller-side `gpuUploadTracker.shouldUpload` dirty checks around `gpuEngine.setSource` + `gpuEngine.uploadPhi(phi, true)` for static-DC frames, gate swapchain `context!.getCurrentTexture().createView()` + `renderer.renderToView` on `framePacer.consumeSimViewDirty()`, gate `renderCanvasOverlay` + `updateHoverStatusBar` on `consumeOverlayDirty()` (paused hover marks only overlay dirty), gate `GpuHoverSampler.poll`/`getCached` on `shouldPollHover(...)` (zero paused-idle polls) with `onSampleReady -> framePacer.markOverlayDirty()`, pass `camera.zoomRel(...)` to `renderer.renderToView`, gate bottom-dock renders on `consumeDockDirty()`, dirty-check `#status-bar`/`#top-grid-badge`/`#grid-badge-label`/`#hud-zoom` `.textContent` writes, and track submitted GPU work with `framePacer.trackQueueWork(gpuEngine.state.device.queue)`.
  * - WHEN the simulation transitions from running to paused, or `refreshProbeValues()` is called without diagnostics while paused, THE ui/app module SHALL run a coalesced one-shot `settlePausedDiagnostics` drain using `gpuEngine.flushDiagnostics()` (with `gpuEngine.runDiagnostics()` only when `typeof === 'function'` and requested), set `bandProfileState.initialized = false` before paused Band redraws, never call `gpuEngine.pollDiagnostics()` in a paused per-frame path or in `frame()`'s `'band'` branch, and leave both diagnostic ring slots `'free'` with zero further polls until the next pause/single-step/edit edge.
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
@@ -65,6 +68,7 @@ import { discoverElectrodes, syncElectrodesFromSourceVoltage } from '../sim/psu.
 import { WebGPUEngine } from '../webgpu/engine.js';
 import { requestSimDevice, WebGpuUnavailableError, type RequestSimDeviceOptions } from '../webgpu/device.js';
 import { CanvasRenderer } from '../webgpu/renderer.js';
+import { GpuHoverSampler, type HoverTelemetrySample } from '../webgpu/hoverTelemetry.js';
 import { hasActiveAcElectrode, packSimParams, type DecodedDiagnostics } from '../webgpu/layout.js';
 import { ViewportCamera, wheelZoomFactor, computeSafeRect, type ScreenRect } from './camera.js';
 import {
@@ -1209,6 +1213,71 @@ export function stripGpuHoverPlaceholder(text: string, isGpuMode: boolean): stri
   return isGpuMode ? text.replace(' · φ = — V · |E| = — V/cell', '') : text;
 }
 
+/**
+ * Synchronizes `#top-grid-badge`, `#grid-badge-label`, and `#grid-size-select` with the active scene dimensions.
+ */
+export function syncGridBadges(
+  session: SimulationSession,
+  doc?: Document | { getElementById(id: string): unknown } | null,
+): void {
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+  if (!targetDoc) return;
+  const dimsText = `${session.scene.width}×${session.scene.height}`;
+  const presetVal = `${session.scene.width}x${session.scene.height}`;
+  const topGridBadge = targetDoc.getElementById('top-grid-badge') as {
+    textContent: string | null;
+  } | null;
+  if (topGridBadge && topGridBadge.textContent !== dimsText) {
+    topGridBadge.textContent = dimsText;
+  }
+  const gridBadgeLabel = targetDoc.getElementById('grid-badge-label') as {
+    textContent: string | null;
+  } | null;
+  if (gridBadgeLabel && gridBadgeLabel.textContent !== dimsText) {
+    gridBadgeLabel.textContent = dimsText;
+  }
+  const gridSizeSelect = targetDoc.getElementById('grid-size-select') as {
+    value: string;
+    options?: ArrayLike<{ value: string }>;
+  } | null;
+  if (gridSizeSelect) {
+    if (['36x20', '70x40', '112x64', '140x80'].includes(presetVal)) {
+      gridSizeSelect.value = presetVal;
+    } else {
+      const options = gridSizeSelect.options;
+      const hasCustom = !options || Array.from(options).some((o) => o.value === 'custom');
+      if (hasCustom) {
+        gridSizeSelect.value = 'custom';
+      }
+    }
+  }
+}
+
+/**
+ * Pure gate deciding whether the frame loop should dispatch a live GPU hover telemetry sample.
+ */
+export function shouldPollHover(input: {
+  hasHoverCell: boolean;
+  hoverCellChanged: boolean;
+  renderedSimView: boolean;
+  running: boolean;
+  submittedGpuWork: boolean;
+}): boolean {
+  return (
+    input.hasHoverCell &&
+    (input.hoverCellChanged ||
+      input.renderedSimView ||
+      (input.running && input.submittedGpuWork))
+  );
+}
+
+/**
+ * Formats the config-only disclosure toast shown after saving experiment JSON.
+ */
+export function formatSaveJsonToast(presetId: string): string {
+  return `Saved electron-canvas-${presetId}.json (circuit, probe, step, and world configuration; re-seeded at t = 0, not mid-flight particle positions).`;
+}
+
 export interface GpuRecoveryControllerDeps {
   getSession: () => SimulationSession;
   getBrowserApp: () => BrowserApp | undefined;
@@ -1864,6 +1933,7 @@ export class BrowserApp {
     );
     this.syncMaterialEditorUI(targetDoc as Document);
     this.syncSwitchControlState(targetDoc as Document);
+    syncGridBadges(this.session, targetDoc);
     syncCanvasDiffBadge(this.session, targetDoc);
   }
 
@@ -2072,26 +2142,39 @@ export class BrowserApp {
   updateHoverStatusBar(
     cell: { i: number; j: number } | null | undefined,
     doc?: Document | { getElementById(id: string): HTMLElement | null } | null,
+    liveSample?: HoverTelemetrySample | null,
   ): string {
     const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+    const gpu = Boolean(this.gpuEngine);
     const rawText = cell
-      ? this.session.formatCellTelemetry(cell.i, cell.j, Boolean(this.gpuEngine))
-      : this.session.formatCellTelemetry(null, null, Boolean(this.gpuEngine));
-    const text = stripGpuHoverPlaceholder(rawText, Boolean(this.gpuEngine));
+      ? this.session.formatCellTelemetry(cell.i, cell.j, gpu)
+      : this.session.formatCellTelemetry(null, null, gpu);
+    let text = stripGpuHoverPlaceholder(rawText, gpu);
+    if (
+      gpu &&
+      cell &&
+      cell.i >= 0 &&
+      cell.j >= 0 &&
+      cell.i < this.session.scene.width &&
+      cell.j < this.session.scene.height
+    ) {
+      if (
+        liveSample &&
+        liveSample.i === cell.i &&
+        liveSample.j === cell.j &&
+        Number.isFinite(liveSample.phi) &&
+        Number.isFinite(liveSample.eMag)
+      ) {
+        const phiSign = liveSample.phi >= 0 ? '+' : '';
+        text = `${text} · φ = ${phiSign}${liveSample.phi.toFixed(2)} V · |E| = ${liveSample.eMag.toFixed(2)} V/cell`;
+      }
+    }
     if (targetDoc) {
       const statusBar = targetDoc.getElementById('status-bar');
       if (statusBar && statusBar.textContent !== text) {
         statusBar.textContent = text;
       }
-      const gridSizeText = `${this.session.scene.width}×${this.session.scene.height}`;
-      const topGridBadge = targetDoc.getElementById('top-grid-badge');
-      if (topGridBadge && topGridBadge.textContent !== gridSizeText) {
-        topGridBadge.textContent = gridSizeText;
-      }
-      const gridBadgeLabel = targetDoc.getElementById('grid-badge-label');
-      if (gridBadgeLabel && gridBadgeLabel.textContent !== gridSizeText) {
-        gridBadgeLabel.textContent = gridSizeText;
-      }
+      syncGridBadges(this.session, targetDoc);
     }
     return text;
   }
@@ -2565,6 +2648,12 @@ export async function initApp(): Promise<void> {
   session.buildEngine();
   let gpuEngine = await WebGPUEngine.create(device, session.state);
   let renderer = await CanvasRenderer.create(gpuEngine.state, canvasFormat);
+  let hoverSampler: GpuHoverSampler | null = await GpuHoverSampler.create(
+    gpuEngine.state,
+    () => {
+      framePacer.markOverlayDirty();
+    },
+  );
 
   // Oscilloscope state & controls: sync with DOM default
   const scopeAvgSelect = document.getElementById('scope-avg-select') as HTMLSelectElement | null;
@@ -2818,6 +2907,11 @@ export async function initApp(): Promise<void> {
     createEngineAndRenderer: async (newDevice, targetSession) => {
       const nextEngine = await WebGPUEngine.create(newDevice, targetSession.state);
       const nextRenderer = await CanvasRenderer.create(nextEngine.state, canvasFormat);
+      hoverSampler?.destroy();
+      const nextHoverSampler = await GpuHoverSampler.create(nextEngine.state, () => {
+        framePacer.markOverlayDirty();
+      });
+      hoverSampler = nextHoverSampler;
       return { engine: nextEngine, renderer: nextRenderer };
     },
     finalizeRecovery: (nextEngine, resolvedSession, fitCamera) => {
@@ -2873,12 +2967,17 @@ export async function initApp(): Promise<void> {
     simTime = 0;
     session.buildEngine();
     const previousEngine = gpuEngine;
+    const previousHoverSampler = hoverSampler;
     rebuildingEngines = true;
     try {
       const nextEngine = await WebGPUEngine.create(device, session.state);
       renderer.rebindState(nextEngine.state);
+      hoverSampler = await GpuHoverSampler.create(nextEngine.state, () => {
+        framePacer.markOverlayDirty();
+      });
       gpuEngine = nextEngine;
       previousEngine?.destroy();
+      previousHoverSampler?.destroy();
     } finally {
       rebuildingEngines = false;
     }
@@ -3320,22 +3419,7 @@ export async function initApp(): Promise<void> {
     if (stampSelect) {
       stampSelect.value = session.paintMode === 'stamp' ? session.selectedStamp : '';
     }
-    if (gridSizeSelect && gridSizeSelect.value !== 'custom') {
-      const dimKey = `${session.scene.width}x${session.scene.height}`;
-      const knownPresets = ['36x20', '70x40', '112x64', '140x80'];
-      if (knownPresets.includes(dimKey)) {
-        gridSizeSelect.value = dimKey;
-      }
-    }
-    const topGridBadge = document.getElementById('top-grid-badge');
-    const gridSizeText = `${session.scene.width}×${session.scene.height}`;
-    if (topGridBadge && topGridBadge.textContent !== gridSizeText) {
-      topGridBadge.textContent = gridSizeText;
-    }
-    const gridBadgeLabel = document.getElementById('grid-badge-label');
-    if (gridBadgeLabel && gridBadgeLabel.textContent !== gridSizeText) {
-      gridBadgeLabel.textContent = gridSizeText;
-    }
+    syncGridBadges(session, document);
 
     const btnUndo = document.getElementById('btn-undo') as HTMLButtonElement | null;
     const btnRedo = document.getElementById('btn-redo') as HTMLButtonElement | null;
@@ -3410,6 +3494,7 @@ export async function initApp(): Promise<void> {
     a.download = `electron-canvas-${session.preset.id}.json`;
     a.click();
     URL.revokeObjectURL(url);
+    showToast(formatSaveJsonToast(session.preset.id));
   }
 
   if (canvasDiffBadge && canvasDiffPopover) {
@@ -4471,6 +4556,8 @@ export async function initApp(): Promise<void> {
   let lastRenderedBoxX1: number | null = null;
   let lastRenderedBoxY1: number | null = null;
   let lastRenderedWireElbow: string | null = null;
+  let lastHoverPollCellI: number | null = null;
+  let lastHoverPollCellJ: number | null = null;
 
   function frame() {
     const nowMs = performance.now();
@@ -4502,6 +4589,7 @@ export async function initApp(): Promise<void> {
     }
 
     let submittedGpuWork = false;
+    let renderedSimView = false;
 
     if (
       session.running &&
@@ -4573,7 +4661,17 @@ export async function initApp(): Promise<void> {
         time: simTime,
         voltageKernelRadius: session.voltageKernelRadius,
         voltageMapMode: session.voltageMapMode,
+        zoomRel: camera.zoomRel(
+          computeSafeRect(
+            camera.viewportWidth,
+            camera.viewportHeight,
+            session.unlockAllControls && session.teacherDrawerOpen,
+          ),
+          session.scene.width,
+          session.scene.height,
+        ),
       });
+      renderedSimView = true;
       lastRenderedCamCenterX = camera.state.centerX;
       lastRenderedCamCenterY = camera.state.centerY;
       lastRenderedCamZoom = camera.state.zoom;
@@ -4604,6 +4702,29 @@ export async function initApp(): Promise<void> {
       wireElbow !== lastRenderedWireElbow
     ) {
       framePacer.markOverlayDirty();
+    }
+
+    const hoverPollCell = hoverWorldPos
+      ? { i: Math.floor(hoverWorldPos.x), j: Math.floor(hoverWorldPos.y) }
+      : null;
+    const hoverCellChanged =
+      (hoverPollCell?.i ?? null) !== lastHoverPollCellI ||
+      (hoverPollCell?.j ?? null) !== lastHoverPollCellJ;
+    if (
+      hoverSampler &&
+      !browserApp?.deviceLost &&
+      !rebuildingEngines &&
+      shouldPollHover({
+        hasHoverCell: hoverPollCell !== null,
+        hoverCellChanged,
+        renderedSimView,
+        running: session.running,
+        submittedGpuWork,
+      })
+    ) {
+      lastHoverPollCellI = hoverPollCell!.i;
+      lastHoverPollCellJ = hoverPollCell!.j;
+      hoverSampler.poll(hoverPollCell);
     }
 
     // Render Canvas 2D overlay (probes HUD, handles, badges, brush footprint)
@@ -4648,6 +4769,7 @@ export async function initApp(): Promise<void> {
       browserApp!.updateHoverStatusBar(
         hoverWorldPos ? { i: Math.floor(hoverWorldPos.x), j: Math.floor(hoverWorldPos.y) } : null,
         document,
+        hoverSampler ? hoverSampler.getCached() : null,
       );
       lastRenderedHoverX = hoverWorldPos?.x ?? null;
       lastRenderedHoverY = hoverWorldPos?.y ?? null;

@@ -15,7 +15,7 @@
   },
   "layers": 17,
   "probes": [],
-  "guidance": "Switch the voltage source on and watch the electric field wave race through the circuit at light speed (c = 5). As the field front arrives at each point along the straight horizontal wire, conduction electrons everywhere begin drifting smoothly from left (−) to right (+) simultaneously—without waiting for electrons behind them to push them forward, and without sloshing into transverse wall waves.",
+  "guidance": "Switch the voltage source on and watch the electromagnetic field wave establish a potential gradient across the circuit at light speed (c = 5). The E-field overlay shows the field in gaps, insulators, semiconductors, and surrounding space; the free-electron and current-density (J) overlays show the conduction response along the straight horizontal wire, where electrons everywhere begin drifting smoothly from left (−) to right (+) simultaneously—without waiting for electrons behind them to push them forward, and without sloshing into transverse wall waves.",
   "prediction": {
     "prompt": "When the battery is switched on, which electrons in the circuit start moving first?",
     "options": [
@@ -105,10 +105,10 @@
       "label": "2. Surface Charges Steer the Interior Field",
       "shortLabel": "2. Surface Charges",
       "cameraRect": {
-        "x0": 0,
-        "y0": 0,
-        "x1": 70,
-        "y1": 40
+        "x0": 2,
+        "y0": 17,
+        "x1": 68,
+        "y1": 30
       },
       "spotlightRect": {
         "x0": 15,
@@ -139,7 +139,7 @@
         {
           "id": "c2-surface",
           "title": "2. Surface Charges Steer the Interior Field",
-          "bodyHtml": "Applying <b>+8 V</b> establishes a spatial gradient of <b>Surface +/−</b> charges along the conductor boundaries at light speed (<code>c</code>), steering the interior electric field <b>E = −∇φ</b>.",
+          "bodyHtml": "Applying <b>+8 V</b> establishes a spatial gradient of <b>Surface +/−</b> charges along the conductor boundaries at light speed (<code>c</code>), setting up the potential slope <b>E = −∇φ</b> shown by E-field arrows in gaps, insulators, semiconductors, and surrounding space while electrons and <b>J</b> show the wire response.",
           "targetCell": {
             "x": 35,
             "y": 23
@@ -152,10 +152,10 @@
       "label": "3. Slow Electron Drift Inside a Fast Field",
       "shortLabel": "3. Slow Drift, Fast E",
       "cameraRect": {
-        "x0": 10,
-        "y0": 14,
-        "x1": 60,
-        "y1": 34
+        "x0": 2,
+        "y0": 17,
+        "x1": 68,
+        "y1": 30
       },
       "spotlightRect": null,
       "protectRects": [
@@ -182,7 +182,7 @@
         {
           "id": "c3-drift",
           "title": "3. Slow Electron Drift Inside a Fast Field",
-          "bodyHtml": "While electromagnetic energy (<b>Poynting S = E × B</b>) races through the field at speed <code>c</code>, individual electrons drift smoothly from <b>left (−) to right (+)</b> at a much slower drift speed <code>v<sub>d</sub></code>.",
+          "bodyHtml": "While electromagnetic energy (<b>Poynting S = E × B</b>) races through the field at speed <code>c</code>, <b>E</b> arrows show fields in gaps, insulators, semiconductors, and surrounding space while <b>J</b> streamlines and free electrons show the wire response: smooth drift from <b>left (−) to right (+)</b> at a much slower drift speed <code>v<sub>d</sub></code>.",
           "targetCell": {
             "x": 35,
             "y": 23
@@ -195,10 +195,10 @@
       "label": "4. Scaling Voltage & Reversing Polarity",
       "shortLabel": "4. Voltage & Polarity",
       "cameraRect": {
-        "x0": 0,
-        "y0": 0,
-        "x1": 70,
-        "y1": 40
+        "x0": 2,
+        "y0": 17,
+        "x1": 68,
+        "y1": 30
       },
       "spotlightRect": null,
       "sourceVoltage": -14,
@@ -217,7 +217,7 @@
         {
           "id": "c4-scale",
           "title": "4. Scaling Voltage & Reversing Polarity",
-          "bodyHtml": "Reversing the source polarity to <b>−14 V</b> flips the longitudinal field and reverses the drift current relative to the <b>Ghost Trace</b>, while the larger voltage magnitude boosts the reversed current well beyond the <b>+8 V</b> Step 3 magnitude.",
+          "bodyHtml": "Reversing the source polarity to <b>−14 V</b> flips the longitudinal field and reverses the drift current relative to the <b>Ghost Trace</b>, while the larger voltage magnitude boosts the reversed current well beyond the <b>+8 V</b> Step 3 magnitude; E-field arrows in the gaps and surrounding space show the reversed field while electrons and <b>J</b> show the wire response.",
           "targetCell": {
             "x": 35,
             "y": 23

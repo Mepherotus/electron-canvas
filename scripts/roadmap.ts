@@ -5,7 +5,7 @@
  * @scope Owns `ROADMAP_START_MARKER`, `ROADMAP_END_MARKER`, `ROADMAP_DOC_REL`, `README_REL`, `PUBLIC_RELEASES`, `MAX_README_MERMAID_BOXES`, `RoadmapResult`, `parseMilestoneTargets`, `normalizePublicStatus`, `escapeMermaidLabel`, `renderMermaidRoadmap`, `renderReadmeRoadmapBlock`, `injectReadmeRoadmap`, `renderRoadmapDoc`, `runRoadmap`, and `main`.
  * @anti-scope Must never import `child_process` or run `git`; must never emit internal phase IDs, `internal` phase rows, commit SHAs, or agent workflow metadata in public outputs; must never modify `docs/ladder/`.
  * @invariants
- * - WHEN `renderRoadmapDoc` or `renderReadmeRoadmapBlock` renders public output, THE generator SHALL include `internal` phases in aggregate progress counts only and SHALL populate feature rows and Mermaid nodes strictly from allowlisted `phase.roadmap` summaries with opaque sequential node IDs.
+ * - WHEN `renderRoadmapDoc` or `renderReadmeRoadmapBlock` renders public output, THE generator SHALL include `internal` phases in aggregate progress counts only, strip internal workflow tokens (including `DEBT-`/`FRIC-` IDs and agent/tool names) from `phase.roadmap` summaries, and populate feature rows and Mermaid nodes strictly from those redacted summaries with opaque sequential node IDs.
  * - WHEN `renderMermaidRoadmap` builds the overview diagram, THE generator SHALL emit valid `flowchart TD` syntax with `classDef done|in_progress|planned` and at most `maxBoxes` node boxes by folding tail `Planned` (then `In Progress`) nodes, throwing if the budget cannot be met.
  * - WHEN `parseMilestoneTargets` reads `docs/ladder/INDEX.md`, THE generator SHALL extract only columns 1 and 2 of the `| Milestone | Target` table and return an empty map if the table is absent.
  * - WHEN `escapeMermaidLabel` formats a label, THE generator SHALL collapse whitespace and strip Mermaid-breaking characters before truncating on a word boundary so the final length is at most `maxLen` including any trailing ellipsis.
@@ -46,6 +46,19 @@ function stripMdDecorations(raw: string): string {
 
 function releaseToMermaidId(release: string): string {
   return release.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+}
+
+const PUBLIC_TOKEN_REDACTION =
+  /\b(?:goldfish|elephant|worker|dsh|agy|claude|gemini|deepseek|argon|neon|carbon|helium|quota|budget|mutant|mutation|debt-\d+|fric-\d+|llvmpipe|dawn|rtx|flock|handoff|code-fit)\b|\.agent\/tmp|\/home\/|c:\\/gi;
+
+function redactPublicSummary(text: string): string {
+  return text
+    .replace(PUBLIC_TOKEN_REDACTION, '')
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([,.;:])/g, '$1')
+    .replace(/,\s*,/g, ',')
+    .replace(/^\s*,\s*|\s*,\s*$/g, '')
+    .trim();
 }
 
 function escapeTableCell(text: string): string {
@@ -207,7 +220,7 @@ export function renderMermaidRoadmap(
     const inProgress: string[] = [];
     const planned: string[] = [];
     for (const p of relPhases) {
-      const label = p.roadmap?.trim() ?? '';
+      const label = redactPublicSummary(p.roadmap?.trim() ?? '');
       const status = normalizePublicStatus(p.status);
       if (status === 'Done') doneLabels.push(label);
       else if (status === 'In Progress') inProgress.push(label);
@@ -416,7 +429,7 @@ export function renderRoadmapDoc(doc: LadderDocument): string {
     );
     for (const p of relPhases) {
       const status = normalizePublicStatus(p.status);
-      const summary = escapeTableCell(p.roadmap ?? '');
+      const summary = escapeTableCell(redactPublicSummary(p.roadmap ?? ''));
       sections.push(`| ${status} | ${summary} |`);
     }
   }

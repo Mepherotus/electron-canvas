@@ -257,10 +257,10 @@
       "label": "4. Interactive Bandgap Explorer",
       "shortLabel": "4. Bandgap Explorer",
       "cameraRect": {
-        "x0": 0,
-        "y0": 0,
-        "x1": 70,
-        "y1": 40
+        "x0": 4,
+        "y0": 21,
+        "x1": 66,
+        "y1": 32
       },
       "spotlightRect": null,
       "cellPatches": [

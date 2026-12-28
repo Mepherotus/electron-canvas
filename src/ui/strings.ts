@@ -260,7 +260,7 @@ export const UI_STRINGS: UIStrings = {
   tagline: 'Interactive atomic Particle-in-Cell semiconductor & circuit simulator',
 
   webgpuUnavailable:
-    'WebGPU is not available in your browser. Electron Canvas requires WebGPU to simulate and render physical atomic grids in real time. Please use a modern browser such as Google Chrome (113+), Microsoft Edge (113+), Apple Safari (18+), or Mozilla Firefox (with WebGPU enabled).',
+    'WebGPU is not available in your browser. Electron Canvas requires WebGPU to simulate and render physical atomic grids in real time. Please use a WebGPU-capable desktop/laptop browser: Chrome / Edge 113+, Safari 26+, or Firefox with WebGPU enabled.',
 
   liberties: [
     {
@@ -408,7 +408,7 @@ export const UI_STRINGS: UIStrings = {
     shareLink: 'Share Link',
     saveJson: 'Save JSON',
     loadJson: 'Load JSON',
-    copied: 'Link copied to clipboard!',
+    copied: 'Link copied to clipboard! (circuit, probe, step, and world configuration; re-seeded at t = 0, not mid-flight particle positions)',
     copyFailed: 'Failed to copy link to clipboard.',
     brushSize: 'Brush Size',
     fitCamera: 'Fit View',
@@ -476,11 +476,11 @@ export const UI_STRINGS: UIStrings = {
     },
     'btn-share': {
       title: 'Share Link',
-      body: 'Encode the current circuit layout, parameters, and probes into a shareable URL copied to your clipboard.',
+      body: 'Encode the current circuit, probe, step, and world configuration into a shareable #e= URL copied to your clipboard (re-seeded at t = 0, not mid-flight particle positions).',
     },
     'btn-save-json': {
       title: 'Save JSON',
-      body: 'Download the current circuit scene, parameters, and probe setup as a portable JSON file.',
+      body: 'Download the current circuit, probe, step, and world configuration as a portable electron-canvas-<preset>.json file (re-seeded at t = 0, not mid-flight particle positions).',
     },
     'btn-load-json': {
       title: 'Load JSON',
@@ -634,7 +634,7 @@ export const UI_STRINGS: UIStrings = {
     },
     'layer:electricField': {
       title: 'Electric Field (E) Layer',
-      body: 'Show or hide in-plane electric field arrows (E) that exert electrostatic forces on charges and propagate along wires.',
+      body: 'Show or hide in-plane electric field arrows (E) in gaps, insulators, semiconductors, and surrounding space; conductors are culled so electrons and current-density (J) streamlines show the wire response.',
     },
     'layer:magneticField': {
       title: 'Magnetic Field (Bz) Layer',
