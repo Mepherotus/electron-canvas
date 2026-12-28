@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/6C-mutants.json",
   "mutantsSha256": "83f95fc39d08cf66dddd2a8e2706e3da84346fcc72e652e4e60ce4bc42b00222",
-  "gitHead": "dc5381d22c91d530b8a6470192201ee831479931",
-  "updatedAt": "2026-12-28T03:29:59.324Z",
+  "gitHead": "e7be6e6d52f2705f09f33aec9416ffe239e31d48",
+  "updatedAt": "2026-12-28T06:58:15.795Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -97,7 +97,7 @@
       ]
     },
     "hardened": {
-      "timestamp": "2026-12-28T03:29:59.324Z",
+      "timestamp": "2026-12-28T06:58:15.795Z",
       "typecheckRan": true,
       "counts": {
         "total": 7,
@@ -115,7 +115,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: P-Well ion (31, 19): expected 3 to be 5 // Object.is equality | at tests/ui/experiments.test.ts:761:50 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 4416
+          "durationMs": 3676
         },
         {
           "id": "C2",
@@ -126,7 +126,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: gate oxide (28, 26): expected +0 to be 2 // Object.is equality | at tests/ui/experiments.test.ts:781:53 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 4368
+          "durationMs": 3551
         },
         {
           "id": "C3",
@@ -137,7 +137,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected [ { id: 'v-gs', …(6) }, …(2) ] to deeply equal [ { id: 'v-channel', …(6) }, …(2) ] | at tests/ui/experiments.test.ts:801:34 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 4574
+          "durationMs": 3663
         },
         {
           "id": "C4",
@@ -148,7 +148,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected [ +0, 2, 7, +0 ] to deeply equal [ +0, 2, 7, 7 ] | at tests/ui/experiments.test.ts:810:53 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 4326
+          "durationMs": 3776
         },
         {
           "id": "C5",
@@ -159,7 +159,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: mosfet core (31, 19): expected 3 to be 5 // Object.is equality | at tests/ui/painter.test.ts:590:55 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2025
+          "durationMs": 1798
         },
         {
           "id": "C6",
@@ -170,7 +170,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: mosfet core (28, 26): expected +0 to be 2 // Object.is equality | at tests/ui/painter.test.ts:590:55 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2146
+          "durationMs": 1730
         },
         {
           "id": "C7",
@@ -181,7 +181,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: stamped footprint (34, 16): expected 3 to be +0 // Object.is equality | at tests/ui/painter.test.ts:614:60 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2126
+          "durationMs": 1711
         }
       ]
     }

@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/6B-mutants.json",
   "mutantsSha256": "6ecaa106146aa5f64339e001b3d221b2196b55adf9bc8245dfe367d594eee885",
-  "gitHead": "dc5381d22c91d530b8a6470192201ee831479931",
-  "updatedAt": "2026-12-28T03:35:55.267Z",
+  "gitHead": "e7be6e6d52f2705f09f33aec9416ffe239e31d48",
+  "updatedAt": "2026-12-28T06:57:59.842Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -75,7 +75,7 @@
       ]
     },
     "hardened": {
-      "timestamp": "2026-12-28T03:35:55.267Z",
+      "timestamp": "2026-12-28T06:57:59.842Z",
       "typecheckRan": true,
       "counts": {
         "total": 5,
@@ -93,7 +93,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 'rho' to be 'potential' // Object.is equality | at tests/ui/storyboard.test.ts:251:36 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 5409
+          "durationMs": 6185
         },
         {
           "id": "B2",
@@ -104,7 +104,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 'potential' to be 'rho' // Object.is equality | at tests/ui/storyboard.test.ts:261:37 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 5440
+          "durationMs": 6507
         },
         {
           "id": "B3",
@@ -115,7 +115,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected { v: 2, …(5) } to be null | at tests/ui/share.test.ts:846:9 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2593
+          "durationMs": 3638
         },
         {
           "id": "B4",
@@ -126,7 +126,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 1.1 to be 0.02 // Object.is equality | at tests/ui/experiments.test.ts:552:88 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 3136
+          "durationMs": 4432
         },
         {
           "id": "B5",
@@ -137,7 +137,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected [ …(2) ] to deeply equal [ …(2) ] | at tests/ui/experiments.test.ts:653:31 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2814
+          "durationMs": 2741
         }
       ]
     }

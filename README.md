@@ -114,7 +114,7 @@ Which lessons currently meet their physics targets, and which are being fixed, i
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the full public milestone list. This summary is generated automatically from the ladder by `npm run roadmap` — do not edit between the markers by hand.
 
 <!-- roadmap:start -->
-Overall progress: **56 of 65 phases done** (32/39 user-facing features, 24/26 engineering & infrastructure) · Full details in [docs/ROADMAP.md](docs/ROADMAP.md).
+Overall progress: **57 of 65 phases done** (33/39 user-facing features, 24/26 engineering & infrastructure) · Full details in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ```mermaid
 flowchart TD
@@ -124,10 +124,9 @@ flowchart TD
   subgraph v2_0["v2.0 — Target: Shipped 2026-12-24 (estimate) · 27/27 done"]
     v2_0_done["Completed: 27 user-facing features"]:::done
   end
-  subgraph v2_1["v2.1 — Target: TBD (estimate) · 5/7 done"]
-    v2_1_done["Completed: 5 user-facing features"]:::done
-    v2_1_1["Canvas visual hierarchy polish for dopants, voltage…"]:::planned
-    v2_1_2["Mobile phone and tablet responsive layout with 48…"]:::planned
+  subgraph v2_1["v2.1 — Target: TBD (estimate) · 6/7 done"]
+    v2_1_done["Completed: 6 user-facing features"]:::done
+    v2_1_1["Mobile phone and tablet responsive layout with 48…"]:::planned
   end
   subgraph v2_2["v2.2 — Target: TBD (estimate) · 0/4 done"]
     v2_2_1["Scientific language calibration, PIC scaling table,…"]:::planned
@@ -146,7 +145,7 @@ flowchart TD
 | Milestone | Target (estimate) | Progress |
 | :--- | :--- | :--- |
 | v2.0 | Shipped 2026-12-24 | 27/27 done |
-| v2.1 | TBD | 5/7 done |
+| v2.1 | TBD | 6/7 done |
 | v2.2 | TBD | 0/4 done |
 | v3.0 | TBD | 0/1 done |
 <!-- roadmap:end -->

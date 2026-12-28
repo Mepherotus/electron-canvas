@@ -1017,3 +1017,33 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** Shared 4c/8t host background load (`loadavg` spike during `npm test` and the first Dawn run), not the 6C changes.
 - **Proposed fix:** `docs/logs/README.md` / `AGENTS.md` §1 → treat `npm test <= 44 s` as advisory whenever `loadavg` is elevated and cite the idle-host condition alongside any recorded wall time.
 - **Status:** duplicate of `2026-12-27 | PHYS-5 | minor | tests` & `2026-12-26 | SEC-1 | minor | environment` (`AGENTS.md` §1 already qualifies `npm test <= 44 s` as a 56-file `PERF-1` idle-host reference and instructs co-reporting `loadavg` when shared-host load elevates wall time with zero failing assertions)
+
+### 2026-12-28 | UX-2 | minor | stale-doc
+- **Agent:** worker · DeepSeek 4.1 Flash (dsh)
+- **Task:** Run `npm test` after implementing UX-2 visuals, hover telemetry, and DEBT-19 pre-convolution.
+- **Friction:** `tests/scripts/roadmap.test.ts` failed with `docs/ROADMAP.md redaction hit` because the `UX-2` `* **Roadmap:**` summary locked in commit `cda76fc` contained `DEBT-19`, which the roadmap redaction test forbids (`/\b(?:...|debt-\d+|...)\b|.../`); `npm run roadmap` regenerated the same token and `docs/ladder/` is CLI-only, so the generator emitted a forbidden internal ID into public output.
+- **Impact:** One red unit test before Commit 1 (~5 minutes of diagnosis); no product behavior changed.
+- **Workaround:** Added `redactPublicSummary` in `scripts/roadmap.ts` to strip internal workflow tokens (`DEBT-`/`FRIC-` IDs and agent/tool names) from all public roadmap summaries, regenerated `docs/ROADMAP.md`/`README.md`, and left `docs/ladder/` untouched.
+- **Suspected cause:** Phase metadata lock commit `cda76fc` wrote an internal debt ID into the public `* **Roadmap:**` field while the generator trusted summaries verbatim despite its "strictly redacted" contract.
+- **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md` / `scripts/ladder.ts` → validate that public `* **Roadmap:**` summaries contain no redaction-regex tokens at spec-lock time so the ladder never issues a public summary that fails `scripts/roadmap.ts` redaction.
+- **Status:** open
+
+### 2026-12-28 | UX-2 | minor | environment
+- **Agent:** worker · DeepSeek 4.1 Flash (dsh)
+- **Task:** Run the timed unit, Dawn GPU, and Intel CDP gates for UX-2 on the shared WSL2 host.
+- **Friction:** `npm test` passed `66` files / `1,317` tests in `51.57 s` wall (above the `<= 44 s` 56-file idle-host reference) at `loadavg 4.08`; `test:gpu:ci` passed `156` tests in `75.3 s <= 100 s` (`loadavg 3.75 -> 5.29`) and full `scripts/test-gpu.sh` passed `34` tests `260/260` in `225.1 s <= 240 s` (`loadavg 5.29 -> 6.25`) on the same loaded host. No assertion or exit code was red.
+- **Impact:** Timed headroom on the full Dawn suite shrank from the idle reference; no rerun was needed because every assertion and exit code was green.
+- **Workaround:** Recorded pre/post `loadavg` with every gate timing and kept the new renderer pixel tests at `120×80`..`360×360`.
+- **Suspected cause:** Shared 4c/8t host background load during the phase gates, not the UX-2 changes.
+- **Proposed fix:** `AGENTS.md` §1 / `.agent/tmp/phase-<ID>-handoff.md` → keep co-reporting `loadavg` for `npm test`/`test:gpu:ci`/`test-gpu.sh` timings on shared hosts and treat the idle-host `<= 44 s` reference as advisory when `loadavg > 2`.
+- **Status:** open
+
+### 2026-12-28 | UX-2 | none | other
+- **Agent:** worker · DeepSeek 4.1 Flash (dsh)
+- **Task:** Complete Phase UX-2 Canvas Visual Hierarchy, live GPU hover telemetry, DEBT-19 closure, mutation hardening, and closeout.
+- **Friction:** No additional friction at closeout beyond the two minor entries above.
+- **Impact:** None.
+- **Workaround:** Recorded every gate receipt in ladder notes and committed code/tests/lessons/docs in `e7be6e6` before mutation hardening.
+- **Suspected cause:** N/A.
+- **Proposed fix:** None.
+- **Status:** open

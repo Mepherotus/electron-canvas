@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/PHYS-4-mutants.json",
   "mutantsSha256": "e131e9e31369c5e69c53d91b98d0f63cdec1e6d958a5cb545f97f9ea206d8487",
-  "gitHead": "9191e20572e0bbdc4756fbad45767f0794e94b6e",
-  "updatedAt": "2026-12-26T20:04:33.563Z",
+  "gitHead": "e7be6e6d52f2705f09f33aec9416ffe239e31d48",
+  "updatedAt": "2026-12-28T07:04:32.685Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -108,7 +108,7 @@
       ]
     },
     "hardened": {
-      "timestamp": "2026-12-26T20:04:33.563Z",
+      "timestamp": "2026-12-28T07:04:32.685Z",
       "typecheckRan": true,
       "counts": {
         "total": 8,
@@ -125,8 +125,8 @@
           "diffHash": "01f916ddac4f",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 74 to be 116 // Object.is equality | at tests/gpu/renderer.test.ts:413:26 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:362:7",
-          "durationMs": 6927
+          "failingAssertion": "AssertionError: expected 74 to be 116 // Object.is equality | at tests/gpu/renderer.test.ts:482:26 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:431:7",
+          "durationMs": 4117
         },
         {
           "id": "D2",
@@ -136,8 +136,8 @@
           "diffHash": "4c936983a331",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 31 to be less than or equal to 6 | at tests/gpu/renderer.test.ts:496:33 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:446:7",
-          "durationMs": 7063
+          "failingAssertion": "AssertionError: expected 31 to be less than or equal to 6 | at tests/gpu/renderer.test.ts:565:33 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:515:7",
+          "durationMs": 3962
         },
         {
           "id": "D3",
@@ -147,8 +147,8 @@
           "diffHash": "3af0f3070d11",
           "status": "KILLED",
           "reason": "assertion_error",
-          "failingAssertion": "AssertionError: expected 4573 to be greater than 8231.4 | at tests/gpu/renderer.test.ts:595:31 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:506:7",
-          "durationMs": 5226
+          "failingAssertion": "AssertionError: expected 536 to be greater than 964.8000000000001 | at tests/gpu/renderer.test.ts:664:31 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:575:7",
+          "durationMs": 2907
         },
         {
           "id": "D4a",
@@ -159,7 +159,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.25 to be 2 // Object.is equality | at tests/ui/bandProfile.test.ts:149:44 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2493
+          "durationMs": 2426
         },
         {
           "id": "D4b",
@@ -170,7 +170,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 1.6774193548387097 to be +0 // Object.is equality | at tests/ui/bandProfile.test.ts:237:42 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2353
+          "durationMs": 2548
         },
         {
           "id": "D5",
@@ -181,7 +181,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/canvas-divergence.test.ts:445:50 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 22951
+          "durationMs": 23050
         },
         {
           "id": "D6",
@@ -192,7 +192,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected { displayVoltage: -14, …(2) } to deeply equal { displayVoltage: -8, …(2) } | at tests/ui/phys4-polarity.test.ts:74:21 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 3956
+          "durationMs": 3856
         },
         {
           "id": "D7",
@@ -203,7 +203,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: voltageRange {\"min\":-25,\"max\":15}: expected { v: 1, presetId: 'f8-pn-diode', …(4) } to be null | at tests/ui/share.test.ts:579:11 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2640
+          "durationMs": 2065
         }
       ]
     }

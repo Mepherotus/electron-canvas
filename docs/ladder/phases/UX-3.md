@@ -1,7 +1,7 @@
 ## Phase `UX-3`: Mobile Layout & Touch Targets (Visual Review)
 
 * **Phase ID:** `UX-3`
-* **Status:** BLOCKED (UX-2)
+* **Status:** READY
 * **Release:** v2.1
 * **Roadmap:** Mobile phone and tablet responsive layout with 48 px touch targets and touch gestures
 * **Depends On (Upstream):** `UX-1`, `7A`, `UX-2`
@@ -44,3 +44,4 @@
   * **[Handoff Note]:** Add to the visual review gate: at a 390 px viewport, for each #canvas-diff-badge state (Edited, Outdated copy, May be outdated), read getBoundingClientRect of every visible #top-bar control and assert no two overlap and none is clipped by #top-bar.
   * **[Handoff Note]:** UX-0 DONE (UI-UX-SPEC.md v3.0): 2A 3-tier tablet (769-1279 px, 1024x768 gate) and phone (<=768 px, 390x844 gate) contracts locked — #workspace-shell ID specificity fix (>=90% canvas width), 48 px #top-bar + overflow menu + non-squeezing diff badge (#experiment-select >=96 px), >=47.5 px getBoundingClientRect() touch targets (no ::after-only hacks), 1-line #mobile-step-bar, collapsible 2-row #scope-dock, and 5-tab #mobile-tab-bar with overflow-y:auto <=60vh sheets.
   * **[Handoff Note]:** UX-1 DONE (9d1b398): desktop CSS/shortLabel/bandProfile/overlay/probes/--audit-layout checks 1-8 landed; UX-3 owns 390x844 & 1024x768 breakpoints, #mobile-tab-bar 5-tab migration, 390px half of check 7, and --audit-layout checks 9-10.
+  * **[Handoff Note]:** UX-2 DONE: syncGridBadges updates #top-grid-badge/#grid-badge-label to 70x40/live dims; GpuHoverSampler populates live phi/|E| in #status-bar; 12 desktop cameraRects tightened with overlapsProtect=0.

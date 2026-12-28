@@ -1,0 +1,211 @@
+{
+  "schemaVersion": 2,
+  "runner": 3,
+  "mutantsSpec": "docs/audits/UX-2-mutants.json",
+  "mutantsSha256": "b4dbf4b3051a6f300fedbb8ce8f506997d21bbd77ee5c586affa0eff4c675fc0",
+  "gitHead": "e7be6e6d52f2705f09f33aec9416ffe239e31d48",
+  "updatedAt": "2026-12-28T06:52:01.015Z",
+  "srcTreeClean": true,
+  "stages": {
+    "baseline": {
+      "timestamp": "2026-12-28T06:51:25.436Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 8,
+        "KILLED": 8,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "U1",
+          "archetype": "debt19-voltage-prepass-dispatch",
+          "targetFile": "src/webgpu/renderer.ts",
+          "targetTest": "tests/gpu/renderer.test.ts",
+          "diffHash": "bb9ef88009c1",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0 to be greater than or equal to 60 | at tests/gpu/renderer.test.ts:483:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:431:7",
+          "durationMs": 3787
+        },
+        {
+          "id": "U2",
+          "archetype": "vacuum-potential-opacity-cap",
+          "targetFile": "src/webgpu/wgsl/renderShaders.ts",
+          "targetTest": "tests/gpu/renderer.test.ts",
+          "diffHash": "11d0e538ccb0",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 166 to be less than 76.45 | at tests/gpu/renderer.test.ts:1064:26 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:1011:7",
+          "durationMs": 3892
+        },
+        {
+          "id": "U3",
+          "archetype": "dopant-glyph-zoom-gate",
+          "targetFile": "src/webgpu/wgsl/renderShaders.ts",
+          "targetTest": "tests/gpu/renderer.test.ts",
+          "diffHash": "2096a7797af5",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: glyphDeltaSum: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/gpu/renderer.test.ts:1126:9 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14)",
+          "durationMs": 3577
+        },
+        {
+          "id": "U4",
+          "archetype": "efield-conductor-site-cull",
+          "targetFile": "src/webgpu/wgsl/renderShaders.ts",
+          "targetTest": "tests/gpu/renderer.test.ts",
+          "diffHash": "e3fa1d462a8d",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 252 to be +0 // Object.is equality | at tests/gpu/renderer.test.ts:1187:36 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:1136:7",
+          "durationMs": 3532
+        },
+        {
+          "id": "U5",
+          "archetype": "thermal-scaled-electron-tail-threshold",
+          "targetFile": "src/webgpu/wgsl/renderShaders.ts",
+          "targetTest": "tests/gpu/renderer.test.ts",
+          "diffHash": "1b1dd33a85b2",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: cyanWakeDeltaPixels: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/gpu/renderer.test.ts:337:7 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14)",
+          "durationMs": 3567
+        },
+        {
+          "id": "U6",
+          "archetype": "hover-telemetry-cell-center-coords",
+          "targetFile": "src/webgpu/hoverTelemetry.ts",
+          "targetTest": "tests/gpu/hover-telemetry.test.ts",
+          "diffHash": "d64f03b0b447",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 8.25 to be less than 0.0001 | at tests/gpu/hover-telemetry.test.ts:95:47 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/hover-telemetry.test.ts:73:5",
+          "durationMs": 3173
+        },
+        {
+          "id": "U7",
+          "archetype": "live-hover-status-bar-formatting",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux2-hierarchy.test.ts",
+          "diffHash": "7204f7457be1",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 'Grid 70×40 · Cell (35, 26) · Silicon' to match /^Grid 70×40 · Cell \\(35, 26\\) · …/cell$ | at tests/ui/ux2-hierarchy.test.ts:77:22 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2034
+        },
+        {
+          "id": "U8",
+          "archetype": "sync-grid-badges-dynamic-dims",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux2-hierarchy.test.ts",
+          "diffHash": "d7580b6f15aa",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected '64×36' to be '70×40' // Object.is equality | at tests/ui/ux2-hierarchy.test.ts:141:42 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1871
+        }
+      ]
+    },
+    "hardened": {
+      "timestamp": "2026-12-28T06:52:01.015Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 8,
+        "KILLED": 8,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "U1",
+          "archetype": "debt19-voltage-prepass-dispatch",
+          "targetFile": "src/webgpu/renderer.ts",
+          "targetTest": "tests/gpu/renderer.test.ts",
+          "diffHash": "bb9ef88009c1",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 0 to be greater than or equal to 60 | at tests/gpu/renderer.test.ts:483:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:431:7",
+          "durationMs": 3614
+        },
+        {
+          "id": "U2",
+          "archetype": "vacuum-potential-opacity-cap",
+          "targetFile": "src/webgpu/wgsl/renderShaders.ts",
+          "targetTest": "tests/gpu/renderer.test.ts",
+          "diffHash": "11d0e538ccb0",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 166 to be less than 76.45 | at tests/gpu/renderer.test.ts:1064:26 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:1011:7",
+          "durationMs": 3572
+        },
+        {
+          "id": "U3",
+          "archetype": "dopant-glyph-zoom-gate",
+          "targetFile": "src/webgpu/wgsl/renderShaders.ts",
+          "targetTest": "tests/gpu/renderer.test.ts",
+          "diffHash": "2096a7797af5",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: glyphDeltaSum: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/gpu/renderer.test.ts:1126:9 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14)",
+          "durationMs": 3581
+        },
+        {
+          "id": "U4",
+          "archetype": "efield-conductor-site-cull",
+          "targetFile": "src/webgpu/wgsl/renderShaders.ts",
+          "targetTest": "tests/gpu/renderer.test.ts",
+          "diffHash": "e3fa1d462a8d",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 252 to be +0 // Object.is equality | at tests/gpu/renderer.test.ts:1187:36 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:1136:7",
+          "durationMs": 3568
+        },
+        {
+          "id": "U5",
+          "archetype": "thermal-scaled-electron-tail-threshold",
+          "targetFile": "src/webgpu/wgsl/renderShaders.ts",
+          "targetTest": "tests/gpu/renderer.test.ts",
+          "diffHash": "1b1dd33a85b2",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: cyanWakeDeltaPixels: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/gpu/renderer.test.ts:337:7 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14)",
+          "durationMs": 3753
+        },
+        {
+          "id": "U6",
+          "archetype": "hover-telemetry-cell-center-coords",
+          "targetFile": "src/webgpu/hoverTelemetry.ts",
+          "targetTest": "tests/gpu/hover-telemetry.test.ts",
+          "diffHash": "d64f03b0b447",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 8.25 to be less than 0.0001 | at tests/gpu/hover-telemetry.test.ts:95:47 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/hover-telemetry.test.ts:73:5",
+          "durationMs": 3306
+        },
+        {
+          "id": "U7",
+          "archetype": "live-hover-status-bar-formatting",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux2-hierarchy.test.ts",
+          "diffHash": "7204f7457be1",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 'Grid 70×40 · Cell (35, 26) · Silicon' to match /^Grid 70×40 · Cell \\(35, 26\\) · …/cell$ | at tests/ui/ux2-hierarchy.test.ts:77:22 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2047
+        },
+        {
+          "id": "U8",
+          "archetype": "sync-grid-badges-dynamic-dims",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux2-hierarchy.test.ts",
+          "diffHash": "d7580b6f15aa",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected '64×36' to be '70×40' // Object.is equality | at tests/ui/ux2-hierarchy.test.ts:141:42 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 1911
+        }
+      ]
+    }
+  }
+}
