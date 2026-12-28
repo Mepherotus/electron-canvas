@@ -1,10 +1,10 @@
 /**
  * @module tests/long/helpers/lessonContractsCollect.ts — Browser-safe atomic GPU replay collector and pure summarizer for `tests/long/lesson-contracts.test.ts` and `tests/gpu/lesson-contracts-collect.test.ts`.
- * @scope Owns `SEEDS`, `WARM_STEPS`, `L02_INDUCTIVE_WARM_STEPS`, `DEFAULT_PRESET_WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `L05_CORE_BOX`, `L04_DC_STEP1_WARM_STEPS`, `L04_DC_STEP1_WINDOW_STEPS`, `L04_DC_STEPS_PER_FRAME`, `L04_AC_STEP3_WARM_FRAMES`, `L04_AC_STEP3_WINDOW_FRAMES`, `L04_AC_STEPS_PER_FRAME`, `L04_MID_AMMETER`, `L04_DC_MATRIX_CONDITIONS`, `RC_AC_WARM_STEPS`, `RC_AC_LOW_FREQ_WINDOW_STEPS`, `RC_AC_HIGH_FREQ_WINDOW_STEPS`, `RC_AC_LOW_FREQ_STEPS_PER_FRAME`, `RC_AC_HIGH_FREQ_STEPS_PER_FRAME`, `RC_DC_STEPS_PER_FRAME`, `RC_DC_WARM_FRAMES`, `RC_DC_BLOCK_FRAMES`, `RC_DC_BLOCK_STEPS`, `RC_DC_COST_STEPS`, `RC_TAU63_TARGET`, `RC_FEASIBILITY_OPTIONS`, `MOSFET_70X40_OPTIONS`, `TIER1_ZERO_BIAS_SCENE_IDS`, `CANONICAL_BILATERAL_WORLD`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `L03NeckScalingContractSummary`, `L04DcConditionSummary`, `L04MatrixConditionSummary`, `L04AcStep3Summary`, `L04MatrixSummary`, `RcAcSummary`, `RcDcSummary`, `RcFeasibilitySummary`, `Tier1ZeroBiasEquilibriumSummary`, `Tier1BilateralOhmicSummary`, `L07ExtrinsicDopingSummary`, `L08SteadyDcSummary`, `F3EnergyThroughFieldSummary`, `L02PoyntingSmoothnessSummary`, `L07StoryboardGaussSummary`, `L12StoryboardContractSummary`, `L13StoryboardContractSummary`, `Tier1BondsV14JobSummary`, `Tier1BondsF4Summary`, `Tier1BondsF7Summary`, `Tier1RelationsF1Summary`, `Tier1RelationsF2Summary`, `Tier1RelationsF3Summary`, `SessionF2Polarity20VSummary`, `Tier1ConservationF63Summary`, `L10MosfetSummary`, `Mosfet70x40WindowSummary`, `Mosfet70x40Summary`, `MetalTempSweepSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `meanRhoSites`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `advanceDcSteps`, `countActiveInsulatorSlots`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runL04DcCondition`, `runL04AcStep3`, `buildMosfet70x40Planar8IonScene`, `runRcAcJob`, `runRcDcJob`, `stepDrained`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
+ * @scope Owns `SEEDS`, `WARM_STEPS`, `L02_INDUCTIVE_WARM_STEPS`, `DEFAULT_PRESET_WARM_STEPS`, `WINDOW_STEPS`, `ZERO_BIAS_WINDOW_STEPS`, `PSU_WAVE_WARM_STEPS`, `PSU_WAVE_WINDOW_STEPS`, `STEPS_PER_FRAME`, `PSU_WAVE_SNAPSHOT_STEP_WEIGHT`, `EDGE_SNAPSHOT_STEP_WEIGHT`, `BOUNDED_VOLTMETER_LABELS`, `EDGE_DENSITY_PRESET_IDS`, `L05_CORE_BOX`, `L04_DC_STEP1_WARM_STEPS`, `L04_DC_STEP1_WINDOW_STEPS`, `L04_DC_STEPS_PER_FRAME`, `L04_AC_STEP3_WARM_FRAMES`, `L04_AC_STEP3_WINDOW_FRAMES`, `L04_AC_STEPS_PER_FRAME`, `L04_MID_AMMETER`, `L04_DC_MATRIX_CONDITIONS`, `RC_AC_WARM_STEPS`, `RC_AC_LOW_FREQ_WINDOW_STEPS`, `RC_AC_HIGH_FREQ_WINDOW_STEPS`, `RC_AC_LOW_FREQ_STEPS_PER_FRAME`, `RC_AC_HIGH_FREQ_STEPS_PER_FRAME`, `RC_DC_STEPS_PER_FRAME`, `RC_DC_WARM_FRAMES`, `RC_DC_BLOCK_FRAMES`, `RC_DC_BLOCK_STEPS`, `RC_DC_COST_STEPS`, `RC_TAU63_TARGET`, `RC_FEASIBILITY_OPTIONS`, `MOSFET_70X40_OPTIONS`, `TIER1_ZERO_BIAS_SCENE_IDS`, `CANONICAL_BILATERAL_WORLD`, `ChannelContractSummary`, `EdgeDensityContractSummary`, `StepContractSummary`, `InductorTransientSummary`, `SiliconTempSweepSummary`, `PsuWaveBlockSummary`, `PsuWaveSeedSummary`, `PsuWaveContractSummary`, `ZeroBiasContractSummary`, `L03NeckScalingContractSummary`, `L04DcConditionSummary`, `L04MatrixConditionSummary`, `L04AcStep3Summary`, `L04MatrixSummary`, `RcAcSummary`, `RcDcSummary`, `RcFeasibilitySummary`, `Tier1ZeroBiasEquilibriumSummary`, `Tier1BilateralOhmicSummary`, `L07ExtrinsicDopingSummary`, `L08SteadyDcSummary`, `F3EnergyThroughFieldSummary`, `L02PoyntingSmoothnessSummary`, `L07StoryboardGaussSummary`, `L12StoryboardContractSummary`, `L13StoryboardContractSummary`, `Tier1BondsV14JobSummary`, `Tier1BondsF4Summary`, `Tier1BondsF7Summary`, `Tier1RelationsF1Summary`, `Tier1RelationsF2Summary`, `Tier1RelationsF3Summary`, `SessionF2Polarity20VSummary`, `Tier1ConservationF63Summary`, `L10MosfetSummary`, `Mosfet70x40WindowSummary`, `Mosfet70x40Summary`, `MetalTempSweepSummary`, `LessonContractsArtifact`, `PlannedStep`, `CollectLessonContractsOptions`, `ContractJob`, `ContractJobResult`, `SummarizeLessonContractsMeta`, `mean`, `sampleSd`, `sampleFano`, `meanRhoSites`, `planPresetSteps`, `planContractJobs`, `orderJobsLongestFirst`, `advanceDcSteps`, `runFifoProbeWindow`, `countActiveInsulatorSlots`, `runSingleReplay`, `runSandboxSmoke`, `runInductorTransientSeed`, `runPsuWaveSeed`, `runZeroBiasSeed`, `runL04DcCondition`, `runL04AcStep3`, `buildMosfet70x40Planar8IonScene`, `runRcAcJob`, `runRcDcJob`, `stepDrained`, `runContractJob`, `summarizeLessonContracts`, and `collectLessonContracts`.
  * @anti-scope Must never import `node:*`, `fs`, `path`, `vitest`, the `webgpu` package, or `tests/gpu/helpers/device.ts`, and must never reference `process`.
  * @invariants
- * - THE collector SHALL decompose every requested preset replay and optional sweep into deterministic atomic `(task, seed)` `ContractJob` entries via `planContractJobs` (126 default jobs, including the 13 relocated RTX job kinds `f3EnergyThroughField`, `l02PoyntingSmoothness`, `l07StoryboardGauss`, `l12StoryboardContract`, `l13StoryboardContract`, `tier1BondsV14`, `tier1BondsF4`, `tier1BondsF7`, `tier1RelationsF1`, `tier1RelationsF2`, `tier1RelationsF3`, `sessionF2Polarity20V`, `tier1ConservationF63` defaulting to `opts.presetIds === undefined` and explicitly disabled in `RC_FEASIBILITY_OPTIONS`, `L04_MATRIX_OPTIONS`, and `gpuOpts`; with `siliconTempSweep` derived from `f7-silicon-temperature` preset step 0/2 windows instead of standalone jobs), sort non-mutating copies via `orderJobsLongestFirst`, execute individual jobs sequentially on a `GPUDevice` via `runContractJob` with `resetMaterialsToDefault()` cleanup, and aggregate `ContractJobResult` entries in canonical preset/step/seed order via pure `summarizeLessonContracts`.
- * - THE collector SHALL bound voltmeter labels `V_bar`, `V_wire`, `V_cap`, `V_diode`, `V_silicon`, `V_in`, and `V_out` under the `1.15x` source-voltage rule, and export `countActiveInsulatorSlots(ctrl, snap)` returning `{ totalSlots, freedSlots }` over active `Insulator` bond slots with `l04FreedSlotCount` delegating to it.
+ * - THE collector SHALL decompose every requested preset replay and optional sweep into deterministic atomic `(task, seed)` `ContractJob` entries via `planContractJobs` (123 default jobs, including the 13 relocated RTX job kinds `f3EnergyThroughField`, `l02PoyntingSmoothness`, `l07StoryboardGauss`, `l12StoryboardContract`, `l13StoryboardContract`, `tier1BondsV14`, `tier1BondsF4`, `tier1BondsF7`, `tier1RelationsF1`, `tier1RelationsF2`, `tier1RelationsF3`, `sessionF2Polarity20V`, `tier1ConservationF63` defaulting to `opts.presetIds === undefined` and explicitly disabled in `RC_FEASIBILITY_OPTIONS`, `L04_MATRIX_OPTIONS`, and `gpuOpts`; with `siliconTempSweep` derived from `f7-silicon-temperature` preset step 0/2 windows instead of standalone jobs), sort non-mutating copies via `orderJobsLongestFirst`, execute individual jobs sequentially on a `GPUDevice` via `runContractJob` with `resetMaterialsToDefault()` cleanup, and aggregate `ContractJobResult` entries in canonical preset/step/seed order via pure `summarizeLessonContracts`.
+ * - THE collector SHALL bound voltmeter labels `V_bar`, `V_wire`, `V_cap`, `V_diode`, `V_silicon`, `V_channel`, `V_in`, and `V_out` under the `1.15x` source-voltage rule (never `V_gs`), and export `countActiveInsulatorSlots(ctrl, snap)` returning `{ totalSlots, freedSlots }` over active `Insulator` bond slots with `l04FreedSlotCount` delegating to it.
  * - THE collector SHALL replay every requested preset across every requested seed using per-preset `presetWarmSteps[preset.id] ?? warm` warmup steps (`DEFAULT_PRESET_WARM_STEPS` setting `f2-field-before-flow` to `L02_INDUCTIVE_WARM_STEPS = 800` and `f7b-extrinsic-doping` to `800` when `opts.warm` is omitted) and `window` averaging steps through `SimulationController` and `replayLessonSteps`, collecting `edges` on Tier 2 presets (`f2-field-before-flow`, `f1-wide-vs-narrow`, `f4-capacitor`) when `includeEdgeDensity` is enabled.
  * - THE collector SHALL plan and emit non-`null` `siliconTempSweep` (derived from `f7-silicon-temperature:0`/`:2` `I_silicon` windows), `inductorTransient`, `psuWaveContract`, `zeroBiasContract`, and `l03NeckScaling` summaries only when their boolean options are enabled and their preset is in `presetIds` (even for empty `seeds`), setting the corresponding artifact field to `null` otherwise; `meanRhoSites` SHALL integrate a full-bar `rho` node region with a cell-aligned trapezoidal weight sum (`wSum = 364` on `13x7` at `dx = 0.5`).
  * - WHEN `runInductorTransientSeed` runs `f5-inductor` at `stepsPerFrame = 16`, THE collector SHALL step `75` closed frames then `60` open frames, reducing signed 15-frame window means (`steadyClosedI`, `steadyClosedVSwitch`, `openTailI`), `L05_CORE_BOX` flux magnitudes (`phiClosed`, `phiOpen`), and `minSignedVCoil` over the open frames.
@@ -14,11 +14,12 @@
  * - WHEN any relocated `PERF-1` job advances multi-step loops on Dawn, THE collector SHALL use `stepDrained` or `advanceDcSteps` in `<= 100`-step drained chunks and await `onSubmittedWorkDone` after each chunk.
  * - WHEN `l08SteadyDc` measures `f8-pn-diode`, THE collector SHALL keep `1,600`-step DC warmup + `1,000`-step window means and additionally record per-seed `fwdFreeInVacuum`, `revFreeInVacuum`, `fwdNetCrossings`, and `revNetCrossings` for the 3-seed `Decision 1A` contract.
  * - WHEN `tier1BondsV14` measures MADM on seeds `1..3`, THE collector SHALL keep `0..2,000`-step closed-box conservation, then measure the equilibrium current over `8,000` post-warmup steps with cross-face bound polarization subtracted via `madmCrossFaceBoundPolarization`.
- * - WHEN the bilateral Ohmic, `L07`, `L08` and `L10` jobs run, THE collector SHALL use explicit canonical regimes, batched DC warmups, host-nucleus-rest-site material classification, and 3-seed ensemble means for their contract thresholds.
+ * - WHEN the bilateral Ohmic, `L07`, `L08` and `L10` jobs run, THE collector SHALL use explicit canonical regimes, batched DC warmups, host-nucleus-rest-site material classification, and 3-seed ensemble means for their contract thresholds, with opt-in `l10Mosfet` (`includeL10Mosfet` default `false`, `estimatedCostSteps` `5_600`) delegating to `runMosfet70x40SteadySeed` (`1_600` warm + `1_200` window steps at `0.0 V` and `+7.0 V`).
+ * - WHEN `runZeroBiasSeed`, `runMosfet70x40Window`, `runL08SteadyDcSeed`, or `runL03NeckScalingSeed` measures pure-DC window frames, THE collector SHALL batch `probeResults` reads through the shared `25`-frame (`100`-step) FIFO `COPY_DST | MAP_READ` staging helper `runFifoProbeWindow` (unmapped and destroyed in `finally`) and remain `Object.is` bit-identical to per-frame `stepFrameSettled()`.
  * - WHEN `includeRcFeasibility` is enabled, THE collector SHALL append exactly `12` `rcAc` jobs (2 scenes x 2 frequencies x 3 seeds, `estimatedCostSteps` `17,600` at `f <= 0.01` and `4,800` otherwise) and `6` `rcDc` jobs (2 scenes x 3 seeds, `estimatedCostSteps` `16,000`) last, run them through the locked `rcFilterScenes` builders under `DEFAULT_WORLD`, compute single-tone DFT fundamental amplitudes/gains plus `Vpp_raw`, `40`-instant LP `f = 0.005` `snap.phi` gauge relative difference, DC `tau63`/`fc`/`V_out(DC)`/`sagPct`/`iInExact`/`condCrossPerStep`/`freedSlots`, and expose the aggregate as `rcFeasibility` (`null` when disabled).
- * - WHEN `includeMosfet70x40` is enabled (default `false`), THE collector SHALL append exactly `3` `mosfet70x40Steady` jobs (`estimatedCostSteps` `5_600`, `1_600` warm + `1_200` window steps at `0.0 V` and `+7.0 V` from fresh neutral starts) and `3` `mosfet70x40Sequential` jobs (`estimatedCostSteps` `8_800`, `1_600` warm + `600` window steps per step at `0.0, +2.0, +7.0, +7.0 V` on one controller) across seeds `1..3` last, keeping default `planContractJobs()` at `126` jobs and `RC_FEASIBILITY_OPTIONS` at `18` jobs, and expose `mosfet70x40` (`null` when disabled).
- * - WHEN a `mosfet70x40` job measures a window, THE collector SHALL replay `buildMosfet70x40Planar8IonScene` (`70x40`, `CANONICAL_LESSON_WORLD`, `DEFAULT_MATERIALS`, `V_DS = +6.0 V`) through `SimulationSession`/`SimulationController` (`stepsPerFrame = 4`) with `V_channel (26, 24) -> (44, 24)`, `V_gs (10, 21) -> (35, 28.5)`, `I_DS` (`i-ds`, `(51, 25) -> (51, 21)`), `iCh` (`ch-35`, `(35, 23) -> (35, 25)`), and mid-oxide counters `ox-lo` at `y = 25.125` and `ox-hi` at `y = 26.9375`, sampling `channelFreeMean` over `startSnap` plus `(f + 1) % 25 === 0` snapshots and taking `Math.max` of `freeOx`, `freedOx`, and `semiInOxOrGate` over start, mid-window, and end snapshots.
- * - THE collector SHALL align bound-carrier companion indicators with the DEBT-18 half-plane partition: `insulatorHostedCount` keeps `y >= 7.125`, `l04BoundRightCount` keeps `x > 35`, `rcHpBoundRightCount` keeps `x > 48`, and the `mosfet70x40` oxide counters keep `y >= 25.125` and `y >= 26.9375`.
+ * - WHEN `includeMosfet70x40` is enabled (default `false`), THE collector SHALL append exactly `3` `mosfet70x40Steady` jobs (`estimatedCostSteps` `5_600`, `1_600` warm + `1_200` window steps at `0.0 V` and `+7.0 V` from fresh neutral starts) and `3` `mosfet70x40Sequential` jobs (`estimatedCostSteps` `8_800`, `1_600` warm + `600` window steps per step at `0.0, +2.0, +7.0, +7.0 V` on one controller) across seeds `1..3` last, replaying the shipped `f9-mosfet-transistor` 4-step storyboard via `applyLessonStep(stepIdx, null, null, true)` and `ctrl.session.getGateVoltage()`, keeping default `planContractJobs()` at `123` jobs (`includeL10Mosfet` defaults to `false`; opt-in `true` appends `3` `l10Mosfet` jobs) and `RC_FEASIBILITY_OPTIONS` at `18` jobs, and expose `mosfet70x40` (`null` when disabled).
+ * - WHEN a `mosfet70x40` job measures a window, THE collector SHALL replay the shipped `f9-mosfet-transistor` preset (`70x40` `G0_planar_8ion`, `CANONICAL_LESSON_WORLD`, `DEFAULT_MATERIALS`, `V_DS = +6.0 V`) through `SimulationSession`/`SimulationController` (`stepsPerFrame = 4`) after assigning `scene.seed`, `scene.source`, probes, and re-initializing `session.state = buildSimState(session.scene, session.world)`, with `V_channel (26, 24) -> (44, 24)`, `V_gs (10, 21) -> (35, 28.5)`, `I_DS` (`i-ds`, `(51, 25) -> (51, 21)`), `iCh` (`ch-35`, `(35, 23) -> (35, 25)`), and mid-oxide counters `ox-lo` at `y = 25.125` and `ox-hi` at `y = 26.9375`, sampling `channelFreeMean` over `startSnap` plus `(base + count) % 25 === 0` FIFO batch-end snapshots and taking `Math.max` of `freeOx`, `freedOx`, and `semiInOxOrGate` over start, mid-window, and end snapshots.
+ * - THE collector SHALL align bound-carrier companion indicators with the DEBT-18 half-plane partition: `l04BoundRightCount` keeps `x > 35`, `rcHpBoundRightCount` keeps `x > 48`, and the `mosfet70x40` oxide counters keep `y >= 25.125` and `y >= 26.9375`.
  * - THE collector SHALL populate `adapter` and `adapterInfo` (`vendor`, `architecture`, `description`) from `device.adapterInfo` and any caller-supplied `adapterInfo` fallback.
  * @see ../../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  * @see ../../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
@@ -55,6 +56,7 @@ import {
 import { advanceClock, buildSimState, type SimState } from '../../../src/sim/simState.js';
 import {
   STAGE1_EXPERIMENTS,
+  buildF9MosfetScene,
   getExperimentById,
   type ExperimentPreset,
 } from '../../../src/ui/experiments.js';
@@ -71,6 +73,7 @@ import {
 } from '../../../src/webgpu/evaluators.js';
 import { WebGPUEngine } from '../../../src/webgpu/engine.js';
 import {
+  PROBE_RESULTS_SIZE,
   hasActiveAcElectrode,
   unpackElectrons,
   unpackNuclei,
@@ -134,29 +137,9 @@ export function sampleFano(values: readonly number[]): number {
 
 export const SEEDS = [1, 2, 3] as const;
 
-/** Builds the locked `G0_planar_8ion` 70x40 N-MOSFET scene (`V_DS = +6.0 V`). */
+/** Delegates to the shipped `f9-mosfet-transistor` locked `G0_planar_8ion` 70x40 N-MOSFET builder. */
 export function buildMosfet70x40Planar8IonScene(seed: number, vDs = 6.0): Scene {
-  const scene = createScene(70, 40, seed);
-  paintRect(scene, 24, 19, 30, 21, MaterialCode.Vacuum);
-  paintRect(scene, 40, 19, 46, 21, MaterialCode.Vacuum);
-  paintRect(scene, 6, 17, 14, 25, MaterialCode.ContactMinus);
-  paintRect(scene, 14, 17, 24, 25, MaterialCode.Metal);
-  paintRect(scene, 24, 17, 35, 19, MaterialCode.Metal);
-  paintRect(scene, 30, 19, 40, 23, MaterialCode.Silicon);
-  for (const j of [19, 21]) {
-    for (const i of [31, 34, 37, 39]) {
-      scene.materials[j * scene.width + i] = MaterialCode.Acceptor;
-    }
-  }
-  paintRect(scene, 24, 21, 30, 25, MaterialCode.Donor);
-  paintRect(scene, 40, 21, 46, 25, MaterialCode.Donor);
-  paintRect(scene, 30, 23, 40, 25, MaterialCode.Silicon);
-  paintRect(scene, 46, 21, 56, 25, MaterialCode.Metal);
-  paintRect(scene, 56, 17, 64, 25, MaterialCode.ContactPlus);
-  paintRect(scene, 28, 25, 42, 27, MaterialCode.Insulator);
-  paintRect(scene, 29, 27, 41, 30, MaterialCode.ContactPlus);
-  scene.source = { voltage: vDs, on: true };
-  return scene;
+  return buildF9MosfetScene(seed, vDs);
 }
 
 const MOSFET_70X40_PROBES: readonly Probe[] = [
@@ -188,6 +171,7 @@ export const BOUNDED_VOLTMETER_LABELS = new Set([
   'V_cap',
   'V_diode',
   'V_silicon',
+  'V_channel',
   'V_in',
   'V_out',
 ]);
@@ -1656,27 +1640,54 @@ export async function runZeroBiasSeed(
   try {
     await controller.rebuildEngines(device);
     session.running = true;
-    const windows = await replayLessonSteps(controller, {
-      lastStep: 0,
-      warm: warmSteps,
-      window: windowSteps,
-      afterApply: () => {
-        if (!session.probes.some((p) => p.id === 'I')) {
-          session.probes.push({
-            id: 'I',
-            type: 'ammeter',
-            label: 'I',
-            x0: 35,
-            y0: 20,
-            x1: 35,
-            y1: 26,
-          });
-          controller.syncGpuProbes();
+    const spf = Math.max(1, session.stepsPerFrame);
+    const toFrames = (steps: number): number => Math.ceil(Math.max(0, steps) / spf);
+    const warmFrames = toFrames(warmSteps);
+    const windowFrames = toFrames(windowSteps);
+    await controller.applyLessonStep(0);
+    if (session.sceneDirtyForRebuild) {
+      await controller.rebuildEngines(device);
+      session.running = true;
+    }
+    if (!session.probes.some((p) => p.id === 'I')) {
+      session.probes.push({
+        id: 'I',
+        type: 'ammeter',
+        label: 'I',
+        x0: 35,
+        y0: 20,
+        x1: 35,
+        y1: 26,
+      });
+      controller.syncGpuProbes();
+    }
+    if (warmFrames > 0) {
+      await controller.stepFrameSettled();
+      const remainingWarmSteps = (warmFrames - 1) * spf;
+      if (remainingWarmSteps > 0) {
+        await advanceDcSteps(controller, remainingWarmSteps, 100);
+      }
+    } else {
+      controller.syncGpuParams();
+    }
+    if (!controller.gpuEngine) throw new Error('runZeroBiasSeed requires an active GPU engine');
+    const probeIdx = session.probes.findIndex((p) => p.label === 'I');
+    let rawSum = 0;
+    await runFifoProbeWindow(
+      controller,
+      windowFrames,
+      'zero-bias-fifo-staging',
+      (mapped, _base, count) => {
+        for (let b = 0; b < count; b++) {
+          rawSum += new Float32Array(
+            mapped,
+            b * PROBE_RESULTS_SIZE,
+            PROBE_RESULTS_SIZE / 4,
+          )[probeIdx * 4]!;
         }
       },
-    });
-    const ch = windows[0]?.channels.find((c) => c.label === 'I');
-    return ch ? ch.raw : Number.NaN;
+    );
+    return rawSum / Math.max(1, windowFrames);
   } finally {
     controller.gpuEngine?.destroy();
     resetMaterialsToDefault();
@@ -1749,7 +1760,7 @@ function resolveCollectorConfig(opts: CollectLessonContractsOptions = {}): Resol
     includeTier1BilateralOhmic: opts.includeTier1BilateralOhmic ?? true,
     includeL07ExtrinsicDoping: opts.includeL07ExtrinsicDoping ?? true,
     includeL08SteadyDc: opts.includeL08SteadyDc ?? true,
-    includeL10Mosfet: opts.includeL10Mosfet ?? true,
+    includeL10Mosfet: opts.includeL10Mosfet ?? false,
     includeMetalTempSweep: opts.includeMetalTempSweep ?? true,
     includeRcFeasibility: opts.includeRcFeasibility ?? false,
     includeF3EnergyThroughField:
@@ -1995,7 +2006,7 @@ export function planContractJobs(opts: CollectLessonContractsOptions = {}): Cont
     for (let seedIndex = 0; seedIndex < cfg.seeds.length; seedIndex++) {
       jobs.push({
         jobIndex: jobs.length,
-        estimatedCostSteps: 2_000,
+        estimatedCostSteps: 5_600,
         kind: 'l10Mosfet',
         seed: cfg.seeds[seedIndex]!,
         seedIndex,
@@ -2264,18 +2275,26 @@ export async function runL03NeckScalingSeed(
       ctrl.session.running = true;
       const wideIdx = ctrl.session.probes.findIndex((p) => p.label === 'I_wide');
       const vIdx = ctrl.session.probes.findIndex((p) => p.label === 'V_neck');
-      const pWide = ctrl.session.probes[wideIdx]!;
-      const pV = ctrl.session.probes[vIdx]!;
-      for (let f = 0; f < 100; f++) {
-        await ctrl.stepFrameSettled();
-      }
+      await ctrl.stepFrameSettled();
+      await advanceDcSteps(ctrl, 396, 100);
       let sumI = 0;
       let sumV = 0;
-      for (let f = 0; f < 350; f++) {
-        const diag = await ctrl.stepFrameSettled();
-        sumI += evaluateProbe(pWide, ctrl.state, diag, wideIdx);
-        sumV += evaluateProbe(pV, ctrl.state, diag, vIdx);
-      }
+      await runFifoProbeWindow(
+        ctrl,
+        350,
+        'l03-neck-fifo-staging',
+        (mapped, _base, count) => {
+          for (let b = 0; b < count; b++) {
+            const frameProbes = new Float32Array(
+              mapped,
+              b * PROBE_RESULTS_SIZE,
+              PROBE_RESULTS_SIZE / 4,
+            );
+            sumI += frameProbes[wideIdx * 4]!;
+            sumV += frameProbes[vIdx * 4]!;
+          }
+        },
+      );
       return { i: Math.abs(sumI / 350), dV: Math.abs(sumV / 350) };
     } finally {
       if (ctrl.gpuEngine) {
@@ -2627,6 +2646,60 @@ export async function advanceDcSteps(
   }
 }
 
+/**
+ * Steps `windowFrames` whole frames in `25`-frame FIFO batches, copying each
+ * frame's `probeResults` vector into one `COPY_DST | MAP_READ` staging buffer
+ * and reporting every batch's mapped range before unmapping. Probe reads stay
+ * `Object.is` bit-identical to per-frame `stepFrameSettled()` without per-frame
+ * `mapAsync` stalls; `afterBatch` runs after the staging buffer is unmapped.
+ */
+export async function runFifoProbeWindow(
+  ctrl: SimulationController,
+  windowFrames: number,
+  stagingLabel: string,
+  onBatch: (mapped: ArrayBuffer, baseFrame: number, count: number) => void,
+  afterBatch?: (baseFrame: number, count: number) => Promise<void>,
+): Promise<void> {
+  const engine = ctrl.gpuEngine;
+  if (!engine) throw new Error('runFifoProbeWindow requires an active GPU engine');
+  const spf = Math.max(1, ctrl.session.stepsPerFrame);
+  const dt = ctrl.state.world.dt;
+  const device = engine.state.device;
+  const staging = device.createBuffer({
+    label: stagingLabel,
+    size: 25 * PROBE_RESULTS_SIZE,
+    usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+  });
+  try {
+    for (let base = 0; base < windowFrames; base += 25) {
+      const count = Math.min(25, windowFrames - base);
+      for (let b = 0; b < count; b++) {
+        engine.step(spf);
+        advanceClock(ctrl.state, spf);
+        ctrl.simTime += spf * dt;
+        const enc = device.createCommandEncoder();
+        enc.copyBufferToBuffer(
+          engine.state.buffers.probeResults,
+          0,
+          staging,
+          b * PROBE_RESULTS_SIZE,
+          PROBE_RESULTS_SIZE,
+        );
+        device.queue.submit([enc.finish()]);
+      }
+      await staging.mapAsync(GPUMapMode.READ);
+      try {
+        onBatch(staging.getMappedRange(), base, count);
+      } finally {
+        staging.unmap();
+      }
+      if (afterBatch) await afterBatch(base, count);
+    }
+  } finally {
+    staging.destroy();
+  }
+}
+
 function leftHalfActiveCharge(snap: GpuSnap): number {
   let charge = 0;
   for (let i = 0; i < snap.electrons.bound.length; i++) {
@@ -2677,52 +2750,6 @@ function hostMaterialOfSlot(
   const hostSite = state.nuclei.site[spotA];
   if (hostSite === undefined) return undefined;
   return state.scene.materials[hostSite];
-}
-
-function oxideRegionCounts(
-  state: SimulationController['state'],
-  snap: GpuSnap,
-): { freeOx: number; freedOx: number; semiInOxOrGate: number } {
-  const width = state.scene.width;
-  let freeOx = 0;
-  let freedOx = 0;
-  let semiInOxOrGate = 0;
-  for (let i = 0; i < snap.electrons.bound.length; i++) {
-    const x = snap.electrons.x[i]!;
-    const y = snap.electrons.y[i]!;
-    const bound = snap.electrons.bound[i]!;
-    if (bound === ElectronBoundState.Free) {
-      if (x >= 10 && x < 22 && y >= 7 && y < 9) freeOx++;
-      continue;
-    }
-    if (bound !== ElectronBoundState.Bound || y >= 9.0) continue;
-    const hostMat = hostMaterialOfSlot(state, snap.electrons.slot[i]!);
-    if (hostMat !== MaterialCode.Insulator) semiInOxOrGate++;
-  }
-  const bones = state.bonds;
-  for (let sp = 0; sp < bones.spotCount; sp++) {
-    const hostSite = state.nuclei.site[bones.spotA[sp]!]!;
-    const si = hostSite % width;
-    const sj = Math.floor(hostSite / width);
-    if (si < 10 || si >= 22 || sj < 7 || sj >= 9) continue;
-    if (state.scene.materials[sj * width + si] !== MaterialCode.Insulator) continue;
-    const capacity = bones.spotCapacity?.[sp] ?? 0;
-    for (let sub = 0; sub < capacity; sub++) {
-      if (snap.slotOccupant[2 * sp + sub]! < 0) freedOx++;
-    }
-  }
-  return { freeOx, freedOx, semiInOxOrGate };
-}
-
-/** Bound electrons whose host slot is oxide, with no x clip, above the `y = 7.125` counter. */
-function insulatorHostedCount(state: SimulationController['state'], snap: GpuSnap): number {
-  let count = 0;
-  for (let i = 0; i < snap.electrons.bound.length; i++) {
-    if (snap.electrons.bound[i] !== ElectronBoundState.Bound) continue;
-    if (snap.electrons.y[i]! < 7.125) continue;
-    if (hostMaterialOfSlot(state, snap.electrons.slot[i]!) === MaterialCode.Insulator) count++;
-  }
-  return count;
 }
 
 async function runTier1ZeroBiasEquilibriumSeed(
@@ -3025,10 +3052,20 @@ async function runL08SteadyDcSeed(
       const windowFrames = Math.ceil(1_000 / spf);
       const start = await ctrl.gpuEngine!.readSnapshot();
       let sum = 0;
-      for (let f = 0; f < windowFrames; f++) {
-        const diag = await ctrl.stepFrameSettled();
-        sum += evaluateProbe(probe, ctrl.state, diag, idx);
-      }
+      await runFifoProbeWindow(
+        ctrl,
+        windowFrames,
+        'l08-steady-dc-fifo-staging',
+        (mapped, _base, count) => {
+          for (let b = 0; b < count; b++) {
+            sum += new Float32Array(
+              mapped,
+              b * PROBE_RESULTS_SIZE,
+              PROBE_RESULTS_SIZE / 4,
+            )[idx * 4]!;
+          }
+        },
+      );
       const end = await ctrl.gpuEngine!.readSnapshot();
       return {
         meanI: sum / Math.max(1, windowFrames),
@@ -3063,91 +3100,19 @@ async function runL10MosfetSeed(
   semiInOxOrGate: number;
   netOxRate: number;
 }> {
-  const run = async (
-    vgs: number,
-  ): Promise<{
-    iDs: number;
-    freeOx: number;
-    freedOx: number;
-    semiInOxOrGate: number;
-    netOxRate: number;
-  }> => {
-    const session = new SimulationSession('f9-mosfet-transistor');
-    session.scene.seed = seed;
-    session.scene.source = { voltage: 2.5, on: true };
-    session.lastGateVoltage = vgs;
-    session.stepsPerFrame = 4;
-    session.probes.push({
-      id: 'c-ox-7125',
-      type: 'ammeter',
-      label: 'I_ox7125',
-      x0: 0,
-      y0: 7.125,
-      x1: 32,
-      y1: 7.125,
-    });
-    const ctrl = new SimulationController({ session });
-    try {
-      await ctrl.rebuildEngines(device);
-      ctrl.session.stepsPerFrame = 4;
-      ctrl.session.running = true;
-      ctrl.setSource(2.5, true);
-      ctrl.setGateVoltage(vgs);
-      const engine = ctrl.gpuEngine!;
-      const probeIdx = ctrl.session.probes.findIndex((p) => p.label === 'I_drain');
-      const ammeterIndex = ctrl.session.probes
-        .filter((p) => p.type === 'ammeter')
-        .findIndex((p) => p.id === 'c-ox-7125');
-      const spf = Math.max(1, ctrl.session.stepsPerFrame);
-      const windowFrames = Math.ceil(600 / spf);
-      const dt = ctrl.state.world.dt;
-      await advanceDcSteps(ctrl, 400);
-      const startSnap = await engine.readSnapshot();
-      const countStart = startSnap.counters[ammeterIndex]!;
-      const dInsStart = insulatorHostedCount(ctrl.state, startSnap);
-      let sumI = 0;
-      let freeOx = 0;
-      let freedOx = 0;
-      let semiInOxOrGate = 0;
-      for (let f = 0; f < windowFrames; f++) {
-        const diag = await ctrl.stepFrameSettled();
-        sumI += evaluateProbe(ctrl.session.probes[probeIdx]!, ctrl.state, diag, probeIdx);
-        if (f % 5 === 0) {
-          const snap = await engine.readSnapshot();
-          const counts = oxideRegionCounts(ctrl.state, snap);
-          freeOx = Math.max(freeOx, counts.freeOx);
-          freedOx = Math.max(freedOx, counts.freedOx);
-          semiInOxOrGate = Math.max(semiInOxOrGate, counts.semiInOxOrGate);
-        }
-      }
-      const endSnap = await engine.readSnapshot();
-      const countEnd = endSnap.counters[ammeterIndex]!;
-      const dInsEnd = insulatorHostedCount(ctrl.state, endSnap);
-      const netOxRate =
-        Math.abs(countEnd - countStart - (dInsEnd - dInsStart)) /
-        (Math.max(1, windowFrames) * spf * dt);
-      return {
-        iDs: sumI / Math.max(1, windowFrames),
-        freeOx,
-        freedOx,
-        semiInOxOrGate,
-        netOxRate,
-      };
-    } finally {
-      ctrl.gpuEngine?.destroy();
-      resetMaterialsToDefault();
-    }
-  };
-
-  const off = await run(0);
-  const on = await run(7.5);
+  const { off, on } = await runMosfet70x40SteadySeed(seed, device);
   return {
-    iDsOff: off.iDs,
-    iDsOn: on.iDs,
+    iDsOff: off.iDsProbe,
+    iDsOn: on.iDsProbe,
     freeOx: Math.max(off.freeOx, on.freeOx),
     freedOx: Math.max(off.freedOx, on.freedOx),
     semiInOxOrGate: Math.max(off.semiInOxOrGate, on.semiInOxOrGate),
-    netOxRate: Math.max(off.netOxRate, on.netOxRate),
+    netOxRate: Math.max(
+      off.iGate25125,
+      off.iGate269375,
+      on.iGate25125,
+      on.iGate269375,
+    ),
   };
 }
 
@@ -3232,12 +3197,13 @@ function mosfet70x40OxideCounts(
 
 function makeMosfet70x40Session(seed: number, vDs: number): SimulationSession {
   const session = new SimulationSession('f9-mosfet-transistor');
-  session.scene = buildMosfet70x40Planar8IonScene(seed, vDs);
-  session.world = resolveWorldSettings({ ...DEFAULT_WORLD, ...CANONICAL_LESSON_WORLD });
+  session.scene.seed = seed;
+  session.scene.source = { voltage: vDs, on: true };
   session.probes = MOSFET_70X40_PROBES.map((probe) => ({ ...probe }));
   session.lastGateVoltage = 0.0;
   session.stepsPerFrame = 4;
   session.running = false;
+  session.state = buildSimState(session.scene, session.world);
   return session;
 }
 
@@ -3288,21 +3254,34 @@ async function runMosfet70x40Window(
   let sumIDs = 0;
   let sumVChannel = 0;
   let sumVGs = 0;
-  for (let f = 0; f < windowFrames; f++) {
-    const diag = await ctrl.stepFrameSettled();
-    sumIDs += evaluateProbe(probes[iDsProbeIdx]!, ctrl.state, diag, iDsProbeIdx);
-    sumVChannel += evaluateProbe(probes[vChannelIdx]!, ctrl.state, diag, vChannelIdx);
-    sumVGs += evaluateProbe(probes[vGsIdx]!, ctrl.state, diag, vGsIdx);
-    if ((f + 1) % 25 === 0) {
-      const snap = await engine.readSnapshot();
-      channelFreeSum += countFreeElectronsInRect(snap, 30, 40, 23, 25);
-      channelFreeSamples++;
-      const counts = mosfet70x40OxideCounts(ctrl.state, snap);
-      freeOx = Math.max(freeOx, counts.freeOx);
-      freedOx = Math.max(freedOx, counts.freedOx);
-      semiInOxOrGate = Math.max(semiInOxOrGate, counts.semiInOxOrGate);
-    }
-  }
+  await runFifoProbeWindow(
+    ctrl,
+    windowFrames,
+    'mosfet70x40-fifo-staging',
+    (mapped, _base, count) => {
+      for (let b = 0; b < count; b++) {
+        const frameProbes = new Float32Array(
+          mapped,
+          b * PROBE_RESULTS_SIZE,
+          PROBE_RESULTS_SIZE / 4,
+        );
+        sumIDs += frameProbes[iDsProbeIdx * 4]!;
+        sumVChannel += frameProbes[vChannelIdx * 4]!;
+        sumVGs += frameProbes[vGsIdx * 4]!;
+      }
+    },
+    async (base, count) => {
+      if ((base + count) % 25 === 0) {
+        const snap = await engine.readSnapshot();
+        channelFreeSum += countFreeElectronsInRect(snap, 30, 40, 23, 25);
+        channelFreeSamples++;
+        const counts = mosfet70x40OxideCounts(ctrl.state, snap);
+        freeOx = Math.max(freeOx, counts.freeOx);
+        freedOx = Math.max(freedOx, counts.freedOx);
+        semiInOxOrGate = Math.max(semiInOxOrGate, counts.semiInOxOrGate);
+      }
+    },
+  );
 
   const endSnap = await engine.readSnapshot();
   const endCounts = mosfet70x40OxideCounts(ctrl.state, endSnap);
@@ -3371,8 +3350,11 @@ async function runMosfet70x40SequentialSeed(
   try {
     await ctrl.rebuildEngines(device);
     const steps: Mosfet70x40WindowSummary[] = [];
-    for (const vgs of [0.0, 2.0, 7.0, 7.0]) {
-      steps.push(await runMosfet70x40Window(ctrl, vgs, 1_600, 600));
+    for (let stepIdx = 0; stepIdx < 4; stepIdx++) {
+      await ctrl.applyLessonStep(stepIdx, null, null, true);
+      steps.push(
+        await runMosfet70x40Window(ctrl, ctrl.session.getGateVoltage(), 1_600, 600),
+      );
     }
     return { steps };
   } finally {

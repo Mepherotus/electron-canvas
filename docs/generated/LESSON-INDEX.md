@@ -16,7 +16,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 | `f7-silicon-temperature` | 7. Intrinsic Silicon & Temperature (Thermistor) | 70×40 | 4 | 6 | 0.25, 0.45, 0.65 | 0.6 | in sync |
 | `f7b-extrinsic-doping` | 8. N-Type vs. P-Type Doping (Majority Carriers) | 70×40 | 4 | 6, 0 | 0.25 | 0.6 | in sync |
 | `f8-pn-diode` | 9. PN Junction & Diode (Depletion & Rectification) | 70×40 | 4 | 0, 13, -6 | — | 0.6 | in sync |
-| `f9-mosfet-transistor` | 10. Field-Effect Transistor (N-Channel MOSFET) | 32×20 | 0 | — | — | 0.6 | in sync |
+| `f9-mosfet-transistor` | 10. Field-Effect Transistor (N-Channel MOSFET) | 70×40 | 4 | 6 | — | 0.6 | in sync |
 | `f10-rc-lowpass` | 11. RC Low-Pass Filter | 112×64 | 4 | 8 | — | 0.6 | in sync |
 | `f11-rc-highpass` | 12. RC High-Pass Filter & Edge Detector | 112×64 | 4 | 8, -8 | — | 0.6 | in sync |
 | `sandbox-editor` | 13. Open Sandbox Editor (Teacher / Authoring Mode) | 70×40 | 0 | — | — | 0.6 | in sync |
@@ -196,12 +196,21 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 ## Lesson `f9-mosfet-transistor` — 10. Field-Effect Transistor (N-Channel MOSFET)
 
 - Subtitle: Gate electrostatic field creates an electron inversion channel to control Source–Drain current
-- Scene: 32×20, preset source 2 V (on), field boundary `absorbing`, switch closed
-- Materials: Insulator 24, Silicon 20, Donor 50, Acceptor 40, Contact 30, ContactMinus 10
-- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`, `pumpRate=2`
+- Scene: 70×40, preset source 6 V (on), field boundary `absorbing`, switch closed
+- Materials: Metal 142, Insulator 28, Silicon 52, Donor 48, Acceptor 8, Contact 100, ContactMinus 64
+- World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`
 - Visible brushes: silicon, donor, acceptor, insulator, metal, contactPlus, contactMinus, eraser, psu; probes editable: yes
-- Default probes: ammeter `I_drain` (24, 8) → (24, 14); voltmeter `V_gs` (5, 11) → (15, 5)
-- Prediction: What happens when Gate Voltage (VG) is raised to +4.0 V while the Gate electrode is separated from the semiconductor by an insulator?
+- Default probes: voltmeter `V_channel` (26, 24) → (44, 24); voltmeter `V_gs` (10, 21) → (35, 28.5); ammeter `I_DS` (51, 25) → (51, 21)
+- Prediction: What happens when Gate Voltage (V_GS) is raised to +7.0 V across the 2-cell Insulator gate oxide?
+
+### Storyboard of `f9-mosfet-transistor`
+
+| # | Label | V | T | Gate | Switch | Warmup | Dock | Material overrides | Electrode overrides | Cell patches | Prediction |
+| ---: | :--- | ---: | ---: | ---: | :--- | ---: | :--- | :--- | :--- | :--- | :--- |
+| 1 | 1. Normally-Off Blocking State (V_GS = 0 V) | 6 | — | 0 | — | — | band yt | — | — | — | — |
+| 2 | 2. Capacitive Field & Hole Depletion Beneath the Oxide (V_GS = +2.0 V) | 6 | — | 2 | — | — | scope yt | — | — | — | — |
+| 3 | 3. Surface Inversion & Channel Conduction (V_GS = +7.0 V) | 6 | — | 7 | — | — | scope yt | — | — | — | — |
+| 4 | 4. MOSFET I-V Output Characteristics | 6 | — | 7 | — | — | scope xy | — | — | — | yes |
 
 ## Lesson `f10-rc-lowpass` — 11. RC Low-Pass Filter
 

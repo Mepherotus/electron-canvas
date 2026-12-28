@@ -625,6 +625,7 @@ describe('cdp-visual-check: --audit-layout checks and JSON output', () => {
       'f2-field-before-flow': 'a1b2c3d4',
       'f4-capacitor': 'a1b2c3d5',
       'f8-pn-diode': 'a1b2c3d6',
+      'f9-mosfet-transistor': 'a1b2c3d9',
       'f10-rc-lowpass': 'a1b2c3d7',
       'f11-rc-highpass': 'a1b2c3d8',
     };

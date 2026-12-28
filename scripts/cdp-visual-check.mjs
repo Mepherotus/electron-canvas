@@ -37,6 +37,7 @@ export const DEFAULT_AUDIT_PRESETS = Object.freeze([
   'f2-field-before-flow',
   'f4-capacitor',
   'f8-pn-diode',
+  'f9-mosfet-transistor',
   'f10-rc-lowpass',
   'f11-rc-highpass',
 ]);
@@ -47,6 +48,7 @@ export const AUDIT_LAYOUT_VIEWPORTS = Object.freeze([
 const AUDIT_CALLOUT_PRESETS = Object.freeze([
   'f4-capacitor',
   'f8-pn-diode',
+  'f9-mosfet-transistor',
   'f10-rc-lowpass',
   'f11-rc-highpass',
 ]);

@@ -541,8 +541,14 @@ describe('Phase 5E: Storyboard Player, Callout Placement Scorer, Keyframe Record
     expect(shouldShowPredictionCard(session, false)).toBe(false);
   });
 
-  it('keeps callouts free of protectRects across all 16 steps of L04/L08/L12/L13 at 1920x1080 and step 0 at 1280x720', () => {
-    const ids = ['f4-capacitor', 'f8-pn-diode', 'f10-rc-lowpass', 'f11-rc-highpass'] as const;
+  it('keeps callouts free of protectRects across all 20 steps of L04/L08/L10/L12/L13 at 1920x1080 and step 0 at 1280x720', () => {
+    const ids = [
+      'f4-capacitor',
+      'f8-pn-diode',
+      'f9-mosfet-transistor',
+      'f10-rc-lowpass',
+      'f11-rc-highpass',
+    ] as const;
     const checkViewport = (vw: number, vh: number, onlyStep0: boolean) => {
       const safe = computeSafeRect(vw, vh, false);
       for (const id of ids) {

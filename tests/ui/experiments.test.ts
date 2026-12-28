@@ -1,16 +1,22 @@
 /**
- * @module tests/ui/experiments.test.ts — Stage-1 classroom preset metadata, progressive-disclosure UI profiles, stability, probe geometry, and Block B (`L06`–`L08`) plus Block D (`L12`–`L13`) storyboard contracts.
- * @scope Covers the 14 `STAGE1_EXPERIMENTS` presets, scene builders, default probes, Phase 6B structural oracles for B4 (`L06` step 3 `bindingEnergy = 0.02 eV`) and B5 (`L07` inclusive stride-2 `cellPatches`, 18 Donors >= 1 cell clear of Metal, `x = 28/42` Metal), and Phase 6D D5/D6 RC override and locked geometry oracles.
+ * @module tests/ui/experiments.test.ts — Stage-1 classroom preset metadata, progressive-disclosure UI profiles, stability, probe geometry, and Block B (`L06`–`L08`), Block C (`L10`), plus Block D (`L12`–`L13`) storyboard contracts.
+ * @scope Covers the 14 `STAGE1_EXPERIMENTS` presets, scene builders, default probes, Phase 6B structural oracles for B4 (`L06` step 3 `bindingEnergy = 0.02 eV`) and B5 (`L07` inclusive stride-2 `cellPatches`, 18 Donors >= 1 cell clear of Metal, `x = 28/42` Metal), Phase 6C `L10` `70x40` `G0_planar_8ion` geometry/probes/storyboard oracles (`C1`–`C4`), and Phase 6D D5/D6 RC override and locked geometry oracles.
  * @anti-scope Must never launch a browser or Dawn GPU; dynamic GPU contracts live in `tests/gpu/lessons-tier2.test.ts` and `tests/long/lesson-contracts.test.ts`.
  * @invariants
  * - THE experiments tests SHALL verify `L06` steps `0..2` omit Silicon `bindingEnergy` overrides (`2.70 eV`) and step `3` sets `0.02 eV` at `T = 0.25 eV`.
  * - THE experiments tests SHALL verify `L07` steps `1..3` use inclusive `x1 = 41` stride-2 patches producing `18` Donor sites at even `(x, y)` clear of Metal `x = 28/42`, and that `L08` sets `voltageMapMode: 'rho'` only on steps `0` and `3`.
+ * - THE experiments tests SHALL verify `L10` (`f9-mosfet-transistor`) builds the locked `70x40` `G0_planar_8ion` scene (`8` sparse `Acceptor` ions, `Vacuum` flanks, `2`-cell `Insulator` gate oxide, insulated Gate, no `pumpRate` override), orders default probes `[V_channel, V_gs, I_DS]`, and pins `V_DS = [6, 6, 6, 6]`, `V_GS = [0, 2, 7, 7]`, `activeDockTab = ['band', 'scope', 'scope', 'scope']`, `scopeMode = ['yt', 'yt', 'yt', 'xy']`, and `showPrediction = [false, false, false, true]`.
  * - THE experiments tests SHALL verify Block D `f10-rc-lowpass` steps `1..3` and `f11-rc-highpass` steps `2..3` carry anti-phase (`|Δphase| = 180 deg`) zero-DC `acAmp = 4.0` AC overrides and `buildScene()` yields `96`/`140` pure Insulator sites with `V_bd >= 2.5 * 8.0` (D5/D6).
  * - THE experiments tests SHALL verify `f8-pn-diode.uiProfile.voltageRange` is `{ min: -8, max: 15 }` and its guidance and Step 4 callout direct sweeping `+13 V` to `-8 V` while observing `Charge rho`, `Band`, `W_dep`, `🔓 Teacher`, and Zener breakdown alongside `'⚡ PSU'`.
  * @see ../../src/ui/experiments.ts
  */
 import { describe, it, expect } from 'vitest';
-import { checkStability, DEFAULT_WORLD, resolveWorldSettings } from '../../src/sim/world.js';
+import {
+  CANONICAL_LESSON_WORLD,
+  checkStability,
+  DEFAULT_WORLD,
+  resolveWorldSettings,
+} from '../../src/sim/world.js';
 import { MaterialCode } from '../../src/sim/scene.js';
 import { DEFAULT_MATERIALS } from '../../src/sim/materials.js';
 import { applyPatchMaterials } from '../../src/sim/morph.js';
@@ -22,6 +28,7 @@ import {
 import {
   STAGE1_EXPERIMENTS,
   getExperimentById,
+  buildF9MosfetScene,
   buildRcAcOverrides,
   buildRcDcOverrides,
   rcBreakdownVoltage,
@@ -178,7 +185,7 @@ describe('Stage-1 Classroom Experiments', () => {
     expect(f9.uiProfile.visibleBrushes).toContain('insulator');
     expect(f9.uiProfile.visibleBrushes).toContain('silicon');
     expect(f9.uiProfile.allowProbes).toBe(true);
-    expect(f9.defaultProbes).toHaveLength(2);
+    expect(f9.defaultProbes).toHaveLength(3);
 
     // 11. RC Low-Pass Filter: psu/insulator/eraser brushes, probes allowed
     const f10 = getExperimentById('f10-rc-lowpass');
@@ -724,14 +731,62 @@ describe('Stage-1 Classroom Experiments', () => {
     }
   });
 
-  it('builds f9-mosfet-transistor scene and discovers 3 electrodes with insulated Gate', () => {
+  it('builds the locked 70x40 G0_planar_8ion L10 MOSFET scene, probes, and 4-step storyboard', () => {
     const preset = getExperimentById('f9-mosfet-transistor');
     const scene = preset.buildScene();
-    expect(scene.width).toBe(32);
-    expect(scene.height).toBe(20);
-    expect(scene.source.voltage).toBe(2.0);
+    expect(scene.width).toBe(70);
+    expect(scene.height).toBe(40);
+    expect(scene.source.voltage).toBe(6.0);
     expect(scene.source.on).toBe(true);
     expect(preset.defaultGateVoltage).toBe(0.0);
+    expect(preset.worldOverrides).toEqual({ ...CANONICAL_LESSON_WORLD });
+    expect('pumpRate' in (preset.worldOverrides ?? {})).toBe(false);
+    expect(Array.from(scene.materials)).toEqual(
+      Array.from(buildF9MosfetScene(1, 6.0).materials),
+    );
+
+    const at = (x: number, y: number) => scene.materials[y * scene.width + x];
+    // 8 sparse Acceptor ions at [31, 34, 37, 39] x [19, 21], planar P-Well [30, 40) x [19, 23)
+    const expectedAcceptor = new Set<number>();
+    for (const j of [19, 21]) {
+      for (const i of [31, 34, 37, 39]) {
+        expectedAcceptor.add(j * scene.width + i);
+      }
+    }
+    let acceptorCount = 0;
+    for (let y = 19; y < 23; y++) {
+      for (let x = 30; x < 40; x++) {
+        const mat = at(x, y);
+        if (expectedAcceptor.has(y * scene.width + x)) {
+          expect(mat, `P-Well ion (${x}, ${y})`).toBe(MaterialCode.Acceptor);
+          acceptorCount++;
+        } else {
+          expect(mat, `P-Well host (${x}, ${y})`).toBe(MaterialCode.Silicon);
+        }
+      }
+    }
+    expect(acceptorCount).toBe(8);
+    // Vacuum isolation flanks [24, 30) x [19, 21) and [40, 46) x [19, 21)
+    for (let y = 19; y < 21; y++) {
+      for (let x = 24; x < 30; x++) {
+        expect(at(x, y), `left flank (${x}, ${y})`).toBe(MaterialCode.Vacuum);
+      }
+      for (let x = 40; x < 46; x++) {
+        expect(at(x, y), `right flank (${x}, ${y})`).toBe(MaterialCode.Vacuum);
+      }
+    }
+    // 2-cell Insulator gate oxide [28, 42) x [25, 27) and insulated Gate [29, 41) x [27, 30)
+    for (let y = 25; y < 27; y++) {
+      for (let x = 28; x < 42; x++) {
+        expect(at(x, y), `gate oxide (${x}, ${y})`).toBe(MaterialCode.Insulator);
+      }
+    }
+    for (let y = 27; y < 30; y++) {
+      for (let x = 29; x < 41; x++) {
+        expect(at(x, y), `gate (${x}, ${y})`).toBe(MaterialCode.ContactPlus);
+      }
+    }
+    expect(at(28, 26)).toBe(MaterialCode.Insulator);
 
     const state = buildSimState(scene, preset.worldOverrides);
     expect(hasInsulatedGate(state)).toBe(true);
@@ -742,10 +797,36 @@ describe('Stage-1 Classroom Experiments', () => {
     expect(gateElectrode).toBeDefined();
     expect(gateElectrode?.isPlusSeed).toBe(true);
 
-    // Default probes: 1 ammeter (drain) and 1 voltmeter (gate-to-source)
-    expect(preset.defaultProbes).toHaveLength(2);
-    expect(preset.defaultProbes.some((p) => p.type === 'ammeter')).toBe(true);
-    expect(preset.defaultProbes.some((p) => p.type === 'voltmeter')).toBe(true);
+    // Load-bearing probe order: V_channel first (band profile and X-Y pairing), V_gs, I_DS
+    expect(preset.defaultProbes).toEqual([
+      { id: 'v-channel', type: 'voltmeter', label: 'V_channel', ax: 26, ay: 24, bx: 44, by: 24 },
+      { id: 'v-gs', type: 'voltmeter', label: 'V_gs', ax: 10, ay: 21, bx: 35, by: 28.5 },
+      { id: 'i-ds', type: 'ammeter', label: 'I_DS', x0: 51, y0: 25, x1: 51, y1: 21 },
+    ]);
+
+    expect(preset.steps).toHaveLength(4);
+    expect(preset.steps!.map((s) => s.id)).toEqual(['step-1', 'step-2', 'step-3', 'step-4']);
+    expect(preset.steps!.map((s) => s.sourceVoltage)).toEqual([6.0, 6.0, 6.0, 6.0]);
+    expect(preset.steps!.map((s) => s.gateVoltage)).toEqual([0.0, 2.0, 7.0, 7.0]);
+    expect(preset.steps!.map((s) => s.activeDockTab)).toEqual([
+      'band',
+      'scope',
+      'scope',
+      'scope',
+    ]);
+    expect(preset.steps!.map((s) => s.scopeMode)).toEqual(['yt', 'yt', 'yt', 'xy']);
+    expect(preset.steps!.map((s) => s.showPrediction === true)).toEqual([
+      false,
+      false,
+      false,
+      true,
+    ]);
+    expect(preset.steps![3]!.protectRects).toEqual([
+      { x0: 6, y0: 17, x1: 63, y1: 24 },
+      { x0: 28, y0: 25, x1: 41, y1: 29 },
+    ]);
+    expect(preset.steps![3]!.cameraRect).toEqual({ x0: 0, y0: 0, x1: 70, y1: 40 });
+    expect(preset.steps![3]!.spotlightRect).toBeNull();
   });
 
   it('builds f8-pn-diode scene with valid PN junction materials and battery contacts', () => {
@@ -926,6 +1007,12 @@ describe('UX-1 LessonStep.shortLabel table', () => {
       '3. Forward Bias (+13V)',
       '4. Reverse Bias (-6V)',
     ],
+    'f9-mosfet-transistor': [
+      '1. Cutoff (V_GS = 0 V)',
+      '2. Depletion (+2.0 V)',
+      '3. Inversion (+7.0 V)',
+      '4. MOSFET I-V Curves',
+    ],
     'f10-rc-lowpass': [
       '1. DC Pass-Through',
       '2. Low-f Passband',
@@ -940,7 +1027,7 @@ describe('UX-1 LessonStep.shortLabel table', () => {
     ],
   };
 
-  it('pins the exact 40 shortLabel strings across all 10 four-step storyboards', () => {
+  it('pins the exact 44 shortLabel strings across all 11 four-step storyboards', () => {
     let count = 0;
     for (const [id, labels] of Object.entries(expected)) {
       const preset = getExperimentById(id);
@@ -953,6 +1040,6 @@ describe('UX-1 LessonStep.shortLabel table', () => {
         count++;
       }
     }
-    expect(count).toBe(40);
+    expect(count).toBe(44);
   });
 });

@@ -12,8 +12,9 @@
  * @invariants
  * - THE painter module SHALL interpolate pointer drag paths using Bresenham line rasterization (`paintStroke`) so fast pointer strokes leave no unpainted gaps between sampled frames.
  * - WHEN a cell's material or doping is modified by a brush stroke, box, wire, loop, or stamp, THE painter module SHALL return `true` (`changed`) so the caller can rebuild bond/electrode topology and re-equilibrate electrostatics.
- * - WHEN `donor` or `acceptor` is painted with `dopantStride > 1` across `paintStroke`, `paintBox`, `paintWire`, `paintLoop`, or `paintStamp`, THE painter module SHALL place the dopant on `(x % stride === 0 && y % stride === 0)` and fill non-dopant parity sites with host `MaterialCode.Silicon`.
+ * - WHEN `donor` or `acceptor` is painted with `dopantStride > 1` across `paintStroke`, `paintBox`, `paintWire`, `paintLoop`, or `paintStamp` (except the fixed-geometry `mosfet` stamp, which places dense N+ Donor wells and 8 fixed-offset P-Well Acceptor ions regardless of `dopantStride`), THE painter module SHALL place the dopant on `(x % stride === 0 && y % stride === 0)` and fill non-dopant parity sites with host `MaterialCode.Silicon`.
  * - WHEN `paintLoop` or the `hollow-coil` stamp is applied, THE painter module SHALL force the interior core cells to `MaterialCode.Vacuum` so magnetic flux `Bz` can build without conductor or terminal interference.
+ * - WHEN the `mosfet` stamp is applied, THE painter module SHALL paint the locked `26x13` `G0_planar_8ion` device core (dense N+ Donor wells, 8 fixed-offset P-Well Acceptor ions, `2`-cell surface `Silicon` channel, `2`-cell `Insulator` gate oxide, and isolated `psu` Gate) and clear every non-material cell inside the `26x13` stamp footprint to `MaterialCode.Vacuum`.
  * - WHEN `hitTestSwitch` or `hitTestElectrode` is queried THE painter module SHALL discover contiguous 4-connected switch or electrode islands around the target grid cell; WHEN `hitTestElectrode(scene, i, j, electrodeIdOfSite)` receives a valid cached site map matching `scene.width * scene.height`, THE painter module SHALL index it directly without calling `discoverElectrodes(scene)`.
  * @see ../../docs/adr/0006-full-domain-potential-relaxation-and-non-stalling-psu.md
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
@@ -656,7 +657,10 @@ function resolveDopantCell(
 
 /**
  * Computes the cell list for one of the 6 component stamp prefabs centered at `(i, j)`.
- * Automatically fills host `Silicon` on non-dopant parity sites when `stride > 1`.
+ * Automatically fills host `Silicon` on non-dopant parity sites when `stride > 1`
+ * (except the fixed-geometry `mosfet` stamp, which places dense N+ Donor wells and 8
+ * fixed-offset P-Well Acceptor ions regardless of `dopantStride`), and clears every
+ * non-material cell of the `26x13` `G0_planar_8ion` `mosfet` stamp to `Vacuum`.
  */
 export function computeStampCells(
   stampId: StampId,
@@ -724,26 +728,35 @@ export function computeStampCells(
       pushCell(c.i, c.j, 'eraser');
     }
   } else if (stampId === 'mosfet') {
-    const w = 18;
-    const h = 12;
+    const w = 26;
+    const h = 13;
     const i0 = ci - Math.floor(w / 2);
     const j0 = cj - Math.floor(h / 2);
     for (let dy = 0; dy < h; dy++) {
       for (let dx = 0; dx < w; dx++) {
         const x = i0 + dx;
         const y = j0 + dy;
-        if (dy <= 6) {
-          if ((dx <= 4 || dx >= 13) && dy >= 3) {
-            pushDoped(x, y, 'donor');
-          } else {
-            pushDoped(x, y, 'acceptor');
-          }
-        } else if (dy >= 7 && dy <= 8 && dx >= 4 && dx <= 13) {
-          pushCell(x, y, 'insulator');
-        } else if (dy >= 9 && dy <= 10 && dx >= 5 && dx <= 12) {
-          pushCell(x, y, 'psu');
-        } else if (dy >= 7 && dy <= 9 && (dx <= 2 || dx >= 15)) {
+        if ((dx < 2 && dy < 8) || (dx >= 2 && dx < 13 && dy < 2)) {
           pushCell(x, y, 'metal');
+        } else if (dy >= 2 && dy < 4 && ((dx >= 2 && dx < 8) || (dx >= 18 && dx < 24))) {
+          pushCell(x, y, 'eraser');
+        } else if (dy >= 2 && dy < 6 && dx >= 8 && dx < 18) {
+          const isPWellIon =
+            (dy === 2 || dy === 4) &&
+            (dx === 9 || dx === 12 || dx === 15 || dx === 17);
+          pushCell(x, y, isPWellIon ? 'acceptor' : 'silicon');
+        } else if (dy >= 4 && dy < 8 && ((dx >= 2 && dx < 8) || (dx >= 18 && dx < 24))) {
+          pushCell(x, y, 'donor');
+        } else if (dy >= 6 && dy < 8 && dx >= 8 && dx < 18) {
+          pushCell(x, y, 'silicon');
+        } else if (dy >= 4 && dy < 8 && dx >= 24) {
+          pushCell(x, y, 'metal');
+        } else if (dy >= 8 && dy < 10 && dx >= 6 && dx < 20) {
+          pushCell(x, y, 'insulator');
+        } else if (dy >= 10 && dx >= 7 && dx < 19) {
+          pushCell(x, y, 'psu');
+        } else {
+          pushCell(x, y, 'eraser');
         }
       }
     }

@@ -1,25 +1,41 @@
 /**
  * @module tests/gpu/lesson-contracts-collect.test.ts — Unit and Dawn GPU tests for `tests/long/helpers/lessonContractsCollect.ts` job planning, LPT ordering, pure summarization, and bit-identical equivalence.
- * @scope Verifies `planContractJobs` (including default 126-job decomposition with 3 `l04AcStep3` jobs, exact `18`-job opt-in `RC_FEASIBILITY_OPTIONS` plan, exact 6-job `MOSFET_70X40_OPTIONS` plan, `presetIds` predicates, `includeSandboxSmoke` independence, and `seeds: []` non-`null` derived summary behaviour), `orderJobsLongestFirst`, `summarizeLessonContracts` input validation, closed-form `meanRhoSites` trapezoidal weighting, and field-by-field `Object.is` equivalence between `collectLessonContracts` and `runContractJob` + `summarizeLessonContracts` on Dawn (`f2-field-before-flow` + `f7-silicon-temperature`, `seeds: [1, 2]`, `warm: 40`, `window: 60`).
+ * @scope Verifies `planContractJobs` (including default 123-job decomposition with 3 `l04AcStep3` jobs, opt-in 3-job `includeL10Mosfet: true` plan at `5_600` cost, exact `18`-job opt-in `RC_FEASIBILITY_OPTIONS` plan, exact 6-job `MOSFET_70X40_OPTIONS` plan, `presetIds` predicates, `includeSandboxSmoke` independence, and `seeds: []` non-`null` derived summary behaviour), `orderJobsLongestFirst`, `summarizeLessonContracts` input validation, closed-form `meanRhoSites` trapezoidal weighting, field-by-field `Object.is` equivalence between `collectLessonContracts` and `runContractJob` + `summarizeLessonContracts` on Dawn (`f2-field-before-flow` + `f7-silicon-temperature`, `seeds: [1, 2]`, `warm: 40`, `window: 60`), `Object.is` bit-identity between `25`-frame FIFO-staged `runZeroBiasSeed(seed, device, 40, 250)` and `replayLessonSteps(lastStep: 0)` across seeds `1` and `2`, and `Object.is` bit-identity between the shared `runFifoProbeWindow` helper and per-frame `stepFrameSettled()` on a multi-probe pure-DC window.
  * @anti-scope Does not run the full multi-seed long suite (`tests/long/lesson-contracts.test.ts`).
  * @invariants
  * - THE collector test SHALL verify exact `planContractJobs` counts/costs/predicates, non-mutating `orderJobsLongestFirst` ordering, and error throwing on missing, duplicate, unexpected, or mismatched `summarizeLessonContracts` entries.
- * - THE collector test SHALL verify the default plan is exactly `126` jobs (`39` preset jobs) with `3` `l04AcStep3` jobs of `2_400` cost, `includeL04Matrix` emits `21` jobs without duplicating the `3` AC jobs and `summarizeLessonContracts` consumes the `18` `l04DcMatrix` results before the `3` `l04AcStep3` results into `l04Matrix.conditions` and `l04Matrix.acStep3`, `RC_FEASIBILITY_OPTIONS` stays `18` jobs, `MOSFET_70X40_OPTIONS` is exactly `6` jobs (`3` `mosfet70x40Steady` of `5_600` cost + `3` `mosfet70x40Sequential` of `8_800` cost) across seeds `1..3`, narrow `presetIds` subsets stay unchanged, and `meanRhoSites` reproduces any bilinear `rho(x,y)` at its rectangle centre within `1e-12`.
+ * - THE collector test SHALL verify the default plan is exactly `123` jobs (`39` preset jobs) with `3` `l04AcStep3` jobs of `2_400` cost, `0` default `l10Mosfet` jobs (opt-in `includeL10Mosfet: true` for `f9-mosfet-transistor` emits `3` `l10Mosfet` jobs of `5_600` cost), `includeL04Matrix` emits `21` jobs without duplicating the `3` AC jobs and `summarizeLessonContracts` consumes the `18` `l04DcMatrix` results before the `3` `l04AcStep3` results into `l04Matrix.conditions` and `l04Matrix.acStep3`, `RC_FEASIBILITY_OPTIONS` stays `18` jobs, `MOSFET_70X40_OPTIONS` is exactly `6` jobs (`3` `mosfet70x40Steady` of `5_600` cost + `3` `mosfet70x40Sequential` of `8_800` cost) across seeds `1..3`, narrow `presetIds` subsets stay unchanged, and `meanRhoSites` reproduces any bilinear `rho(x,y)` at its rectangle centre within `1e-12`.
  * - THE Dawn GPU test SHALL verify that `collectLessonContracts` and out-of-order (`LPT` and reversed) `runContractJob` + `summarizeLessonContracts` produce field-by-field `Object.is`-identical artifacts (apart from `generatedAt`) with finite channel means, expected `edges` / `siliconTempSweep` population, and `null` disabled sweeps.
+ * - THE Dawn GPU test SHALL verify that `25`-frame FIFO-staged `runZeroBiasSeed(seed, device, 40, 250)` returns the `Object.is`-identical `I` channel raw mean produced by `replayLessonSteps(lastStep: 0, warm: 40, window: 250)` with the injected `I` ammeter across seeds `1` and `2`.
+ * - THE Dawn GPU test SHALL verify that the shared `25`-frame FIFO `runFifoProbeWindow` helper returns `Object.is`-identical multi-probe raw means to per-frame `stepFrameSettled()` on a pure-DC window.
  * @see ../long/helpers/lessonContractsCollect.ts
  * @see ../../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { getAdapterInfo, getAdapterString } from '../../scripts/measure-core.js';
+import {
+  getAdapterInfo,
+  getAdapterString,
+  replayLessonSteps,
+} from '../../scripts/measure-core.js';
+import { resetMaterialsToDefault } from '../../src/sim/materials.js';
+import { evaluateProbe } from '../../src/ui/probes.js';
+import {
+  SimulationController,
+  SimulationSession,
+} from '../../src/ui/sessionController.js';
+import { PROBE_RESULTS_SIZE } from '../../src/webgpu/layout.js';
 import {
   MOSFET_70X40_OPTIONS,
   RC_FEASIBILITY_OPTIONS,
+  advanceDcSteps,
   collectLessonContracts,
   meanRhoSites,
   orderJobsLongestFirst,
   planContractJobs,
   runContractJob,
+  runFifoProbeWindow,
+  runZeroBiasSeed,
   summarizeLessonContracts,
   type CollectLessonContractsOptions,
   type ContractJobResult,
@@ -61,10 +77,10 @@ function assertObjectIsEqual(actual: unknown, expected: unknown, path = 'root'):
 }
 
 describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts unit invariants', () => {
-  it('plans all 126 default jobs with expected predicates, jobIndex ordering, and step cost estimates', () => {
+  it('plans all 123 default jobs with expected predicates, jobIndex ordering, and step cost estimates', () => {
     const jobs = planContractJobs();
-    expect(jobs).toHaveLength(126);
-    expect(jobs.map((j) => j.jobIndex)).toEqual(Array.from({ length: 126 }, (_, i) => i));
+    expect(jobs).toHaveLength(123);
+    expect(jobs.map((j) => j.jobIndex)).toEqual(Array.from({ length: 123 }, (_, i) => i));
 
     expect(jobs.filter((j) => j.kind === 'preset')).toHaveLength(39);
     const sandbox = jobs.filter((j) => j.kind === 'sandboxSmoke');
@@ -119,14 +135,35 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
     ]);
     expect(l07).toHaveLength(3);
     expect(l08).toHaveLength(3);
-    expect(l10).toHaveLength(3);
+    expect(l10).toHaveLength(0);
     expect(metalTemp).toHaveLength(3);
     expect(rcAc).toHaveLength(0);
     expect(rcDc).toHaveLength(0);
     expect(l07[0]!.estimatedCostSteps).toBe(10_200);
     expect(l08[0]!.estimatedCostSteps).toBe(5_200);
-    expect(l10[0]!.estimatedCostSteps).toBe(2_000);
     expect(metalTemp[0]!.estimatedCostSteps).toBe(3_200);
+
+    const l10Opts: CollectLessonContractsOptions = {
+      presetIds: ['f9-mosfet-transistor'],
+      includeL10Mosfet: true,
+      includeSandboxSmoke: false,
+      includeTier1ZeroBiasEquilibrium: false,
+      includeTier1BilateralOhmic: false,
+      includeL07ExtrinsicDoping: false,
+      includeL08SteadyDc: false,
+      includeMetalTempSweep: false,
+    };
+    const optInL10 = planContractJobs(l10Opts).filter((j) => j.kind === 'l10Mosfet');
+    expect(optInL10).toHaveLength(3);
+    expect(
+      optInL10.map((j) =>
+        j.kind === 'l10Mosfet' ? [j.seed, j.seedIndex, j.estimatedCostSteps] : [],
+      ),
+    ).toEqual([
+      [1, 0, 5_600],
+      [2, 1, 5_600],
+      [3, 2, 5_600],
+    ]);
 
     expect(jobs.filter((j) => j.kind === 'f3EnergyThroughField')).toHaveLength(3);
     expect(jobs.filter((j) => j.kind === 'l02PoyntingSmoothness')).toHaveLength(3);
@@ -285,7 +322,7 @@ describe('planContractJobs, orderJobsLongestFirst, and summarizeLessonContracts 
       [2, 1, 8_800],
       [3, 2, 8_800],
     ]);
-    expect(planContractJobs()).toHaveLength(126);
+    expect(planContractJobs()).toHaveLength(123);
     expect(planContractJobs(RC_FEASIBILITY_OPTIONS)).toHaveLength(18);
 
     const window = (vgs: number) => ({
@@ -634,4 +671,109 @@ describe('collectLessonContracts Dawn GPU equivalence with decomposed LPT job ex
     assertObjectIsEqual(lptArtifact, directArtifact, 'lptArtifact');
     assertObjectIsEqual(reversedArtifact, directArtifact, 'reversedArtifact');
   });
+
+  it('keeps 25-frame FIFO-staged runZeroBiasSeed Object.is bit-identical to replayLessonSteps across seeds 1 and 2', async () => {
+    for (const seed of [1, 2]) {
+      const session = new SimulationSession('f2-field-before-flow');
+      session.scene.seed = seed;
+      const controller = new SimulationController({ session });
+      try {
+        await controller.rebuildEngines(device);
+        session.running = true;
+        const windows = await replayLessonSteps(controller, {
+          lastStep: 0,
+          warm: 40,
+          window: 250,
+          afterApply: () => {
+            if (!session.probes.some((p) => p.id === 'I')) {
+              session.probes.push({
+                id: 'I',
+                type: 'ammeter',
+                label: 'I',
+                x0: 35,
+                y0: 20,
+                x1: 35,
+                y1: 26,
+              });
+              controller.syncGpuProbes();
+            }
+          },
+        });
+        const expected = windows[0]?.channels.find((c) => c.label === 'I')?.raw;
+        const actual = await runZeroBiasSeed(seed, device, 40, 250);
+        expect(
+          Object.is(actual, expected),
+          `seed ${seed}: actual=${String(actual)} expected=${String(expected)}`,
+        ).toBe(true);
+      } finally {
+        controller.gpuEngine?.destroy();
+        resetMaterialsToDefault();
+      }
+    }
+  }, 120_000);
+
+  it('keeps the shared 25-frame FIFO probe helper Object.is bit-identical to stepFrameSettled on a multi-probe pure-DC window', async () => {
+    const warmSteps = 40;
+    const windowFrames = 50;
+    const makeController = async (): Promise<SimulationController> => {
+      const session = new SimulationSession('f7-silicon-temperature');
+      session.scene.seed = 1;
+      session.stepsPerFrame = 4;
+      const controller = new SimulationController({ session });
+      await controller.rebuildEngines(device);
+      session.running = true;
+      controller.setSource(5.0, true);
+      return controller;
+    };
+    const expected: number[] = [];
+    const reference = await makeController();
+    try {
+      await reference.stepFrameSettled();
+      await advanceDcSteps(reference, warmSteps - reference.session.stepsPerFrame, 100);
+      const probes = reference.session.probes;
+      const sums = probes.map(() => 0);
+      for (let f = 0; f < windowFrames; f++) {
+        const diag = await reference.stepFrameSettled();
+        for (let i = 0; i < probes.length; i++) {
+          sums[i] = sums[i]! + evaluateProbe(probes[i]!, reference.state, diag, i);
+        }
+      }
+      for (const sum of sums) expected.push(sum / windowFrames);
+    } finally {
+      reference.gpuEngine?.destroy();
+      resetMaterialsToDefault();
+    }
+    const actual: number[] = [];
+    const fifo = await makeController();
+    try {
+      await fifo.stepFrameSettled();
+      await advanceDcSteps(fifo, warmSteps - fifo.session.stepsPerFrame, 100);
+      const probes = fifo.session.probes;
+      const sums = probes.map(() => 0);
+      await runFifoProbeWindow(fifo, windowFrames, 'fifo-spot-check', (mapped, _base, count) => {
+        for (let b = 0; b < count; b++) {
+          const frameProbes = new Float32Array(
+            mapped,
+            b * PROBE_RESULTS_SIZE,
+            PROBE_RESULTS_SIZE / 4,
+          );
+          for (let i = 0; i < probes.length; i++) {
+            sums[i] = sums[i]! + frameProbes[i * 4]!;
+          }
+        }
+      });
+      for (const sum of sums) actual.push(sum / windowFrames);
+    } finally {
+      fifo.gpuEngine?.destroy();
+      resetMaterialsToDefault();
+    }
+    expect(expected.length).toBeGreaterThanOrEqual(2);
+    expect(actual).toHaveLength(expected.length);
+    for (let i = 0; i < expected.length; i++) {
+      expect(
+        Object.is(actual[i], expected[i]),
+        `probe ${i}: actual=${String(actual[i])} expected=${String(expected[i])}`,
+      ).toBe(true);
+    }
+  }, 120_000);
 });

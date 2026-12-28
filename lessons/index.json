@@ -88,7 +88,7 @@
       "subtitle": "Gate electrostatic field creates an electron inversion channel to control Source–Drain current",
       "file": "f9-mosfet-transistor.json",
       "hasPrediction": true,
-      "probesCount": 2
+      "probesCount": 3
     },
     {
       "id": "f10-rc-lowpass",

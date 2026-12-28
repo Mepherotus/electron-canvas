@@ -3,7 +3,7 @@
  * @scope
  * - Verify presence and schema validity of all static JSON files in `lessons/`.
  * - Verify `lessons/index.json` manifest structure, version, and complete catalog coverage.
- * - Verify `SimState` deserialization, 4-step `70x40` Block A storyboard structure, left-to-right linear rail topology, cross-lesson material-table reset invariants, and Block D `112x64` RC storyboard/ammeter-clearance pins.
+ * - Verify `SimState` deserialization, 4-step `70x40` Block A storyboard structure, left-to-right linear rail topology, cross-lesson material-table reset invariants, Block C `L10` MOSFET geometry/ammeter pins, and Block D `112x64` RC storyboard/ammeter-clearance pins.
  * @anti-scope
  * - Does not perform dynamic GPU stepping or Tier 2 relational physics tests (which live in `tests/gpu/lessons-tier2.test.ts`).
  * @invariants
@@ -13,7 +13,8 @@
  * - THE storyboard stability lint SHALL replay every preset's steps sequentially via `applyLessonStep(k, { skipWarmup: true })`, assert `temperatureClampNotice === null`, and verify each step's raw authored temperature passes `checkStability` at `computeMaxFreeDensity(session.scene)`.
  * - THE Block A structural contracts SHALL assert `L01` `cellPatches` match inclusive `{ x0: 22, y0: 24, x1: 46, y1: 28 }`, `L02` `stepIndex: 3` sets `sourceVoltage === -14.0`, and `L04` `stepIndex: 3` drives anti-phase `acPhaseDeg: 0/180` zero-DC differential AC (`V_peak = 8 V`, `f = 0.05`).
  * - THE Block B structural contracts SHALL verify `L06`–`L08` 4-step `70x40` storyboards, `L06`/`L07` left-to-right zero `y < 14` rails, `L07` 18-Donor vs 24-Acceptor dopant/ammeter clearance, and the Block B `voltageMapMode`/material-override pins.
- * - THE Block D structural contracts SHALL verify `L12`/`L13` 4-step `112x64` storyboards with explicit 10-key `layers`, `scopeAvgSteps: 64`, timebases `[20, 50, 5, 20]`/`[10, 10, 5, 50]`, `L13` `stepIndex 0` `warmupSteps: 160`, `shortLabel` present and `<= 24` chars on all 40 storyboard steps with zero `<<`/`>>`, and every `I_in` ammeter band `[-2..+2]` in pure `Metal`.
+ * - THE Block C structural contract SHALL verify `L10` (`f9-mosfet-transistor`) is a `70x40` scene with left-to-right `ContactMinus` before `ContactPlus` over `y in [17, 25)`, explicit 10-key `layers` on all 4 steps, and every `I_DS` ammeter band `[-2..+2]` in pure `Metal` over `y in [21, 25)`.
+ * - THE Block D structural contracts SHALL verify `L12`/`L13` 4-step `112x64` storyboards with explicit 10-key `layers`, `scopeAvgSteps: 64`, timebases `[20, 50, 5, 20]`/`[10, 10, 5, 50]`, `L13` `stepIndex 0` `warmupSteps: 160`, `shortLabel` present and `<= 24` chars on all 44 storyboard steps with zero `<<`/`>>`, and every `I_in` ammeter band `[-2..+2]` in pure `Metal`.
  * @see ../gpu/lessons-tier2.test.ts
  * @see ../../docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md
  */
@@ -754,7 +755,79 @@ describe('Curated Lessons JSON Corpus (lessons/)', () => {
     });
   });
 
-  it('populates shortLabel (<= 24 chars, no << / >>) on all 40 storyboard steps across L01-L08, L12, and L13', () => {
+  describe('Phase 6C: Curriculum Block C Storyboard & Geometry Pins (L10)', () => {
+    const l10LayerKeys = [
+      'freeElectrons',
+      'bondingElectrons',
+      'vacancies',
+      'nucleiVibration',
+      'electricField',
+      'magneticField',
+      'voltageMap',
+      'energyFlow',
+      'surfaceCharge',
+      'currentDensity',
+    ] as const;
+
+    it('pins the 70x40 G0_planar_8ion L10 MOSFET geometry, left-to-right contacts, explicit 10-key layers, and I_DS Metal clearance', () => {
+      const preset = getExperimentById('f9-mosfet-transistor');
+      const scene = preset.buildScene();
+      const width = scene.width;
+      expect(scene.width).toBe(70);
+      expect(scene.height).toBe(40);
+      expect(preset.steps).toBeDefined();
+      expect(preset.steps).toHaveLength(4);
+
+      let minusSumX = 0;
+      let minusCount = 0;
+      let plusSumX = 0;
+      let plusCount = 0;
+      for (let y = 17; y < 25; y++) {
+        for (let x = 0; x < width; x++) {
+          const mat = scene.materials[y * width + x];
+          if (mat === MaterialCode.ContactMinus) {
+            minusSumX += x;
+            minusCount++;
+          } else if (mat === MaterialCode.ContactPlus) {
+            plusSumX += x;
+            plusCount++;
+          }
+        }
+      }
+      expect(minusCount).toBeGreaterThan(0);
+      expect(plusCount).toBeGreaterThan(0);
+      expect(minusSumX / minusCount).toBeLessThan(plusSumX / plusCount);
+
+      for (let idx = 0; idx < 4; idx++) {
+        const step = preset.steps![idx]!;
+        expect(step.id).toBe(`step-${idx + 1}`);
+        expect(step.layers, `${preset.id} step ${idx} layers`).toBeDefined();
+        expect(Object.keys(step.layers!).sort(), `${preset.id} step ${idx} layer keys`).toEqual(
+          [...l10LayerKeys].sort(),
+        );
+      }
+
+      const iDs = preset.defaultProbes.find((p) => p.label === 'I_DS');
+      expect(iDs).toBeDefined();
+      expect(iDs!.type).toBe('ammeter');
+      if (iDs!.type === 'ammeter') {
+        expect(iDs!.x0).toBe(51);
+        expect(iDs!.x1).toBe(51);
+        expect(iDs!.y0).toBe(25);
+        expect(iDs!.y1).toBe(21);
+        for (let y = Math.min(iDs!.y0, iDs!.y1); y < Math.max(iDs!.y0, iDs!.y1); y++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            expect(
+              scene.materials[y * width + iDs!.x0 + dx],
+              `${preset.id} I_DS band (${iDs!.x0 + dx}, ${y})`,
+            ).toBe(MaterialCode.Metal);
+          }
+        }
+      }
+    });
+  });
+
+  it('populates shortLabel (<= 24 chars, no << / >>) on all 44 storyboard steps across L01-L08, L10, L12, and L13', () => {
     const ids = [
       'f1-materials-first-principles',
       'f2-field-before-flow',
@@ -764,6 +837,7 @@ describe('Curated Lessons JSON Corpus (lessons/)', () => {
       'f7-silicon-temperature',
       'f7b-extrinsic-doping',
       'f8-pn-diode',
+      'f9-mosfet-transistor',
       'f10-rc-lowpass',
       'f11-rc-highpass',
     ] as const;
@@ -779,7 +853,7 @@ describe('Curated Lessons JSON Corpus (lessons/)', () => {
         expect(step.shortLabel, `${id} ${step.id}`).not.toContain('>>');
       }
     }
-    expect(total).toBe(40);
+    expect(total).toBe(44);
   });
 });
 

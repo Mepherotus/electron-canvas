@@ -9,7 +9,8 @@
  * - THE ui/experiments module SHALL set `L01` `stepIndex: 0` `temperature` to `0.25` eV, `L01` `stepIndex: 0..3` `cellPatches` to inclusive `{ x0: 22, y0: 24, x1: 46, y1: 28 }` matching the half-open `[22, 47) x [24, 29)` body, `L02` `stepIndex: 3` `sourceVoltage` to `-14.0`, `L03` `stepIndex: 3` label/title to `"4. Ohm's Law & Wire Cross-Section"`, `L04` `stepIndex: 3` to zero-DC anti-phase AC (`dcOffset: 0`, `acAmp: 4.0`, `acFreq: 0.05`, `acPhaseDeg: 0 / 180`), and describe `f6-metal-temperature` as `displacementOnly` thermal nuclear-dipole / classical effusion scattering with `correctIndex: 0`.
  * - THE ui/experiments module SHALL author the locked `70x40` Block B (`L06`–`L08`) storyboards: `L06` `16x8` Silicon rail `[27, 43) x [22, 30)` at canonical `E_b = 2.70 eV` on `stepIndex 0..2` with `T = 0.25/0.45/0.65/0.25 eV` and `stepIndex 3` `bindingEnergy = 0.02 eV`; `L07` dual `13x7` pure-Silicon bars `[29, 42) x [27, 34)` and `[29, 42) x [16, 23)` with inclusive stride-2 `cellPatches` (`18` Donors top vs `24` Acceptors bottom, disclosed in guidance/callouts without "equally doped") and explicit per-step `probes`/`layers`; `L08` bottom-loop `+13 V`/`-6 V` geometry preserved with `voltageMapMode: 'rho'` on `L07` `stepIndex 3` and `L08` `stepIndex 0`/`3` omitted elsewhere so `applyLessonStep` resets to `'potential'`.
  * - THE ui/experiments module SHALL set `f8-pn-diode.uiProfile.voltageRange` to `{ min: -8, max: 15 }` so Student Mode stays inside the blocking reverse-bias regime, while guidance and the Step 4 callout direct sweeping voltage from `+13 V` to `-8 V` to observe `Charge rho` and `Band` `W_dep` widening and Teacher Unlock (`🔓 Teacher`) Zener breakdown beyond `-8 V`.
- * - THE ui/experiments module SHALL author the locked `112x64` Block D (`L12`–`L13`) storyboards: `L12` (`f10-rc-lowpass`, `lp-zsym-L16-d8W12`) `stepIndex 0..3` with `scopeAvgSteps: 64`, `scopeTimePerDiv` `[20, 50, 5, 20]`, DC `+8 V` on `stepIndex 0`, anti-phase AC `f = 0.005/0.05/0.01` on `stepIndex 1..3`, and `L13` (`f11-rc-highpass`, `hp-W2-L12-d14H10`) `stepIndex 0..3` with `scopeTimePerDiv` `[10, 10, 5, 50]`, `stepIndex 0` `warmupSteps: 160` DC `+8 V`, `stepIndex 1` DC `-8 V`, anti-phase AC `f = 0.05/0.005` on `stepIndex 2..3`, explicit 10-key `layers`, and populated `shortLabel` (`<= 24` chars) on all 40 storyboard steps.
+ * - THE ui/experiments module SHALL author the locked `112x64` Block D (`L12`–`L13`) storyboards: `L12` (`f10-rc-lowpass`, `lp-zsym-L16-d8W12`) `stepIndex 0..3` with `scopeAvgSteps: 64`, `scopeTimePerDiv` `[20, 50, 5, 20]`, DC `+8 V` on `stepIndex 0`, anti-phase AC `f = 0.005/0.05/0.01` on `stepIndex 1..3`, and `L13` (`f11-rc-highpass`, `hp-W2-L12-d14H10`) `stepIndex 0..3` with `scopeTimePerDiv` `[10, 10, 5, 50]`, `stepIndex 0` `warmupSteps: 160` DC `+8 V`, `stepIndex 1` DC `-8 V`, anti-phase AC `f = 0.05/0.005` on `stepIndex 2..3`, explicit 10-key `layers`, and populated `shortLabel` (`<= 24` chars) on all 44 storyboard steps.
+ * - THE ui/experiments module SHALL author the locked `70x40` Block C (`L10` `f9-mosfet-transistor`) `G0_planar_8ion` storyboard with `worldOverrides: { ...CANONICAL_LESSON_WORLD }` (no `pumpRate` override), `8` sparse `Acceptor` ions at `j in {19, 21}` x `i in {31, 34, 37, 39}`, `Vacuum` isolation flanks `[24, 30) x [19, 21)` / `[40, 46) x [19, 21)`, `2`-cell surface `Silicon` channel `[30, 40) x [23, 25)`, `2`-cell `Insulator` gate oxide `[28, 42) x [25, 27)`, insulated `ContactPlus` Gate `[29, 41) x [27, 30)`, `defaultProbes` ordered `[V_channel, V_gs, I_DS]`, and `4` steps at `V_DS = 6.0`, `V_GS = [0.0, 2.0, 7.0, 7.0]`, `activeDockTab` `['band', 'scope', 'scope', 'scope']`, `scopeMode` `['yt', 'yt', 'yt', 'xy']`, and explicit 10-key `layers`.
  * - THE ui/experiments module SHALL keep `RC_LOWPASS_RECTS` Insulator at `[53, 65) x [28, 36)` (`96` sites, `d = 8`), `RC_HIGHPASS_RECTS` Insulator at `[41, 55) x [27, 37)` (`140` sites, `d = 14`), drive anti-phase `acPhaseDeg` `0/180` with `dcOffset: 0` and `acAmp: peakVoltage / 2` in `buildRcAcOverrides`, explicit `+voltage/2`/`-voltage/2` DC configs in `buildRcDcOverrides`, and configure `scene.source`/`scene.switchOpen = false`/explicit `scene.electrodes` in `buildF10RcLowPassScene`/`buildF11RcHighPassScene` without calling scene validation.
  * - IF `getExperimentById(id)` is called with an unknown preset ID, THEN THE ui/experiments module SHALL throw an `Error` identifying the unknown preset ID.
  * @see ../../docs/adr/0005-non-particle-holes-as-bond-vacancies.md
@@ -613,45 +614,37 @@ function buildF7bScene(seed: number = 1, voltage: number = 6.0): Scene {
 }
 
 /**
- * Builds F9-style 3-terminal N-channel MOSFET transistor scene (32 x 20):
- * - Source terminal on left: ContactMinus at [4..6) x [9..14)
- * - N+ Source well: Donor at [6..11) x [9..14)
- * - Lightly doped / intrinsic Silicon channel under oxide: Silicon at [11..21) x [9..11)
- * - Central P-body substrate beneath channel: Acceptor at [11..21) x [11..15)
- * - N+ Drain well: Donor at [21..26) x [9..14)
- * - Drain terminal: ContactPlus at [26..28) x [9..14)
- * - Gate Oxide (Insulator, SiO2): [10..22) x [7..9)
- * - Insulated Gate Electrode: ContactPlus at [11..21) x [5..7)
+ * Builds the locked L10 (`f9-mosfet-transistor`) `70x40` `G0_planar_8ion` N-channel MOSFET scene:
+ * - Vacuum isolation flanks [24, 30) x [19, 21) and [40, 46) x [19, 21)
+ * - Source ContactMinus [6, 14) x [17, 25)
+ * - Source Metal lead + Ohmic P-body tie [14, 24) x [17, 25) and [24, 35) x [17, 19)
+ * - Planar 10x4 P-Well Silicon [30, 40) x [19, 23) with 8 sparse Acceptor ions
+ * - N+ Source Donor [24, 30) x [21, 25) and N+ Drain Donor [40, 46) x [21, 25)
+ * - 2-cell surface Silicon inversion channel [30, 40) x [23, 25)
+ * - Drain Metal lead [46, 56) x [21, 25) and Drain ContactPlus [56, 64) x [17, 25)
+ * - 2-cell Gate Oxide Insulator [28, 42) x [25, 27)
+ * - Insulated Gate ContactPlus [29, 41) x [27, 30)
  */
-function buildF9MosfetScene(seed: number = 1, voltage: number = 2.0): Scene {
-  const scene = createScene(32, 20, seed);
-
-  // Source terminal: ContactMinus at x in [4..6), y in [9..14)
-  paintRect(scene, 4, 9, 6, 14, MaterialCode.ContactMinus);
-
-  // N+ Source well: Donor at x in [6..11), y in [9..14)
-  paintRect(scene, 6, 9, 11, 14, MaterialCode.Donor);
-
-  // Lightly doped / intrinsic Silicon channel immediately under gate oxide: x in [11..21), y in [9..11)
-  paintRect(scene, 11, 9, 21, 11, MaterialCode.Silicon);
-
-  // Central P-body substrate beneath channel: Acceptor at x in [11..21), y in [11..15)
-  paintRect(scene, 11, 11, 21, 15, MaterialCode.Acceptor);
-
-  // N+ Drain well: Donor at x in [21..26), y in [9..14)
-  paintRect(scene, 21, 9, 26, 14, MaterialCode.Donor);
-
-  // Drain terminal: ContactPlus at x in [26..28), y in [9..14)
-  paintRect(scene, 26, 9, 28, 14, MaterialCode.ContactPlus);
-
-  // Gate Oxide (Insulator, SiO2): x in [10..22), y in [7..9)
-  // Completely insulates the Gate from the channel and N+ wells
-  paintRect(scene, 10, 7, 22, 9, MaterialCode.Insulator);
-
-  // Insulated Gate Electrode: ContactPlus at x in [11..21), y in [5..7)
-  // Touches only Insulator at y=7 and Vacuum elsewhere (top, left, right)
-  paintRect(scene, 11, 5, 21, 7, MaterialCode.ContactPlus);
-
+export function buildF9MosfetScene(seed: number = 1, voltage: number = 6.0): Scene {
+  const scene = createScene(70, 40, seed);
+  paintRect(scene, 24, 19, 30, 21, MaterialCode.Vacuum);
+  paintRect(scene, 40, 19, 46, 21, MaterialCode.Vacuum);
+  paintRect(scene, 6, 17, 14, 25, MaterialCode.ContactMinus);
+  paintRect(scene, 14, 17, 24, 25, MaterialCode.Metal);
+  paintRect(scene, 24, 17, 35, 19, MaterialCode.Metal);
+  paintRect(scene, 30, 19, 40, 23, MaterialCode.Silicon);
+  for (const j of [19, 21]) {
+    for (const i of [31, 34, 37, 39]) {
+      scene.materials[j * scene.width + i] = MaterialCode.Acceptor;
+    }
+  }
+  paintRect(scene, 24, 21, 30, 25, MaterialCode.Donor);
+  paintRect(scene, 40, 21, 46, 25, MaterialCode.Donor);
+  paintRect(scene, 30, 23, 40, 25, MaterialCode.Silicon);
+  paintRect(scene, 46, 21, 56, 25, MaterialCode.Metal);
+  paintRect(scene, 56, 17, 64, 25, MaterialCode.ContactPlus);
+  paintRect(scene, 28, 25, 42, 27, MaterialCode.Insulator);
+  paintRect(scene, 29, 27, 41, 30, MaterialCode.ContactPlus);
   scene.source = { voltage, on: true };
   return scene;
 }
@@ -2170,22 +2163,22 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '10. Field-Effect Transistor (N-Channel MOSFET)',
     subtitle: 'Gate electrostatic field creates an electron inversion channel to control Source–Drain current',
     guidance:
-      'Explore the 3-terminal N-channel MOSFET: an N+ Source well on the left, an N+ Drain well on the right, a P-type Acceptor body underneath, and an insulated Gate electrode on top separated by a thin SiO₂ dielectric oxide. At Gate Voltage VG = 0 V, the P-body and reverse-biased Drain junction block electron flow from Source to Drain. Raise the Gate VG slider to +4 V or +5 V: the vertical electric field penetrates the oxide, pushes vacancies away from the interface, and pulls a dense ribbon of free electrons (an inversion channel) right under the oxide—switching on Drain current (I_drain) with zero Gate leakage!',
+      'Explore the 70x40 3-terminal N-channel MOSFET: an N+ Source on the left tied to the planar P-Well body underneath, an N+ Drain on the right at V_DS = +6.0 V, and an insulated Gate on top separated from the channel by a 2-cell Insulator gate oxide with I_G = 0.00 A. Step V_GS from 0.0 V (blocking P-Well barrier) through +2.0 V (oxide polarization and hole depletion) to +7.0 V (or sweep Gate V_G across [-4 V, +8 V]) to form the 2-cell surface electron inversion channel and switch on I_DS.',
     prediction: {
       prompt:
-        'What happens when Gate Voltage (VG) is raised to +4.0 V while the Gate electrode is separated from the semiconductor by an insulator?',
+        'What happens when Gate Voltage (V_GS) is raised to +7.0 V across the 2-cell Insulator gate oxide?',
       options: [
-        'The Gate electric field penetrates the insulator and attracts a conducting inversion channel of electrons underneath the oxide, turning on Source–Drain current with zero Gate current',
-        'Conduction electrons jump through the oxide insulator like a spark gap to complete the circuit',
-        'The insulator melts from heat and welds the Gate to the Source',
+        'The Gate electric field penetrates the insulator and attracts a conducting surface inversion channel of electrons underneath the oxide, turning on Source–Drain current (I_DS) with zero Gate current (I_G = 0)',
+        'Conduction electrons jump across the gate oxide like a spark gap, so Gate current equals Source–Drain current (I_G = I_DS)',
+        'The gate oxide melts from heat and shorts the Gate to the Source',
       ],
       correctIndex: 0,
       explanation:
-        'Although no electrons can cross the insulating SiO₂ gate oxide (IG = 0), the positive Gate potential establishes a strong vertical electric field across the dielectric. This field repels holes deeper into the P-body and attracts mobile conduction electrons into a thin surface layer directly beneath the oxide, bridging the N+ Source and N+ Drain with a voltage-controlled conduction channel.',
+        'No electrons cross the insulating 2-cell gate oxide, so Gate current stays I_G = 0. The positive Gate potential projects a vertical electric field across the oxide that repels valence holes deeper into the P-Well and attracts a dense 2-cell surface inversion layer of mobile electrons beneath the oxide, bridging N+ Source to N+ Drain and switching I_DS ON.',
     },
     defaultGateVoltage: 0.0,
-    buildScene: () => buildF9MosfetScene(1, 2.0),
-    worldOverrides: { ...CANONICAL_LESSON_WORLD, pumpRate: 2 },
+    buildScene: () => buildF9MosfetScene(1, 6.0),
+    worldOverrides: { ...CANONICAL_LESSON_WORLD },
     defaultLayers: {
       freeElectrons: true,
       bondingElectrons: false,
@@ -2228,8 +2221,158 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       allowProbes: true,
     },
     defaultProbes: [
-      { id: 'a1', type: 'ammeter', label: 'I_drain', x0: 24, y0: 8, x1: 24, y1: 14 },
-      { id: 'v1', type: 'voltmeter', label: 'V_gs', ax: 5, ay: 11, bx: 15, by: 5 },
+      { id: 'v-channel', type: 'voltmeter', label: 'V_channel', ax: 26, ay: 24, bx: 44, by: 24 },
+      { id: 'v-gs', type: 'voltmeter', label: 'V_gs', ax: 10, ay: 21, bx: 35, by: 28.5 },
+      { id: 'i-ds', type: 'ammeter', label: 'I_DS', x0: 51, y0: 25, x1: 51, y1: 21 },
+    ],
+    steps: [
+      {
+        id: 'step-1',
+        label: '1. Normally-Off Blocking State (V_GS = 0 V)',
+        shortLabel: '1. Cutoff (V_GS = 0 V)',
+        cameraRect: { x0: 17, y0: 14, x1: 53, y1: 34 },
+        spotlightRect: { x0: 24, y0: 19, x1: 45, y1: 26 },
+        protectRects: [
+          { x0: 24, y0: 17, x1: 45, y1: 24 },
+          { x0: 28, y0: 25, x1: 41, y1: 29 },
+        ],
+        sourceVoltage: 6.0,
+        gateVoltage: 0.0,
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: false,
+          vacancies: true,
+          nucleiVibration: false,
+          electricField: false,
+          magneticField: false,
+          voltageMap: true,
+          energyFlow: false,
+          surfaceCharge: false,
+          currentDensity: false,
+        },
+        activeDockTab: 'band',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c1-cutoff',
+            title: '1. Normally-Off Blocking State (V_GS = 0 V)',
+            bodyHtml:
+              'At <b>V_DS = +6.0 V</b> and <b>V_GS = 0.0 V</b>, the <b>Band</b> profile shows a conduction-band barrier along the un-inverted surface <b>Silicon</b> channel (<code>y = 23..25</code>, directly above the <b>P-Well</b> body) that blocks electron flow between <b>N+ Source</b> and <b>N+ Drain</b>, while the <code>2</code>-cell <b>Insulator</b> gate oxide blocks any Gate current (<b>I_G = 0.00 A</b>).',
+            cardPos: { x: 0, y: 0 },
+            cardWidth: 220,
+            targetCell: { x: 35, y: 24 },
+          },
+        ],
+      },
+      {
+        id: 'step-2',
+        label: '2. Capacitive Field & Hole Depletion Beneath the Oxide (V_GS = +2.0 V)',
+        shortLabel: '2. Depletion (+2.0 V)',
+        cameraRect: { x0: 21, y0: 16, x1: 49, y1: 32 },
+        spotlightRect: { x0: 28, y0: 19, x1: 41, y1: 29 },
+        protectRects: [
+          { x0: 24, y0: 17, x1: 45, y1: 24 },
+          { x0: 28, y0: 25, x1: 41, y1: 29 },
+        ],
+        sourceVoltage: 6.0,
+        gateVoltage: 2.0,
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: true,
+          vacancies: true,
+          nucleiVibration: false,
+          electricField: true,
+          magneticField: false,
+          voltageMap: false,
+          energyFlow: false,
+          surfaceCharge: true,
+          currentDensity: false,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c2-depletion',
+            title: '2. Capacitive Field & Hole Depletion Beneath the Oxide (V_GS = +2.0 V)',
+            bodyHtml:
+              'Raising <b>V_GS</b> to <b>+2.0 V</b> deposits positive surface charge on the <b>Gate</b>, polarizes bound charges across the <code>2</code>-cell <b>Insulator</b> oxide, and projects a vertical <b>E-field</b> across the oxide that pushes valence holes deeper into the <b>P-Well</b> while Drain current stays near cutoff (<b>I_DS ≈ 0 A</b>).',
+            targetCell: { x: 35, y: 25 },
+          },
+        ],
+      },
+      {
+        id: 'step-3',
+        label: '3. Surface Inversion & Channel Conduction (V_GS = +7.0 V)',
+        shortLabel: '3. Inversion (+7.0 V)',
+        cameraRect: { x0: 19, y0: 15, x1: 52, y1: 33 },
+        spotlightRect: { x0: 24, y0: 21, x1: 45, y1: 26 },
+        protectRects: [
+          { x0: 24, y0: 17, x1: 51, y1: 24 },
+          { x0: 28, y0: 25, x1: 41, y1: 29 },
+        ],
+        sourceVoltage: 6.0,
+        gateVoltage: 7.0,
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: false,
+          vacancies: true,
+          nucleiVibration: false,
+          electricField: true,
+          magneticField: false,
+          voltageMap: false,
+          energyFlow: false,
+          surfaceCharge: true,
+          currentDensity: true,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'yt',
+        callouts: [
+          {
+            id: 'c3-inversion',
+            title: '3. Surface Inversion & Channel Conduction (V_GS = +7.0 V)',
+            bodyHtml:
+              'At <b>V_GS = +7.0 V</b>, the transverse oxide electric field pulls a dense <code>2</code>-cell surface <b>N-type inversion layer</b> of free electrons right beneath the oxide (<code>y = 23..25</code>), bridging <b>N+ Source</b> to <b>N+ Drain</b> and switching <b>I_DS</b> ON with zero carriers crossing the oxide (<b>I_G = 0.00 A</b>).',
+            targetCell: { x: 35, y: 24 },
+          },
+        ],
+      },
+      {
+        id: 'step-4',
+        label: '4. MOSFET I-V Output Characteristics',
+        shortLabel: '4. MOSFET I-V Curves',
+        cameraRect: { x0: 0, y0: 0, x1: 70, y1: 40 },
+        spotlightRect: null,
+        protectRects: [
+          { x0: 6, y0: 17, x1: 63, y1: 24 },
+          { x0: 28, y0: 25, x1: 41, y1: 29 },
+        ],
+        sourceVoltage: 6.0,
+        gateVoltage: 7.0,
+        layers: {
+          freeElectrons: true,
+          bondingElectrons: false,
+          vacancies: true,
+          nucleiVibration: false,
+          electricField: true,
+          magneticField: false,
+          voltageMap: true,
+          energyFlow: false,
+          surfaceCharge: false,
+          currentDensity: true,
+        },
+        activeDockTab: 'scope',
+        scopeMode: 'xy',
+        showPrediction: true,
+        callouts: [
+          {
+            id: 'c4-iv-curves',
+            title: '4. MOSFET I-V Output Characteristics',
+            bodyHtml:
+              'In <b>X-Y (I-V)</b> mode the cyan disc marks <b>I_DS</b> versus <b>V_channel</b> at the active DC operating point. Sweep the <b>Source Voltage</b> slider to trace the horizontal Drain output curve, or sweep <b>Gate V_G</b> across <code>[-4 V, +8 V]</code> to shift channel conductance between cutoff and strong inversion while Gate current stays zero (<b>I_G = 0.00 A</b>).',
+            targetCell: { x: 35, y: 24 },
+          },
+        ],
+      },
     ],
   },
 

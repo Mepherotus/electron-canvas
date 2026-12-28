@@ -306,7 +306,7 @@ describe('SEC-1 inline HTML sanitizer', () => {
     expect(sanitizeInlineHtml(escapeHtmlText('f < f_c'))).toBe('f &lt; f_c');
   });
 
-  it('preserves all 40 shipped STAGE1_EXPERIMENTS callout bodyHtml strings byte-for-byte', () => {
+  it('preserves all 44 shipped STAGE1_EXPERIMENTS callout bodyHtml strings byte-for-byte', () => {
     let count = 0;
     for (const preset of STAGE1_EXPERIMENTS) {
       for (const step of preset.steps ?? []) {
@@ -319,7 +319,7 @@ describe('SEC-1 inline HTML sanitizer', () => {
         }
       }
     }
-    expect(count).toBe(40);
+    expect(count).toBe(44);
   });
 });
 

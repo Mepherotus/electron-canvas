@@ -184,3 +184,61 @@ Keeps the verified bottom-loop geometry and `+13.0 V` forward / `-6.0 V` reverse
 `voltageMapMode: 'rho'` is added on `stepIndex 0` (`0 V`, `layers.voltageMap: true`) and `stepIndex 3` (`-6 V`, `layers.voltageMap: true`), and omitted on `stepIndex 1` (`0 V`, `activeDockTab: 'band'`) and `stepIndex 2` (`+13 V` forward bias) so stepping away from `'rho'` resets `session.voltageMapMode` to `'potential'`.
 
 Checkpoint `6B-1`: `stepIndex 0` (`0 V`) and `stepIndex 3` (`-6 V`) window-averaged `depletionWidthCells` (`scripts/measure-core.ts`) must satisfy `W_dep(3) / W_dep(0) >= 1.6` alongside `W_dep(3) / W_dep(2) >= 1.6`, with `Charge rho` rendering on `stepIndex 0` and `stepIndex 3`.
+
+---
+
+# Curriculum Block C Geometry (`L10`)
+
+Locked `70x40` `G0_planar_8ion` N-channel MOSFET registry for Phase `6C` (`Lesson L10`, `f9-mosfet-transistor`), promoted from the verified `PHYS-5` geometry into `buildF9MosfetScene(seed = 1, voltage = 6.0)` and `STAGE1_EXPERIMENTS` in `src/ui/experiments.ts`. The scene uses `worldOverrides: { ...CANONICAL_LESSON_WORLD }` (no `pumpRate` override), `scene.source = { voltage: 6.0, on: true }`, and the `26x13` device core `[22, 48) x [17, 30)` is mirrored by the `mosfet` stamp prefab in `src/ui/painter.ts`. Per `ADR-0021` Decision 6 this document records **zero measured coupled-run outputs**; measured `6C` tables live only in the `6C` ladder note.
+
+## `f9-mosfet-transistor` (`L10`, `70x40`, `G0_planar_8ion`)
+
+Half-open rects `[x0, x1) x [y0, y1)`:
+
+| Region | Material | x0 | y0 | x1 | y1 |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| leftVacuumFlank | `Vacuum` | 24 | 19 | 30 | 21 |
+| rightVacuumFlank | `Vacuum` | 40 | 19 | 46 | 21 |
+| Source ContactMinus | `ContactMinus` | 6 | 17 | 14 | 25 |
+| Source Metal lead | `Metal` | 14 | 17 | 24 | 25 |
+| Source Metal P-body tie | `Metal` | 24 | 17 | 35 | 19 |
+| Planar P-Well | `Silicon` (with sparse `Acceptor` ions) | 30 | 19 | 40 | 23 |
+| N+ Source Donor | `Donor` | 24 | 21 | 30 | 25 |
+| N+ Drain Donor | `Donor` | 40 | 21 | 46 | 25 |
+| Surface inversion channel | `Silicon` | 30 | 23 | 40 | 25 |
+| Drain Metal lead | `Metal` | 46 | 21 | 56 | 25 |
+| Drain ContactPlus | `ContactPlus` | 56 | 17 | 64 | 25 |
+| Gate oxide | `Insulator` | 28 | 25 | 42 | 27 |
+| Insulated Gate | `ContactPlus` | 29 | 27 | 41 | 30 |
+
+Sparse P-Well `Acceptor` coordinates (`8` sites, `40/40` P-Well cells resolve `resolveSparseHostCode === MaterialCode.Acceptor`, `20/20` surface channel cells resolve `MaterialCode.Silicon`):
+
+| j | i |
+| ---: | :--- |
+| 19 | 31, 34, 37, 39 |
+| 21 | 31, 34, 37, 39 |
+
+Probes (`defaultProbes`, exact order; `V_channel` must stay at index `0` for the Band profile and X-Y oscillation pairing):
+
+| Index | Label | Type | Endpoints (site coords) | Notes |
+| ---: | :--- | :--- | :--- | :--- |
+| 0 | `V_channel` | voltmeter | `(26, 24) -> (44, 24)` | horizontal Source–channel–Drain cut; `1.15x` bounded (`<= 6.90 V` at `V_DS = 6.0 V`) |
+| 1 | `V_gs` | voltmeter | `(10, 21) -> (35, 28.5)` | Source-referenced Gate potential (`V_GS`; not source-voltage bounded) |
+| 2 | `I_DS` | ammeter | `(51, 25) -> (51, 21)` | `y1 < y0` gives `+A` Drain current; all `20/20` `[-2..+2]` cells over `y in [21, 25)` lie inside Drain `Metal` |
+
+### `L10` (`f9-mosfet-transistor`) storyboard (`stepIndex 0..3`, `70x40`)
+
+All steps use explicit 10-key `layers` and omit `voltageMapMode` / `scopeAvgSteps` / `scopeTimePerDiv` (resetting to `'potential'` / `512` / `1.0`); `showPrediction` is only on `stepIndex 3`.
+
+| stepIndex | id | label | shortLabel | cameraRect | spotlightRect | protectRects | sourceVoltage | gateVoltage | activeDockTab | scopeMode | callout (`id` @ `targetCell`) |
+| ---: | :--- | :--- | :--- | :--- | :--- | :--- | ---: | ---: | :--- | :--- | :--- |
+| 0 | `step-1` | `1. Normally-Off Blocking State (V_GS = 0 V)` | `1. Cutoff (V_GS = 0 V)` | `{17, 14, 53, 34}` | `{24, 19, 45, 26}` | `[{24, 17, 45, 24}, {28, 25, 41, 29}]` | `6.0` | `0.0` | `band` | `yt` | `c1-cutoff` @ `{35, 24}` |
+| 1 | `step-2` | `2. Capacitive Field & Hole Depletion Beneath the Oxide (V_GS = +2.0 V)` | `2. Depletion (+2.0 V)` | `{21, 16, 49, 32}` | `{28, 19, 41, 29}` | `[{24, 17, 45, 24}, {28, 25, 41, 29}]` | `6.0` | `2.0` | `scope` | `yt` | `c2-depletion` @ `{35, 25}` |
+| 2 | `step-3` | `3. Surface Inversion & Channel Conduction (V_GS = +7.0 V)` | `3. Inversion (+7.0 V)` | `{19, 15, 52, 33}` | `{24, 21, 45, 26}` | `[{24, 17, 51, 24}, {28, 25, 41, 29}]` | `6.0` | `7.0` | `scope` | `yt` | `c3-inversion` @ `{35, 24}` |
+| 3 | `step-4` | `4. MOSFET I-V Output Characteristics` | `4. MOSFET I-V Curves` | `{0, 0, 70, 40}` | `null` | `[{6, 17, 63, 24}, {28, 25, 41, 29}]` | `6.0` | `7.0` | `scope` | `xy` | `c4-iv-curves` @ `{35, 24}` |
+
+Layer keys on every step: `freeElectrons`, `bondingElectrons`, `vacancies`, `nucleiVibration`, `electricField`, `magneticField`, `voltageMap`, `energyFlow`, `surfaceCharge`, `currentDensity` (`stepIndex 0` uses `{ freeElectrons: true, bondingElectrons: false, vacancies: true, nucleiVibration: false, electricField: false, magneticField: false, voltageMap: true, energyFlow: false, surfaceCharge: false, currentDensity: false }`; `stepIndex 1` enables `bondingElectrons`, `electricField`, `surfaceCharge`; `stepIndex 2` enables `electricField`, `surfaceCharge`, `currentDensity`; `stepIndex 3` enables `electricField`, `voltageMap`, `currentDensity` and sets `showPrediction: true`).
+
+## Checkpoint `6C-1`
+
+The `mosfet` stamp prefab in `#stamp-select` matches this lesson's verified `26x13` `G0_planar_8ion` device core (`[22, 48) x [17, 30)` when stamped at `(35, 23)`), including `8`-ion planar P-Well, `2`-cell `Silicon` surface channel, `Vacuum` isolation flanks, `2`-cell `Insulator` gate oxide, isolated `ContactPlus` Gate, and full-footprint `Vacuum` clearance over pre-existing substrates, so students can stamp working transistors in Sandbox Mode. The `npn-bjt` and `jfet` prefabs remain Phase `8.1` scope.

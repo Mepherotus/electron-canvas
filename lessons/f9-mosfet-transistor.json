@@ -4,46 +4,55 @@
   "title": "10. Field-Effect Transistor (N-Channel MOSFET)",
   "subtitle": "Gate electrostatic field creates an electron inversion channel to control Source–Drain current",
   "scene": {
-    "w": 32,
-    "h": 20,
+    "w": 70,
+    "h": 40,
     "seed": 1,
-    "vSrc": 2,
+    "vSrc": 6,
     "on": true,
     "sw": false,
     "fb": "absorbing",
-    "m": "qwAKBhYACgYVAAwCFAAMAg4AAgcFBAoDBQQCBggAAgcFBAoDBQQCBggAAgcFBAoFBQQCBggAAgcFBAoFBQQCBggAAgcFBAoFBQQCBg8ACgWrAA"
+    "m": "_wD_AP8A_wCwAAgHFQEVAAgGDAAIBxUBFQAIBgwACAcKAQYAAQMBBQIDAQUCAwEFAQMBBRAACAYMAAgHCgEGAAoDEAAIBgwACAcKAQYEAQMBBQIDAQUCAwEFAQMBBQYECgEIBgwACAcKAQYECgMGBAoBCAYMAAgHCgEGBAoDBgQKAQgGDAAIBwoBBgQKAwYECgEIBiIADgI4AA4COQAMBjoADAY6AAwG_wD_ANsA"
   },
   "layers": 85,
   "probes": [
     {
-      "id": "a1",
-      "type": "ammeter",
-      "label": "I_drain",
-      "x0": 24,
-      "y0": 8,
-      "x1": 24,
-      "y1": 14
+      "id": "v-channel",
+      "type": "voltmeter",
+      "label": "V_channel",
+      "ax": 26,
+      "ay": 24,
+      "bx": 44,
+      "by": 24
     },
     {
-      "id": "v1",
+      "id": "v-gs",
       "type": "voltmeter",
       "label": "V_gs",
-      "ax": 5,
-      "ay": 11,
-      "bx": 15,
-      "by": 5
+      "ax": 10,
+      "ay": 21,
+      "bx": 35,
+      "by": 28.5
+    },
+    {
+      "id": "i-ds",
+      "type": "ammeter",
+      "label": "I_DS",
+      "x0": 51,
+      "y0": 25,
+      "x1": 51,
+      "y1": 21
     }
   ],
-  "guidance": "Explore the 3-terminal N-channel MOSFET: an N+ Source well on the left, an N+ Drain well on the right, a P-type Acceptor body underneath, and an insulated Gate electrode on top separated by a thin SiO₂ dielectric oxide. At Gate Voltage VG = 0 V, the P-body and reverse-biased Drain junction block electron flow from Source to Drain. Raise the Gate VG slider to +4 V or +5 V: the vertical electric field penetrates the oxide, pushes vacancies away from the interface, and pulls a dense ribbon of free electrons (an inversion channel) right under the oxide—switching on Drain current (I_drain) with zero Gate leakage!",
+  "guidance": "Explore the 70x40 3-terminal N-channel MOSFET: an N+ Source on the left tied to the planar P-Well body underneath, an N+ Drain on the right at V_DS = +6.0 V, and an insulated Gate on top separated from the channel by a 2-cell Insulator gate oxide with I_G = 0.00 A. Step V_GS from 0.0 V (blocking P-Well barrier) through +2.0 V (oxide polarization and hole depletion) to +7.0 V (or sweep Gate V_G across [-4 V, +8 V]) to form the 2-cell surface electron inversion channel and switch on I_DS.",
   "prediction": {
-    "prompt": "What happens when Gate Voltage (VG) is raised to +4.0 V while the Gate electrode is separated from the semiconductor by an insulator?",
+    "prompt": "What happens when Gate Voltage (V_GS) is raised to +7.0 V across the 2-cell Insulator gate oxide?",
     "options": [
-      "The Gate electric field penetrates the insulator and attracts a conducting inversion channel of electrons underneath the oxide, turning on Source–Drain current with zero Gate current",
-      "Conduction electrons jump through the oxide insulator like a spark gap to complete the circuit",
-      "The insulator melts from heat and welds the Gate to the Source"
+      "The Gate electric field penetrates the insulator and attracts a conducting surface inversion channel of electrons underneath the oxide, turning on Source–Drain current (I_DS) with zero Gate current (I_G = 0)",
+      "Conduction electrons jump across the gate oxide like a spark gap, so Gate current equals Source–Drain current (I_G = I_DS)",
+      "The gate oxide melts from heat and shorts the Gate to the Source"
     ],
     "correctIndex": 0,
-    "explanation": "Although no electrons can cross the insulating SiO₂ gate oxide (IG = 0), the positive Gate potential establishes a strong vertical electric field across the dielectric. This field repels holes deeper into the P-body and attracts mobile conduction electrons into a thin surface layer directly beneath the oxide, bridging the N+ Source and N+ Drain with a voltage-controlled conduction channel."
+    "explanation": "No electrons cross the insulating 2-cell gate oxide, so Gate current stays I_G = 0. The positive Gate potential projects a vertical electric field across the oxide that repels valence holes deeper into the P-Well and attracts a dense 2-cell surface inversion layer of mobile electrons beneath the oxide, bridging N+ Source to N+ Drain and switching I_DS ON."
   },
   "uiProfile": {
     "showVoltageSlider": true,
@@ -80,8 +89,242 @@
     "latticeScattering": "displacementOnly",
     "coreRepulsion": 0.45,
     "coreRadius": 0.5,
-    "heatExchangeRate": 0.1,
-    "pumpRate": 2
+    "heatExchangeRate": 0.1
   },
-  "defaultGateVoltage": 0
+  "defaultGateVoltage": 0,
+  "steps": [
+    {
+      "id": "step-1",
+      "label": "1. Normally-Off Blocking State (V_GS = 0 V)",
+      "shortLabel": "1. Cutoff (V_GS = 0 V)",
+      "cameraRect": {
+        "x0": 17,
+        "y0": 14,
+        "x1": 53,
+        "y1": 34
+      },
+      "spotlightRect": {
+        "x0": 24,
+        "y0": 19,
+        "x1": 45,
+        "y1": 26
+      },
+      "protectRects": [
+        {
+          "x0": 24,
+          "y0": 17,
+          "x1": 45,
+          "y1": 24
+        },
+        {
+          "x0": 28,
+          "y0": 25,
+          "x1": 41,
+          "y1": 29
+        }
+      ],
+      "sourceVoltage": 6,
+      "gateVoltage": 0,
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": false,
+        "vacancies": true,
+        "nucleiVibration": false,
+        "electricField": false,
+        "magneticField": false,
+        "voltageMap": true,
+        "energyFlow": false,
+        "surfaceCharge": false,
+        "currentDensity": false
+      },
+      "activeDockTab": "band",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c1-cutoff",
+          "title": "1. Normally-Off Blocking State (V_GS = 0 V)",
+          "bodyHtml": "At <b>V_DS = +6.0 V</b> and <b>V_GS = 0.0 V</b>, the <b>Band</b> profile shows a conduction-band barrier along the un-inverted surface <b>Silicon</b> channel (<code>y = 23..25</code>, directly above the <b>P-Well</b> body) that blocks electron flow between <b>N+ Source</b> and <b>N+ Drain</b>, while the <code>2</code>-cell <b>Insulator</b> gate oxide blocks any Gate current (<b>I_G = 0.00 A</b>).",
+          "cardPos": {
+            "x": 0,
+            "y": 0
+          },
+          "cardWidth": 220,
+          "targetCell": {
+            "x": 35,
+            "y": 24
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-2",
+      "label": "2. Capacitive Field & Hole Depletion Beneath the Oxide (V_GS = +2.0 V)",
+      "shortLabel": "2. Depletion (+2.0 V)",
+      "cameraRect": {
+        "x0": 21,
+        "y0": 16,
+        "x1": 49,
+        "y1": 32
+      },
+      "spotlightRect": {
+        "x0": 28,
+        "y0": 19,
+        "x1": 41,
+        "y1": 29
+      },
+      "protectRects": [
+        {
+          "x0": 24,
+          "y0": 17,
+          "x1": 45,
+          "y1": 24
+        },
+        {
+          "x0": 28,
+          "y0": 25,
+          "x1": 41,
+          "y1": 29
+        }
+      ],
+      "sourceVoltage": 6,
+      "gateVoltage": 2,
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": true,
+        "vacancies": true,
+        "nucleiVibration": false,
+        "electricField": true,
+        "magneticField": false,
+        "voltageMap": false,
+        "energyFlow": false,
+        "surfaceCharge": true,
+        "currentDensity": false
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c2-depletion",
+          "title": "2. Capacitive Field & Hole Depletion Beneath the Oxide (V_GS = +2.0 V)",
+          "bodyHtml": "Raising <b>V_GS</b> to <b>+2.0 V</b> deposits positive surface charge on the <b>Gate</b>, polarizes bound charges across the <code>2</code>-cell <b>Insulator</b> oxide, and projects a vertical <b>E-field</b> across the oxide that pushes valence holes deeper into the <b>P-Well</b> while Drain current stays near cutoff (<b>I_DS ≈ 0 A</b>).",
+          "targetCell": {
+            "x": 35,
+            "y": 25
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-3",
+      "label": "3. Surface Inversion & Channel Conduction (V_GS = +7.0 V)",
+      "shortLabel": "3. Inversion (+7.0 V)",
+      "cameraRect": {
+        "x0": 19,
+        "y0": 15,
+        "x1": 52,
+        "y1": 33
+      },
+      "spotlightRect": {
+        "x0": 24,
+        "y0": 21,
+        "x1": 45,
+        "y1": 26
+      },
+      "protectRects": [
+        {
+          "x0": 24,
+          "y0": 17,
+          "x1": 51,
+          "y1": 24
+        },
+        {
+          "x0": 28,
+          "y0": 25,
+          "x1": 41,
+          "y1": 29
+        }
+      ],
+      "sourceVoltage": 6,
+      "gateVoltage": 7,
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": false,
+        "vacancies": true,
+        "nucleiVibration": false,
+        "electricField": true,
+        "magneticField": false,
+        "voltageMap": false,
+        "energyFlow": false,
+        "surfaceCharge": true,
+        "currentDensity": true
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "yt",
+      "callouts": [
+        {
+          "id": "c3-inversion",
+          "title": "3. Surface Inversion & Channel Conduction (V_GS = +7.0 V)",
+          "bodyHtml": "At <b>V_GS = +7.0 V</b>, the transverse oxide electric field pulls a dense <code>2</code>-cell surface <b>N-type inversion layer</b> of free electrons right beneath the oxide (<code>y = 23..25</code>), bridging <b>N+ Source</b> to <b>N+ Drain</b> and switching <b>I_DS</b> ON with zero carriers crossing the oxide (<b>I_G = 0.00 A</b>).",
+          "targetCell": {
+            "x": 35,
+            "y": 24
+          }
+        }
+      ]
+    },
+    {
+      "id": "step-4",
+      "label": "4. MOSFET I-V Output Characteristics",
+      "shortLabel": "4. MOSFET I-V Curves",
+      "cameraRect": {
+        "x0": 0,
+        "y0": 0,
+        "x1": 70,
+        "y1": 40
+      },
+      "spotlightRect": null,
+      "protectRects": [
+        {
+          "x0": 6,
+          "y0": 17,
+          "x1": 63,
+          "y1": 24
+        },
+        {
+          "x0": 28,
+          "y0": 25,
+          "x1": 41,
+          "y1": 29
+        }
+      ],
+      "sourceVoltage": 6,
+      "gateVoltage": 7,
+      "layers": {
+        "freeElectrons": true,
+        "bondingElectrons": false,
+        "vacancies": true,
+        "nucleiVibration": false,
+        "electricField": true,
+        "magneticField": false,
+        "voltageMap": true,
+        "energyFlow": false,
+        "surfaceCharge": false,
+        "currentDensity": true
+      },
+      "activeDockTab": "scope",
+      "scopeMode": "xy",
+      "showPrediction": true,
+      "callouts": [
+        {
+          "id": "c4-iv-curves",
+          "title": "4. MOSFET I-V Output Characteristics",
+          "bodyHtml": "In <b>X-Y (I-V)</b> mode the cyan disc marks <b>I_DS</b> versus <b>V_channel</b> at the active DC operating point. Sweep the <b>Source Voltage</b> slider to trace the horizontal Drain output curve, or sweep <b>Gate V_G</b> across <code>[-4 V, +8 V]</code> to shift channel conductance between cutoff and strong inversion while Gate current stays zero (<b>I_G = 0.00 A</b>).",
+          "targetCell": {
+            "x": 35,
+            "y": 24
+          }
+        }
+      ]
+    }
+  ]
 }

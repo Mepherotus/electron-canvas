@@ -1,3 +1,12 @@
+/**
+ * @module tests/ui/painter.test.ts — Brush engine, stroke rasterization, paint options, hit-testing, and component stamp prefab contracts.
+ * @scope Covers `STAGE1_BRUSHES`/`ALL_BRUSHES`, `brushToMaterial`, `applyBrushAtSite`, `paintStroke`, `hitTestSwitch`, `hitTestElectrode`, `computeBrushFootprint`, `BRUSH_OVERLAY_STYLES`, `dopantStride`/`autoInsulate`, and the Phase 6C `26x13` `G0_planar_8ion` `mosfet` stamp prefab (`C5`–`C7`).
+ * @anti-scope Must never launch a browser or GPU simulation; dynamic stamp behavior is verified through pure scene material arrays.
+ * @invariants
+ * - THE painter tests SHALL verify the locked `mosfet` stamp matches `buildF9MosfetScene` `[22, 48) x [17, 30)` cell-for-cell at `(35, 23)`, clears all non-material cells inside the `26x13` footprint over a pre-existing Silicon substrate at odd anchor `(34, 22)` with `{ dopantStride: 2 }`, resolves `40/40` P-Well `Acceptor` and `20/20` channel `Silicon`, and discovers an `isInsulatedGate` Gate electrode.
+ * @see ../../src/ui/painter.ts
+ * @see ../../src/ui/experiments.ts
+ */
 import { describe, test, expect, beforeEach, vi } from 'vitest';
 import {
   type BrushTool,
@@ -10,12 +19,15 @@ import {
   applyBrushAtSite,
   paintCell,
   paintStroke,
+  paintStamp,
   hitTestSwitch,
   hitTestElectrode,
   computeBrushFootprint,
   BRUSH_OVERLAY_STYLES,
 } from '../../src/ui/painter.js';
-import { createScene, siteMaterial, MaterialCode, type Scene } from '../../src/sim/scene.js';
+import { createScene, paintRect, siteMaterial, MaterialCode, type Scene } from '../../src/sim/scene.js';
+import { resolveSparseHostCode } from '../../src/sim/bonds.js';
+import { buildF9MosfetScene } from '../../src/ui/experiments.js';
 import * as psu from '../../src/sim/psu.js';
 
 describe('BrushTool & STAGE1_BRUSHES', () => {
@@ -562,6 +574,71 @@ describe('PaintOptions: dopantStride and autoInsulate (Task 5.1)', () => {
     expect(siteMaterial(scene, 5, 4)).toBe(MaterialCode.Silicon);
     expect(siteMaterial(scene, 4, 5)).toBe(MaterialCode.Silicon);
     expect(siteMaterial(scene, 5, 5)).toBe(MaterialCode.Silicon);
+  });
+});
+
+describe('Phase 6C: mosfet stamp prefab sync', () => {
+  test('stamps the 26x13 G0_planar_8ion core cell-for-cell matching buildF9MosfetScene at (35, 23)', () => {
+    const reference = buildF9MosfetScene(1, 6.0);
+    const stamped = createScene(70, 40, 1);
+    expect(paintStamp(stamped, 35, 23, 'mosfet', { dopantStride: 2 })).toBe(true);
+
+    const ref = (x: number, y: number) => reference.materials[y * reference.width + x];
+    const got = (x: number, y: number) => stamped.materials[y * stamped.width + x];
+    for (let y = 17; y < 30; y++) {
+      for (let x = 22; x < 48; x++) {
+        expect(got(x, y), `mosfet core (${x}, ${y})`).toBe(ref(x, y));
+      }
+    }
+    // Source/drain contacts lie outside the 26x13 device core and stay Vacuum.
+    expect(got(6, 17)).toBe(MaterialCode.Vacuum);
+    expect(got(56, 17)).toBe(MaterialCode.Vacuum);
+  });
+
+  test('clears the full 26x13 footprint to Vacuum over a Silicon substrate at odd anchor (34, 22) with dopantStride 2', () => {
+    const dirty = createScene(70, 40, 1);
+    paintRect(dirty, 18, 16, 50, 28, MaterialCode.Silicon);
+    expect(paintStamp(dirty, 34, 22, 'mosfet', { dopantStride: 2 })).toBe(true);
+
+    const reference = buildF9MosfetScene(1, 6.0);
+    const at = (x: number, y: number) => dirty.materials[y * dirty.width + x];
+    const i0 = 21;
+    const j0 = 16;
+    // The stamp at (34, 22) is the (35, 23) core shifted by (-1, -1); reference Vacuum cells
+    // therefore prove every non-material cell in the 26x13 footprint was cleared to Vacuum.
+    for (let dy = 0; dy < 13; dy++) {
+      for (let dx = 0; dx < 26; dx++) {
+        const x = i0 + dx;
+        const y = j0 + dy;
+        const refMat = reference.materials[(y + 1) * reference.width + (x + 1)];
+        expect(at(x, y), `stamped footprint (${x}, ${y})`).toBe(refMat);
+      }
+    }
+    expect(at(28, 29)).toBe(MaterialCode.Vacuum);
+    // Lead strip dx < 2 is Metal; non-material clearance dx >= 13 at dy = 0 is Vacuum.
+    expect(at(21, 16)).toBe(MaterialCode.Metal);
+    expect(at(34, 16)).toBe(MaterialCode.Vacuum);
+
+    let pWellAccepted = 0;
+    for (let y = j0 + 2; y < j0 + 6; y++) {
+      for (let x = i0 + 8; x < i0 + 18; x++) {
+        const m = at(x, y) as MaterialCode;
+        if (resolveSparseHostCode(dirty, x, y, m) === MaterialCode.Acceptor) pWellAccepted++;
+      }
+    }
+    expect(pWellAccepted).toBe(40);
+
+    let channelSilicon = 0;
+    for (let y = j0 + 6; y < j0 + 8; y++) {
+      for (let x = i0 + 8; x < i0 + 18; x++) {
+        const m = at(x, y) as MaterialCode;
+        if (resolveSparseHostCode(dirty, x, y, m) === MaterialCode.Silicon) channelSilicon++;
+      }
+    }
+    expect(channelSilicon).toBe(20);
+
+    const discovered = psu.discoverElectrodes(dirty);
+    expect(discovered.electrodes.some((e) => e.isInsulatedGate)).toBe(true);
   });
 });
 
