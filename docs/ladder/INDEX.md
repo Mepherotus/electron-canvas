@@ -27,7 +27,7 @@ Phase blocks hold phase-specific content only; do not restate those files here.
 | Milestone | Target (estimate, updated 2026-12-28) | Notes |
 | :--- | :--- | :--- |
 | v2.0 | Shipped 2026-12-24 | `PHYS-1A`–`PHYS-3` spine, `6A-R`, `6B`, `6D`, `UX-1`, `CI-2`, `REL-0`, `7A` |
-| v2.1 | TBD | `PHYS-4` (DONE), `SEC-1` (DONE), `PERF-2` (DONE), `PHYS-5` (DONE), `6C` (DONE), `UX-2`, `UX-3` |
+| v2.1 | TBD | `PHYS-4` (DONE), `SEC-1` (DONE), `PERF-2` (DONE), `PHYS-5` (DONE), `6C` (DONE), `UX-2` (DONE), `UX-3` (DONE) |
 | v2.2 | TBD | `SCI-1`, `UX-4`, `6E`, `DOCS-4` |
 | v3.0 | TBD | `8.1` (BJT, JFET, Flip-Flop, Astable) |
 
@@ -39,7 +39,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
    **In parallel** with step 1, because they share no `src/` physics files with it (never overlap a `mutation:*` run): `TOOLS-4`, `CI-2`, and `DOCS-2`.
 2. **`6A-R` → `6B` → `6.0` → `6D`**, **`UX-0` → `UX-1`**, and **`PERF-1`**: after `PHYS-3` is `DONE`, so every curriculum storyboard, UI review and suite-speed move runs once on the final physics. `6C` (`L10` MOSFET) unblocks once both `6B` and `PHYS-3` are `DONE`.
 3. **`REL-0` → `7A`**: v2.0 public release (`REL-0` is `READY`; `TOOLS-3` is `BLOCKED (7A)`).
-4. **`v2.1` post-release spine (`PHYS-4 (DONE) -> SEC-1 (DONE) -> PERF-2 (DONE) -> PHYS-5 (DONE) -> 6C (DONE) -> UX-2 -> UX-3`)**, followed by **`v2.2` (`SCI-1 -> UX-4 -> 6E -> DOCS-4`)** and **`8.1` (`v3.0`)**: sequential zero-conflict execution across shared `src/ui/`, `index.html`, `lessons/`, and `README.md` files. **`TOOLS-8`** (executed ahead of `PHYS-5`, strictly DAG-independent of `TOOLS-3`), **`TOOLS-3`**, and **`DOCS-3`** are disjoint internal/decision branches (never overlap a `mutation:*` run).
+4. **`v2.1` post-release spine (`PHYS-4 (DONE) -> SEC-1 (DONE) -> PERF-2 (DONE) -> PHYS-5 (DONE) -> 6C (DONE) -> UX-2 (DONE) -> UX-3 (DONE)`)**, followed by **`v2.2` (`SCI-1 -> UX-4 -> 6E -> DOCS-4`)** and **`8.1` (`v3.0`)**: sequential zero-conflict execution across shared `src/ui/`, `index.html`, `lessons/`, and `README.md` files. **`TOOLS-8`** (executed ahead of `PHYS-5`, strictly DAG-independent of `TOOLS-3`), **`TOOLS-3`**, and **`DOCS-3`** are disjoint internal/decision branches (never overlap a `mutation:*` run).
 
 ## Master Execution Matrix
 

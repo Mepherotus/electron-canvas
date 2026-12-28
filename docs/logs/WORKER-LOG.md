@@ -1056,7 +1056,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Documented the minor visual observation here and left `index.html` unchanged so the verified `112/112` CDP audit stays aligned with `docs/UI-UX-SPEC.md`.
 - **Suspected cause:** `max-width: 100px` on `#scope-avg-select` in the `769–1599 px` scope-header wrap tier is slightly narrower than the longest option label (`Smooth (512 steps)`).
 - **Proposed fix:** `index.html` (`@media (min-width: 769px) and (max-width: 1599px)` `#scope-avg-select`) → widen `#scope-avg-select` or use a shorter option label (follow-up visual polish in `UX-4` if desired), and align the `1365 px` vs `1366 px` spec note.
-- **Status:** open
+- **Status:** scheduled → `UX-4` (widen `#scope-avg-select` or shorten option label in `769–1599 px` scope-header tier; `769–1366 px` step-pill compaction already aligned between `index.html` and `docs/UI-UX-SPEC.md`)
 
 ### 2026-12-28 | UX-3 | none | other
 - **Agent:** worker · Antigravity
@@ -1066,4 +1066,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Recorded all exact measurements and screenshot paths in ladder notes before closing `UX-3` and committing Commit 2.
 - **Suspected cause:** N/A.
 - **Proposed fix:** None.
-- **Status:** open
+- **Status:** rejected: no friction reported (drift audit of UX-3)
