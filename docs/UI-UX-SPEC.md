@@ -1,6 +1,6 @@
 # Electron Canvas — UI/UX Architecture & Responsive Layout Specification (`v3.0`)
 
-- **Status:** Binding specification (`v3.0`, locked by Phase `UX-0` against `HEAD e252908`, GPU-only `ADR-0021`, 14 shipped presets / 10 four-step storyboards).
+- **Status:** Binding specification (`v3.0`, locked by Phase `UX-0` against `HEAD e252908`, GPU-only `ADR-0021`, 14 shipped presets / 11 four-step storyboards).
 - **Historical Archive:** [`## Appendix A`](#appendix-a--historical-v22-design-review-phase-5a5e-archive--migration-changelog) preserves the `v2.2` Pass 2 review, parity audit, Phase `5A`–`5E` hook points, section/citation map, and every retired identifier.
 - **Archived Reference Mockup:** [`docs/mockups/ui-v2-mockup.html`](./mockups/ui-v2-mockup.html) (historical `v2.2` archive, `#selftest` `70/70`; not binding where it differs from `v3.0`).
 - **Execution DAG & Phase Prompts:** [`docs/ladder/INDEX.md`](./ladder/INDEX.md) (`UX-0`, `UX-1`, `UX-2`, `UX-3`, `7A`).
@@ -13,7 +13,7 @@
 
 ### 1.1 Canonical Preset Registry & Live Control Bounds
 
-Verified against `src/ui/experiments.ts`, `docs/generated/LESSON-INDEX.md:9-22`, and `docs/KNOWN-INCONSISTENCIES.md:81-96`. There are **14 shipped presets** (`0.`–`13.`), **10 four-step storyboards** (`40` steps), and **4 stepless presets** (`3.`, `6.`, `10.`, `13.`). Preset `L02` (`f2-field-before-flow`) is the default startup preset and the **sole preset with empty `visibleBrushes: []`**.
+Verified against `src/ui/experiments.ts`, `docs/generated/LESSON-INDEX.md:9-22`, and `docs/KNOWN-INCONSISTENCIES.md:81-96`. There are **14 shipped presets** (`0.`–`13.`), **11 four-step storyboards** (`44` steps), and **3 stepless presets** (`3.`, `6.`, `13.`). Preset `L02` (`f2-field-before-flow`) is the default startup preset and the **sole preset with empty `visibleBrushes: []`**.
 
 | `L`-Code | Preset ID | Title `#` | Grid | Steps | `visibleBrushes` (Student Mode) | Notes |
 | :---: | :--- | :---: | :---: | :---: | :--- | :--- |
@@ -27,7 +27,7 @@ Verified against `src/ui/experiments.ts`, `docs/generated/LESSON-INDEX.md:9-22`,
 | `L06` | `f7-silicon-temperature` | `7.` | `70×40` | `4` | `silicon`, `metal`, `eraser` | `T = 0.25 / 0.45 / 0.65 / 0.25 eV`; `stepIndex 3` `bindingEnergy = 0.02` |
 | `L07` | `f7b-extrinsic-doping` | `8.` | `70×40` | `4` | `silicon`, `donor`, `acceptor`, `metal`, `eraser`, `psu` | Dual `13×7` bars; `18` Donor vs `24` Acceptor stride-2 patches |
 | `L08` | `f8-pn-diode` | `9.` | `70×40` | `4` | `donor`, `acceptor`, `silicon`, `metal`, `eraser` | `+13 V` / `-6 V`; `voltageMapMode: 'rho'` on `stepIndex 0` & `3`; Student-Mode `voltageRange: [-8, 15]` |
-| `L10` | `f9-mosfet-transistor` | `10.` | `32×20` | `0` | `silicon`, `donor`, `acceptor`, `insulator`, `metal`, `contactPlus`, `contactMinus`, `eraser`, `psu` (7 visible buttons) | `6C` upcoming (`70×40` storyboard) |
+| `L10` | `f9-mosfet-transistor` | `10.` | `70×40` | `4` | `silicon`, `donor`, `acceptor`, `insulator`, `metal`, `contactPlus`, `contactMinus`, `eraser`, `psu` (7 visible buttons) | `G0_planar_8ion` (`V_DS = +6 V`, `V_GS = 0 / +2 / +7 / +7 V`, `[V_channel, V_gs, I_DS]`) |
 | `L12` | `f10-rc-lowpass` | `11.` | `112×64` | `4` | `insulator`, `eraser`, `psu` | `stepIndex 1` (`step-2`) AC `f = 0.005 Hz` (`src/ui/experiments.ts:2294`) |
 | `L13` | `f11-rc-highpass` | `12.` | `112×64` | `4` | `insulator`, `eraser`, `psu` | `stepIndex 3` (`step-4`) AC `f = 0.005 Hz` (`src/ui/experiments.ts:2559`) |
 | `—` | `sandbox-editor` | `13.` | `70×40` | `0` | `metal`, `insulator`, `contactPlus`, `contactMinus`, `switch`, `eraser`, `silicon`, `donor`, `acceptor`, `psu` (8 visible buttons) | Unconstrained Teacher/Authoring sandbox |
@@ -155,7 +155,7 @@ Host-side setup and diagnostic structures live exclusively in `src/sim/setupGrid
 | Preset | Dimensions (`nx × ny`) | Cells | Typical Use |
 | :--- | :---: | :---: | :--- |
 | **Micro** | `36 × 20` | `720` | Single junction / atomic bond close-up |
-| **Standard** | `70 × 40` | `2,800` | Default single-component lessons (`L01`–`L08`, `sandbox-editor`) |
+| **Standard** | `70 × 40` | `2,800` | Default single-component lessons (`L01`–`L08`, `L10`, `sandbox-editor`) |
 | **Large** | `112 × 64` | `7,168` | RC filters (`L12`, `L13`), snubber topologies |
 | **XL** | `140 × 80` | `11,200` | Multi-stage circuits / bridge rectifiers |
 | **Custom** | `[20..140] × [12..80]` | `<= 11,200` | Teacher-authored even-dimension layouts (aligned with `MAX_SCENE_WIDTH`/`MAX_SCENE_HEIGHT` in `share.ts`) |
@@ -393,7 +393,7 @@ Desktop checks `1`–`8` are implemented by **`UX-1`**; tablet/phone checks `9`�
 
 1. **Boot Readiness & Desktop `--audit-layout`:** set `document.documentElement.dataset.appReady = '1'` at the end of `initApp()` after startup `applyLessonStep()` + `updateUI()`, add `#boot-loading-overlay` (`"Preparing GPU…"`, visible before ready and `[hidden]` once `dataset.appReady === '1'`), and add checks `1`–`8` to `scripts/cdp-visual-check.mjs`.
 2. **AC PSU Badge Formatting & Off-Screen Vacuum Badges (`src/ui/overlay.ts:727`):** extract `formatAcFrequencyLabel` (`src/ui/app.ts:507`) into a leaf helper module (e.g., `src/ui/format.ts`, re-exported from `src/ui/app.ts`) so `src/ui/overlay.ts` never imports `src/ui/app.ts` (avoiding a circular import). Use it at `src/ui/overlay.ts:727` so `0.005 Hz` renders accurately on `L12` (`f10-rc-lowpass`, `stepIndex 1` / `step-2`, `src/ui/experiments.ts:2294`) and `L13` (`f11-rc-highpass`, `stepIndex 3` / `step-4`, `src/ui/experiments.ts:2559`), formatting AC badges with a space before `Hz` and updating `tests/ui/overlay.test.ts:528` (`⚡ PSU #2: 3.0V~ 0.25 Hz`) and `src/ui/overlay.ts` `@invariants` together. Suppress off-screen vacuum PSU badges (e.g. `L08` detail zoom) and clarify pad polarity vs. across-source slider wording.
-3. **`LessonStep.shortLabel` (`<= 24` chars) across all 10 storyboards (`40` steps in `src/ui/experiments.ts`):** update `src/ui/storyboard.ts:470` (`pill.textContent`) to render `step.shortLabel ?? step.label`, update `.step-pill` (`index.html:1204`) to `display: block; overflow: hidden; text-overflow: ellipsis;`, re-export `lessons/*.json` via `npm run export:lessons`, and update `src/ui/experiments.ts:10` `@invariants` and `tests/ui/lessons.test.ts:16,705`. Adding `shortLabel` intentionally changes `computePresetHash` (`src/ui/share.ts:736-755`), so previously saved edited snapshots of those 10 lessons show `Outdated copy` (intended `UI-1` behavior).
+3. **`LessonStep.shortLabel` (`<= 24` chars) across all 11 storyboards (`44` steps in `src/ui/experiments.ts`, extended with `L10` in `6C`):** update `src/ui/storyboard.ts:470` (`pill.textContent`) to render `step.shortLabel ?? step.label`, update `.step-pill` (`index.html:1204`) to `display: block; overflow: hidden; text-overflow: ellipsis;`, re-export `lessons/*.json` via `npm run export:lessons`, and update `src/ui/experiments.ts:10` `@invariants` and `tests/ui/lessons.test.ts:16,705`. Adding `shortLabel` intentionally changes `computePresetHash` (`src/ui/share.ts:736-755`), so previously saved edited snapshots of those 11 lessons show `Outdated copy` (intended `UI-1` behavior).
 4. **Band-Profile `W_dep` Badge & Uniform-Bar Shading (`src/ui/bandProfile.ts`):** hide `W_dep` badge in `renderBandProfile` (`src/ui/bandProfile.ts:568-571`) when no semiconductor is in the profile (`L02` metal-only). For uniform-bar amber shading (`docs/KNOWN-INCONSISTENCIES.md:76`), the fallback `Math.abs(eTangEma) > DEPLETION_FIELD_THRESHOLD` (`src/ui/bandProfile.ts:273-274`, `DEBT-06`) is pinned by `tests/ui/bandProfile.test.ts:77-99` on uniform Silicon: gate **visual** amber shading in `renderBandProfile` (`src/ui/bandProfile.ts:445-450`) to profiles containing both P- and N-type samples (leaving `sampleBandProfile`, `DEBT-06`, and `bandProfile.test.ts:77-99` intact), OR amend `sampleBandProfile` + `bandProfile.test.ts:77-99` + `KNOWN-INCONSISTENCIES.md:76` together.
    - **Upstream `Mutation Regression` overlaps for `UX-1`:**
      - `src/ui/bandProfile.ts` → **`PHYS-2B`** (`docs/audits/PHYS-2B-mutants.json`: `P6` `L311`, `P7` `L208`)
@@ -401,7 +401,7 @@ Desktop checks `1`–`8` are implemented by **`UX-1`**; tablet/phone checks `9`�
      - `src/ui/probes.ts` → **`6.0`, `6D`**
      - `src/ui/sessionController.ts` → **`6A-R`, `6B`, `6D`, `PHYS-3`**
 5. **Scope Readout & Label Parity (`src/ui/probes.ts:1170,1218,1268-1299`, `src/ui/app.ts:22,3274-3280`):** display `Avg ${session.scopeAvgSteps} steps` on the scope canvas badge (matching `#scope-avg-select` labels `Light (64 steps)` / `Smooth (512 steps)` instead of frame-divided `Avg 16×` / `Avg 128×`, updating `src/ui/app.ts:22` `@invariants` if options change); align paused-at-`t=0` canvas readout (`-- V`, `probes.ts:1268`) with `#scope-legend` (`+0.00 V`); offset `Step N` event marker label (`probes.ts:1170`) away from the `+V_max` left-axis tick (`probes.ts:1218`).
-6. **Guided-Lesson Left Chrome Policy (`UX-1`):** when `session.preset.steps?.length > 0 && !session.unlockAllControls` (guided storyboard lesson in Student Mode: `L01`–`L08`, `L12`, `L13`), hide Grid Size and destructive `#btn-clear-canvas` (shown only in `sandbox-editor` or Teacher Mode), mount `#lesson-mission-card` (mission, Step 1 prediction card visible until answered/dismissed, guidance) at the top of `#panel-brushes`, hide the Brush Palette card **only** when `uiProfile.visibleBrushes.length === 0` (`L02`), and include non-vacuum cells in default `protectRects` callout avoidance.
+6. **Guided-Lesson Left Chrome Policy (`UX-1`):** when `session.preset.steps?.length > 0 && !session.unlockAllControls` (guided storyboard lesson in Student Mode: `L01`–`L08`, `L10`, `L12`, `L13`), hide Grid Size and destructive `#btn-clear-canvas` (shown only in `sandbox-editor` or Teacher Mode), mount `#lesson-mission-card` (mission, Step 1 prediction card visible until answered/dismissed, guidance) at the top of `#panel-brushes`, hide the Brush Palette card **only** when `uiProfile.visibleBrushes.length === 0` (`L02`), and include non-vacuum cells in default `protectRects` callout avoidance.
 7. **GPU Hover Telemetry Placeholder (`#status-bar`, `docs/KNOWN-INCONSISTENCIES.md:75`):** hide dead `φ = — V · |E| = — V/cell` placeholders in GPU mode until a live GPU diagnostics slot exists (either strip them in `BrowserApp.updateHoverStatusBar` while preserving `formatCellTelemetry`, or update `src/ui/sessionController.ts:30,1408-1410` `@invariants` and `tests/ui/app.test.ts:1996-2020` together).
 
 ---

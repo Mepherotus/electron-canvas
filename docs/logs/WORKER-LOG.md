@@ -986,7 +986,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** None — blocked for Elephant review; no physics constant, seed, geometry, threshold, or test assertion was altered.
 - **Suspected cause:** The default `l10Mosfet` `400 + 600`-step window on the promoted `70x40` `G0_planar_8ion` preset is not reliably `>= 3.0x` across seeds (seed 3 on-state mean `0.0234 A`), despite the handoff PoC's `4.054x`; the 3-seed `1,600`-warm `test:long:rtx:mosfet` subset passes `6/6` in `152.25 s` Vitest / `159 s` wall (`[rtx-pool] elapsedMs=150875 <= 380 s`).
 - **Proposed fix:** `tests/long/helpers/lessonContractsCollect.ts` `runL10MosfetSeed` / `tests/long/lesson-contracts.test.ts` `l10Mosfet` → after Elephant/operator review, diagnose the seed-3 400-step on-state transient (e.g. align the `l10Mosfet` warmup with the verified steady regime or re-specify the oracle) without retuning frozen physics constants or thresholds.
-- **Status:** open
+- **Status:** adopted → `dc5381d` (`DEBT-22` closed: opt-in `runL10MosfetSeed` aligned to `1,600 + 1,200` `runMosfet70x40SteadySeed`, default `includeL10Mosfet` set to `false` to eliminate duplicate steady compute against mandatory `test:long:rtx:mosfet` [`6/6` at `24.11x`], and 3-seed `L10` sequential storyboard switching [`3.883x >= 3.0x`] verified in `tests/long/lesson-contracts.test.ts`)
 
 ### 2026-12-28 | 6C | blocker | tests
 - **Agent:** worker · DeepSeek 4.1 Flash (dsh)
@@ -996,7 +996,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** None — blocked; no timeout, cost model, job plan, or gate threshold was changed.
 - **Suspected cause:** Added 4-step `f9-mosfet-transistor` preset replay cost (`+9` preset job steps across 3 seeds) and 70x40 `l10Mosfet` windows push the 126-job pool `+35 s` over baseline (`1,086.04 s -> 1,121 s`), beyond the handoff's expected slack tail under idle host conditions.
 - **Proposed fix:** `tests/long/helpers/lessonContractsCollect.ts` job costs/plan or `package.json` `test:long:rtx` → rebalance/recompute LPT costs or split a named subset gate via Elephant/operator decision so the full gate returns under `1,100 s` without altering physics or assertions.
-- **Status:** open
+- **Status:** adopted → `dc5381d` (`DEBT-22` closed: `includeL10Mosfet` default `false` [`126 -> 123` default jobs] + shared `0`-ULP `25`-frame FIFO `probeResults` staging `runFifoProbeWindow` across pure-DC `runMosfet70x40Window`, `runZeroBiasSeed`, `runL08SteadyDcSeed`, and `runL03NeckScalingSeed`; `test:long:rtx` `81/81` in `1,086.58 s <= 1,100 s`)
 
 ### 2026-12-28 | 6C | blocker | tests
 - **Agent:** worker · DeepSeek 4.1 Flash (dsh)
@@ -1006,7 +1006,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** None — blocked for Elephant review; the single permitted cool rerun was used and still measured `1,141 s`; no physics constant, seed, geometry, threshold, timeout, cost model, or job plan was changed.
 - **Suspected cause:** The 126-job pool is GPU-throughput bound (~`9,013.9 worker-s / 8 = 1,126.7 s` floor), so the FIFO staging saved ~`441 worker-s` on `zeroBias` (`1,112.8 -> 671.7` total) rather than the handoff-projected `-1,050 worker-s` / `60-75 worker-s` (each `34,649`-step `zeroBias` job still costs ~`222 s` of GPU time), while `l10Mosfet`'s `1,600 + 1,200` windows added ~`273 worker-s` (`~100 -> 372.7` total); the handoff's `982-988 s` projection therefore did not hold on this idle host.
 - **Proposed fix:** `tests/long/helpers/lessonContractsCollect.ts` / `docs/KNOWN-INCONSISTENCIES.md` DEBT-22 → recalibrate the RTX 3070 8-worker budget and projected worker-s from the measured `222 s` `zeroBias` compute floor, and have Elephant/operator decide whether to split a named subset gate or reduce job cost without altering physics, assertions, or thresholds.
-- **Status:** open
+- **Status:** adopted → `dc5381d` (`DEBT-22` closed: deduplicated `372.7 worker-s` `l10Mosfet` steady jobs from default `planContractJobs()` [`126 -> 123` jobs, already covered by mandatory `test:long:rtx:mosfet` `6/6` in `150.72 s <= 380 s`] and extended shared `25`-frame FIFO `probeResults` staging to `runL08SteadyDcSeed` and `runL03NeckScalingSeed`; `test:long:rtx` `81/81` in `1,086.58 s <= 1,100 s`)
 
 ### 2026-12-28 | 6C | minor | environment
 - **Agent:** worker · DeepSeek 4.1 Flash (dsh)
@@ -1016,4 +1016,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Waited for `loadavg` to drop before the RTX gates and recorded pre/post `loadavg` with every timing.
 - **Suspected cause:** Shared 4c/8t host background load (`loadavg` spike during `npm test` and the first Dawn run), not the 6C changes.
 - **Proposed fix:** `docs/logs/README.md` / `AGENTS.md` §1 → treat `npm test <= 44 s` as advisory whenever `loadavg` is elevated and cite the idle-host condition alongside any recorded wall time.
-- **Status:** open
+- **Status:** duplicate of `2026-12-27 | PHYS-5 | minor | tests` & `2026-12-26 | SEC-1 | minor | environment` (`AGENTS.md` §1 already qualifies `npm test <= 44 s` as a 56-file `PERF-1` idle-host reference and instructs co-reporting `loadavg` when shared-host load elevates wall time with zero failing assertions)
