@@ -1,7 +1,7 @@
 ## Phase `SCI-1`: Scientific Transparency, Lesson Language & Comment Sweep
 
 * **Phase ID:** `SCI-1`
-* **Status:** BLOCKED (UX-3)
+* **Status:** READY
 * **Release:** v2.2
 * **Roadmap:** Scientific language calibration, PIC scaling table, and model-boundary transparency
 * **Depends On (Upstream):** `6C`, `UX-3`
@@ -34,3 +34,4 @@
   * **Checkpoint `SCI-1-1`:** Run Elephant Code-Fit Pass after `6C` lands (including reviewing `L10` MOSFET copy) before Goldfish review.
   * **Goldfish Focus:** G1, G2, G3, G4, G5 — verify zero physics/logic regressions, test-pin compliance (`lessons.test.ts`, `strings.test.ts`, `app.test.ts`), and scientific accuracy of every updated explanation.
   * **[Handoff Note]:** 6C completed: 44 storyboard steps across 11 guided lessons including L10 f9-mosfet-transistor 70x40 G0_planar_8ion 4-step storyboard; 44 callout bodyHtml strings are sanitizeInlineHtml byte-identical; shortLabels stay <= 24 chars with no << or >>.
+  * **[Handoff Note]:** UX-3 DONE: 3-tier responsive layout landed with 0 physics/lesson diffs; #dialog-why-world is opened from #mobile-overflow-menu (#mobile-menu-why-world) on phones (<=768px) and keeps 48px touch targets on #agpl-source-notice and modal controls.

@@ -1,0 +1,211 @@
+{
+  "schemaVersion": 2,
+  "runner": 3,
+  "mutantsSpec": "docs/audits/UX-3-mutants.json",
+  "mutantsSha256": "ee4b90f55da83afa05df97890e0f805fe60bbf91fa536cd6c3fa5067f939a5d0",
+  "gitHead": "3697959b4fa3baeeb17976fa1969c2dbfe980b03",
+  "updatedAt": "2026-12-28T10:07:17.817Z",
+  "srcTreeClean": true,
+  "stages": {
+    "baseline": {
+      "timestamp": "2026-12-28T10:06:53.742Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 8,
+        "KILLED": 8,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "M1",
+          "archetype": "responsive-tier-breakpoint-thresholds",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux3-mobile.test.ts",
+          "diffHash": "2c6fbfa24e0c",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 'tablet' to be 'phone' // Object.is equality | at tests/ui/ux3-mobile.test.ts:110:40 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3167
+        },
+        {
+          "id": "M2",
+          "archetype": "mobile-tab-brushes-hide-empty-only",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux3-mobile.test.ts",
+          "diffHash": "e171a02d05b1",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: f4-capacitor: expected { hideBrushesTab: true } to deeply equal { hideBrushesTab: false } | at tests/ui/ux3-mobile.test.ts:165:28 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2944
+        },
+        {
+          "id": "M3",
+          "archetype": "mobile-sheet-toggle-dismiss-and-section",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux3-mobile.test.ts",
+          "diffHash": "1609d4552c6a",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 'layers' to be null | at tests/ui/ux3-mobile.test.ts:206:46 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3111
+        },
+        {
+          "id": "M4",
+          "archetype": "mobile-overflow-menu-toggle",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux3-mobile.test.ts",
+          "diffHash": "2a161ad58ac4",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected false to be true // Object.is equality | at tests/ui/ux3-mobile.test.ts:252:54 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3102
+        },
+        {
+          "id": "M5",
+          "archetype": "mobile-scope-default-collapse-guard",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux3-mobile.test.ts",
+          "diffHash": "bb567fc36037",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected false to be true // Object.is equality | at tests/ui/ux3-mobile.test.ts:402:62 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3376
+        },
+        {
+          "id": "M6",
+          "archetype": "canvas-dpr-clamp-2x-ceiling",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux3-mobile.test.ts",
+          "diffHash": "fdd0cda125ed",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 3 to be 2 // Object.is equality | at tests/ui/ux3-mobile.test.ts:121:46 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3423
+        },
+        {
+          "id": "M7",
+          "archetype": "pinch-cancels-stroke-and-clears-probe",
+          "targetFile": "src/ui/workspaceEvents.ts",
+          "targetTest": "tests/ui/workspaceEvents.test.ts",
+          "diffHash": "40b826206729",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1 to be +0 // Object.is equality | at tests/ui/workspaceEvents.test.ts:661:49 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4056
+        },
+        {
+          "id": "M8",
+          "archetype": "pinch-zoom-distance-ratio",
+          "targetFile": "src/ui/workspaceEvents.ts",
+          "targetTest": "tests/ui/workspaceEvents.test.ts",
+          "diffHash": "39efd6f977b1",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 10.285714285714286 to be close to 25.714285714285715, received difference is 15.428571428571429, but expected 0.00005 | at tests/ui/workspaceEvents.test.ts:958:33 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vites",
+          "durationMs": 4055
+        }
+      ]
+    },
+    "hardened": {
+      "timestamp": "2026-12-28T10:07:17.817Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 8,
+        "KILLED": 8,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "M1",
+          "archetype": "responsive-tier-breakpoint-thresholds",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux3-mobile.test.ts",
+          "diffHash": "2c6fbfa24e0c",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 'tablet' to be 'phone' // Object.is equality | at tests/ui/ux3-mobile.test.ts:110:40 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4096
+        },
+        {
+          "id": "M2",
+          "archetype": "mobile-tab-brushes-hide-empty-only",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux3-mobile.test.ts",
+          "diffHash": "e171a02d05b1",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: f4-capacitor: expected { hideBrushesTab: true } to deeply equal { hideBrushesTab: false } | at tests/ui/ux3-mobile.test.ts:165:28 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3880
+        },
+        {
+          "id": "M3",
+          "archetype": "mobile-sheet-toggle-dismiss-and-section",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux3-mobile.test.ts",
+          "diffHash": "1609d4552c6a",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 'layers' to be null | at tests/ui/ux3-mobile.test.ts:206:46 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4218
+        },
+        {
+          "id": "M4",
+          "archetype": "mobile-overflow-menu-toggle",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux3-mobile.test.ts",
+          "diffHash": "2a161ad58ac4",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected false to be true // Object.is equality | at tests/ui/ux3-mobile.test.ts:252:54 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4132
+        },
+        {
+          "id": "M5",
+          "archetype": "mobile-scope-default-collapse-guard",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux3-mobile.test.ts",
+          "diffHash": "bb567fc36037",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected false to be true // Object.is equality | at tests/ui/ux3-mobile.test.ts:402:62 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4144
+        },
+        {
+          "id": "M6",
+          "archetype": "canvas-dpr-clamp-2x-ceiling",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux3-mobile.test.ts",
+          "diffHash": "fdd0cda125ed",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 3 to be 2 // Object.is equality | at tests/ui/ux3-mobile.test.ts:121:46 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4247
+        },
+        {
+          "id": "M7",
+          "archetype": "pinch-cancels-stroke-and-clears-probe",
+          "targetFile": "src/ui/workspaceEvents.ts",
+          "targetTest": "tests/ui/workspaceEvents.test.ts",
+          "diffHash": "40b826206729",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 1 to be +0 // Object.is equality | at tests/ui/workspaceEvents.test.ts:661:49 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4885
+        },
+        {
+          "id": "M8",
+          "archetype": "pinch-zoom-distance-ratio",
+          "targetFile": "src/ui/workspaceEvents.ts",
+          "targetTest": "tests/ui/workspaceEvents.test.ts",
+          "diffHash": "39efd6f977b1",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 10.285714285714286 to be close to 25.714285714285715, received difference is 15.428571428571429, but expected 0.00005 | at tests/ui/workspaceEvents.test.ts:958:33 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vites",
+          "durationMs": 4842
+        }
+      ]
+    }
+  }
+}

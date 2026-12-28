@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/SEC-1-mutants.json",
   "mutantsSha256": "e34223c4b6df8165cae39a221e147454f388c072f3e50dc34da011d01d4bad11",
-  "gitHead": "e7be6e6d52f2705f09f33aec9416ffe239e31d48",
-  "updatedAt": "2026-12-28T07:04:57.971Z",
+  "gitHead": "3697959b4fa3baeeb17976fa1969c2dbfe980b03",
+  "updatedAt": "2026-12-28T10:07:59.814Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -152,7 +152,7 @@
       ]
     },
     "hardened": {
-      "timestamp": "2026-12-28T07:04:57.971Z",
+      "timestamp": "2026-12-28T10:07:59.814Z",
       "typecheckRan": true,
       "counts": {
         "total": 12,
@@ -170,7 +170,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected false to be true // Object.is equality | at tests/ui/sec1-resilience.test.ts:234:43 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 5247
+          "durationMs": 5071
         },
         {
           "id": "S2",
@@ -181,7 +181,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected '<b onclick=\"alert(1)\" style=\"color:re…' to be '<b>Bold</b>' // Object.is equality | at tests/ui/sec1-resilience.test.ts:245:84 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 5282
+          "durationMs": 4795
         },
         {
           "id": "S3",
@@ -192,7 +192,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 'f < f_c and |I| < 0.01 A and |H| >= 0…' to be 'f &lt; f_c and |I| &lt; 0.01 A and |H…' // Object.is equality | at tests/ui/sec1-resilience.test.ts:239:76 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner",
-          "durationMs": 5346
+          "durationMs": 4904
         },
         {
           "id": "S4",
@@ -203,7 +203,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected [Function] to throw an error | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:1509:21) | at Proxy.<anonymous> (file://node_modules/@vitest/expect/dist/index.js:972:17) | at Proxy.methodWrapper (file://node_modules/chai/index.js:168",
-          "durationMs": 3539
+          "durationMs": 3027
         },
         {
           "id": "S5",
@@ -214,7 +214,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected { v: 2, …(4) } to be null | at tests/ui/share.test.ts:1024:9 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 3161
+          "durationMs": 3540
         },
         {
           "id": "S6",
@@ -225,7 +225,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected { v: 2, …(5) } to be null | at tests/ui/share.test.ts:998:51 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 3172
+          "durationMs": 3402
         },
         {
           "id": "S7",
@@ -236,7 +236,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected { v: 2, …(4) } to be null | at tests/ui/share.test.ts:1006:49 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 3161
+          "durationMs": 3478
         },
         {
           "id": "S8",
@@ -247,7 +247,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected '<b onclick=\"alert(1)\">Bold</b><script…' to be '<b>Bold</b>Safe' // Object.is equality | at tests/ui/share.test.ts:1126:57 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 3158
+          "durationMs": 3562
         },
         {
           "id": "S9",
@@ -258,7 +258,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected '<b onclick=\"alert(1)\">Bold</b><script…' to be '<b>Bold</b>Safe' // Object.is equality | at tests/ui/sec1-resilience.test.ts:365:28 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 4905
+          "durationMs": 5101
         },
         {
           "id": "S10",
@@ -269,7 +269,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/sec1-resilience.test.ts:635:7 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 4520
+          "durationMs": 4527
         },
         {
           "id": "S11",
@@ -280,7 +280,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/sec1-resilience.test.ts:684:29 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 4533
+          "durationMs": 4427
         },
         {
           "id": "S12",
@@ -291,7 +291,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected \"spy\" to be called with arguments: [ { reason: 'unknown', …(1) } ] | | Received: |",
-          "durationMs": 4501
+          "durationMs": 4302
         }
       ]
     }

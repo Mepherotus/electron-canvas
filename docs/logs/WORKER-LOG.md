@@ -1047,3 +1047,23 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** N/A.
 - **Proposed fix:** None.
 - **Status:** rejected: no friction reported (drift audit of UX-2)
+
+### 2026-12-28 | UX-3 | minor | spec
+- **Agent:** worker · Antigravity
+- **Task:** Resume Phase UX-3 from `W2_IMPL_IN_PROGRESS`, verify layout screenshots, and close out.
+- **Friction:** `index.html` line 2033 (and `docs/UI-UX-SPEC.md` line 337) sets the Fold D step-pill compaction tier to `@media (min-width: 769px) and (max-width: 1366px)`, whereas the handoff Architectural Design §1 item 2 lists `769–1365 px`; additionally, in `artifacts/visual/ux3/ux3-after-1366x768.png` and `ux3-after-1280x720.png`, `#scope-avg-select` (`max-width: 100px`) visually truncates `Smooth (512 steps)` to `Smooth (512 s` inside the native `<select>` box while still passing `scrollWidth <= clientWidth + 1`.
+- **Impact:** None on gates or tests; kept `1366px` intact because it keeps `#band-t1` on a clean single row at `1366×768` with zero overflow.
+- **Workaround:** Documented the minor visual observation here and left `index.html` unchanged so the verified `112/112` CDP audit stays aligned with `docs/UI-UX-SPEC.md`.
+- **Suspected cause:** `max-width: 100px` on `#scope-avg-select` in the `769–1599 px` scope-header wrap tier is slightly narrower than the longest option label (`Smooth (512 steps)`).
+- **Proposed fix:** `index.html` (`@media (min-width: 769px) and (max-width: 1599px)` `#scope-avg-select`) → widen `#scope-avg-select` or use a shorter option label (follow-up visual polish in `UX-4` if desired), and align the `1365 px` vs `1366 px` spec note.
+- **Status:** open
+
+### 2026-12-28 | UX-3 | none | other
+- **Agent:** worker · Antigravity
+- **Task:** Verify and close out Phase UX-3 (unit, Dawn GPU CI, 5-viewport Intel Chrome CDP `--audit-layout`, 6-spec `48/48` mutation audit, `graph:semantic`, and Commit 2).
+- **Friction:** None; resuming from existing working-tree edits passed `graph:docs --check`, `headers:audit`, `typecheck`, `build`, `npm test` (`67/67` files, `1,334/1,334` tests), `test:gpu:ci` (`21/21` files, `156/156` tests), `cdp-visual-check.mjs --audit-layout` (`112/112` checks, `0` errors), all 6 hardened mutation specs (`48/48 KILLED`), `ladder done UX-3`, `graph:semantic` (`finalized`), `ladder validate`, and `audit-release.mjs --stage-c` (`0` findings) on the first run.
+- **Impact:** None.
+- **Workaround:** Recorded all exact measurements and screenshot paths in ladder notes before closing `UX-3` and committing Commit 2.
+- **Suspected cause:** N/A.
+- **Proposed fix:** None.
+- **Status:** open

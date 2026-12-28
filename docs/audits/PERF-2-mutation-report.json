@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/PERF-2-mutants.json",
   "mutantsSha256": "20d5459e4e116158a2d96cb48461de949162305188ad7e94197a49b876c3c59c",
-  "gitHead": "e7be6e6d52f2705f09f33aec9416ffe239e31d48",
-  "updatedAt": "2026-12-28T06:58:58.451Z",
+  "gitHead": "3697959b4fa3baeeb17976fa1969c2dbfe980b03",
+  "updatedAt": "2026-12-28T10:07:34.619Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -86,7 +86,7 @@
       ]
     },
     "hardened": {
-      "timestamp": "2026-12-28T06:58:58.451Z",
+      "timestamp": "2026-12-28T10:07:34.619Z",
       "typecheckRan": true,
       "counts": {
         "total": 6,
@@ -104,7 +104,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected false to be true // Object.is equality | at tests/ui/probes.test.ts:1458:58 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2929
+          "durationMs": 2385
         },
         {
           "id": "PF2",
@@ -115,7 +115,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 67 to be close to 29.500000000000004, received difference is 37.5, but expected 5e-10 | at tests/ui/probes.test.ts:1547:29 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2900
+          "durationMs": 2284
         },
         {
           "id": "PF3",
@@ -126,7 +126,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/probes.test.ts:1674:37 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2849
+          "durationMs": 2391
         },
         {
           "id": "PF4",
@@ -137,7 +137,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected [ +0, 1, -1, +0, +0, +0, +0, +0, …(8) ] to deeply equal [ +0, 6, -6, +0, +0, +0, +0, +0, …(8) ] | at expectElectrodesMatch (tests/sim/simState.test.ts:214:52) | at tests/sim/simState.test.ts:320:5 | at file://node_modules/@vitest/runner/dist/index.js:146:",
-          "durationMs": 2531
+          "durationMs": 2039
         },
         {
           "id": "PF5",
@@ -148,7 +148,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected FakeLegendElement{ …(7) } to be FakeLegendElement{ …(7) } // Object.is equality | at tests/ui/perf2-loop.test.ts:153:38 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2229
+          "durationMs": 2157
         },
         {
           "id": "PF6",
@@ -159,7 +159,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected false to be true // Object.is equality | at tests/ui/perf2-loop.test.ts:236:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2043
+          "durationMs": 2068
         }
       ]
     }
