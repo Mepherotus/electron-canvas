@@ -1026,7 +1026,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Added `redactPublicSummary` in `scripts/roadmap.ts` to strip internal workflow tokens (`DEBT-`/`FRIC-` IDs and agent/tool names) from all public roadmap summaries, regenerated `docs/ROADMAP.md`/`README.md`, and left `docs/ladder/` untouched.
 - **Suspected cause:** Phase metadata lock commit `cda76fc` wrote an internal debt ID into the public `* **Roadmap:**` field while the generator trusted summaries verbatim despite its "strictly redacted" contract.
 - **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/elephant-contract.md` / `scripts/ladder.ts` → validate that public `* **Roadmap:**` summaries contain no redaction-regex tokens at spec-lock time so the ladder never issues a public summary that fails `scripts/roadmap.ts` redaction.
-- **Status:** open
+- **Status:** adopted → `e7be6e6` (`redactPublicSummary` added in `scripts/roadmap.ts`); ladder `validate` public-summary redaction lint scheduled → `TOOLS-3`
 
 ### 2026-12-28 | UX-2 | minor | environment
 - **Agent:** worker · DeepSeek 4.1 Flash (dsh)
@@ -1036,7 +1036,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Recorded pre/post `loadavg` with every gate timing and kept the new renderer pixel tests at `120×80`..`360×360`.
 - **Suspected cause:** Shared 4c/8t host background load during the phase gates, not the UX-2 changes.
 - **Proposed fix:** `AGENTS.md` §1 / `.agent/tmp/phase-<ID>-handoff.md` → keep co-reporting `loadavg` for `npm test`/`test:gpu:ci`/`test-gpu.sh` timings on shared hosts and treat the idle-host `<= 44 s` reference as advisory when `loadavg > 2`.
-- **Status:** open
+- **Status:** duplicate of `2026-12-28 | 6C | minor | environment` & `2026-12-27 | PHYS-5 | minor | tests` (`AGENTS.md` §1 already qualifies `npm test <= 44 s` as a 56-file idle-host reference and instructs co-reporting `loadavg` on shared hosts)
 
 ### 2026-12-28 | UX-2 | none | other
 - **Agent:** worker · DeepSeek 4.1 Flash (dsh)
@@ -1046,4 +1046,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Recorded every gate receipt in ladder notes and committed code/tests/lessons/docs in `e7be6e6` before mutation hardening.
 - **Suspected cause:** N/A.
 - **Proposed fix:** None.
-- **Status:** open
+- **Status:** rejected: no friction reported (drift audit of UX-2)
