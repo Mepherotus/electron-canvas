@@ -1,10 +1,10 @@
 ## Phase `DOCS-4`: Reproducible Benchmarks, Public README & FLA-2.0 Guide
 
 * **Phase ID:** `DOCS-4`
-* **Status:** BLOCKED (SCI-1, UX-2, UX-4, 6E)
+* **Status:** BLOCKED (6E, TOOLS-3B)
 * **Release:** v2.2
 * **Roadmap:** Reproducible validation benchmarks, accessible README onboarding, and plain-language CLA guide
-* **Depends On (Upstream):** `SCI-1`, `UX-2`, `UX-4`, `6E`
+* **Depends On (Upstream):** `SCI-1`, `UX-2`, `UX-4`, `6E`, `TOOLS-3B`
 * **Depended On By (Downstream):** None (post-release)
 * **Functional Description:**
   * **Reproducible Physics Validation Report & SVG Plots:** add `scripts/export-validation-report.ts` generating `docs/SCIENTIFIC-VALIDATION.md` + deterministic `docs/validation/*.svg` plots (kept outside `_site/`'s 5-file GitHub Pages bundle) covering `F6.1`, `F6.3`, `F1`, `F3`, `F7`, `L08`, and `L12`/`L13` from 3-seed GPU benchmark outputs with explicit measurement parameters, 3-seed uncertainty spreads, and discretization error notes, plus an opt-in `workflow_dispatch`/release-tag CI artifact workflow.
@@ -27,3 +27,4 @@
 * **Missing Information / TODOs:**
   * **Checkpoint `DOCS-4-1`:** Confirm final `v2.2` RTX 3-seed benchmark artifact is fresh before generating `docs/SCIENTIFIC-VALIDATION.md` and `docs/validation/*.svg`.
   * **Goldfish Focus:** G1, G2, G3, G4, G5 — verify `CLA_FLA_HASHES` invariance, `ALLOWED_SITE_FILES` 5-file compliance, reproducible SVG generation, and `scripts/roadmap.ts` `Shipped*` unit tests.
+  * **[Handoff Note]:** From TOOLS-3 Stage 1A (2026-12-30): once TOOLS-3B publishes docs/ELEPHANT-LADDER-ARCHITECTURE.md, add public links to docs/ELEPHANT-LADDER-ARCHITECTURE.md in README.md (strictly outside <!-- roadmap:start -->..<!-- roadmap:end -->) and CONTRIBUTING.md while keeping CLA.md byte-identical and ALLOWED_SITE_FILES at 5 files.

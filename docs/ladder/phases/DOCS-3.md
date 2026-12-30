@@ -1,7 +1,7 @@
 ## Phase `DOCS-3`: Decide on GitHub Milestones & Issues Sync (Post-Release)
 
 * **Phase ID:** `DOCS-3`
-* **Status:** READY
+* **Status:** DONE
 * **Release:** internal
 * **Depends On (Upstream):** `7A`
 * **Depended On By (Downstream):** None (post-release)
@@ -18,3 +18,4 @@
   ```
 * **Missing Information / TODOs:**
   * **Checkpoint `DOCS-3-1`:** Owner decision recorded.
+  * **[Handoff Note]:** Checkpoint DOCS-3-1 & Drift audit of DOCS-3 (2026-12-30, owner-approved): REJECT automated npm run roadmap -- --sync-github 1-issue-per-phase mirroring. docs/ROADMAP.md and README.md remain the single deterministic roadmap source; GitHub Issues stay dedicated to community bug reports and 6E community-experiment submissions; shipped milestones (v2.0.0, v2.1.0, v2.2.0) track via git tags and GitHub Releases. 0 Worker commits, 0 follow-up sync phases scaffolded.

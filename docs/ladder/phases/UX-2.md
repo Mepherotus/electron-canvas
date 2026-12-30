@@ -3,7 +3,7 @@
 * **Phase ID:** `UX-2`
 * **Status:** DONE
 * **Release:** v2.1
-* **Roadmap:** Canvas visual hierarchy polish for dopants, voltage maps, tails, field arrows, camera framing, live hover telemetry, and DEBT-19 pre-convolution
+* **Roadmap:** Canvas visual hierarchy polish for dopants, voltage maps, tails, field arrows, camera framing, live hover telemetry, and separable voltage pre-convolution
 * **Depends On (Upstream):** `6A`, `HOTFIX-1`, `TOOLS-1`, `7A`, `SEC-1`, `6C`, `PERF-2`
 * **Depended On By (Downstream):** `UX-3`, `UX-4`, `DOCS-4`
 * **Mutation Regression:** `6A-R`, `6B`, `6C`, `6D`, `PERF-2`, `PHYS-1B2`, `PHYS-1C`, `PHYS-4`, `SEC-1`, `UX-1`
