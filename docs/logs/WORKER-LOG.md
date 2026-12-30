@@ -1086,7 +1086,7 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Added `@media (min-width: 1600px) and (pointer: fine) { .callout-card { width: 360px; } }` in `index.html` (within `docs/UI-UX-SPEC.md` §3.3.1 `220..360 px`) so `f10-rc-lowpass` step 0 clears cleanly with `#entry-banner` visible (`119/119` pass); restored the exact phrase on `src/ui/app.ts:7` and added a separate invariant line for the null canvas context path.
 - **Suspected cause:** `f10-rc-lowpass` step 0 had ~2 px vertical slack at `300 px` callout width prior to `#entry-banner`.
 - **Proposed fix:** `index.html` (`#scope-timediv-select` padding-right / max-width in the `769–1599 px` tier) → widen slightly in a future UI polish pass if desired.
-- **Status:** open
+- **Status:** adopted → `b657e6e` (`@media (min-width: 1600px) and (pointer: fine)` `.callout-card { width: 360px; }` within `UI-UX-SPEC.md` §3.3.1 & `src/ui/app.ts:7` header phrase restore; pre-existing `#scope-timediv-select` chevron graze at `1280×720` noted as minor non-blocking visual polish)
 
 ### 2026-12-30 | UX-4 | none | other
 - **Agent:** worker · Antigravity
@@ -1096,4 +1096,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** None.
 - **Suspected cause:** N/A.
 - **Proposed fix:** None.
-- **Status:** open
+- **Status:** rejected: no friction reported (drift audit of UX-4)
