@@ -611,7 +611,7 @@ Centralized English didactic copy, UI labels, layer descriptions, brush tooltips
 
 - `UI_STRINGS` constant dictionary containing all user-facing labels, layer descriptions, brush descriptions, probe descriptions, tooltip entries (`UI_STRINGS.tooltips`), and "Under the Hood" simulation disclosures (`UI_STRINGS.liberties`).
 - `WORLD_SETTINGS_DESCRIPTIONS` dictionary containing structured educational descriptions, effect summaries, and numerical stability bounds for all physical constants.
-- `PIC_SCALING_ROWS` (`PicScalingRow[]`) normalized 2D PIC parameter scaling table matching canonical `DEFAULT_WORLD` defaults.
+- `PIC_SCALING_ROWS` (`PicScalingRow[]`) normalized 2D PIC parameter scaling table matching canonical world defaults.
 - `MODEL_BOUNDARY_SUMMARY` (`ModelBoundarySummary`, `ModelBoundaryItem`) separating directly integrated physical laws from effective 2D mesoscopic closures.
 
 **Anti-scope:**

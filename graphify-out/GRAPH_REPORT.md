@@ -1,16 +1,18 @@
 # Graph Report - Electron Canvas  (2026-12-30)
 
 ## Corpus Check
-- cluster-only mode — file stats not available
+- 272 files · ~602,832 words
+- Verdict: corpus is large enough that graph structure adds value.
+- Unclassified: 5 file(s) not represented in the graph (top: (none) 3, .cff 1, .bat 1)
 
 ## Summary
-- 3958 nodes · 10706 edges · 205 communities (152 shown, 53 thin omitted)
+- 3958 nodes · 10707 edges · 206 communities (153 shown, 53 thin omitted)
 - Extraction: 90% EXTRACTED · 10% INFERRED · 0% AMBIGUOUS · INFERRED: 1104 edges (avg confidence: 0.91)
-- Token cost: 0 input · 0 output
+- Token cost: 459,180 input · 0 output
 
 ## Graph Freshness
-- Built by the pre-commit hook on top of `16c611c9`; this report already includes the changes of the commit that contains it.
-- It is stale only if files changed after the last commit that touched it: `git log -1 --format=%h -- graphify-out/GRAPH_REPORT.md`.
+- Built from commit: `79e19de4`
+- Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
@@ -205,6 +207,7 @@
 - Band Offset & Solver Docs
 - Thermostat WGSL Shader Index
 - Grid Render Shader
+- Electron Canvas
 - In-Memory Storage Helper
 - Vector Field Render Shader
 - WGSL Voltage Prepass Shader
@@ -227,16 +230,16 @@
 10. `buildSimState()` - 64 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `Module `src/ui/app.ts`` --references--> `GPUInternalError`  [INFERRED]
+  docs/generated/MODULE-CONTRACTS.md → tests/ui/sec1-resilience.test.ts
+- `Module `src/ui/format.ts`` --references--> `formatAcFrequencyLabel()`  [INFERRED]
+  docs/generated/MODULE-CONTRACTS.md → src/ui/format.ts
 - `Module `src/ui/materialEditor.ts`` --references--> `SimulationSession`  [INFERRED]
   docs/generated/MODULE-CONTRACTS.md → src/ui/sessionController.ts
-- `Module `src/webgpu/stages/bonds.ts`` --references--> `BondStage`  [INFERRED]
-  docs/generated/MODULE-CONTRACTS.md → src/webgpu/stages/bonds.ts
-- `Rejected Alternatives (Do Not Repeat)` --references--> `GpuSnapshot`  [INFERRED]
-  docs/adr/0021-gpu-only-architecture-and-cpu-solver-retirement.md → src/webgpu/state.ts
-- `Module `scripts/measure.ts`` --references--> `BrowserRunnerOptions`  [INFERRED]
-  docs/generated/MODULE-CONTRACTS.md → scripts/measure.ts
-- `Module `scripts/measure.ts`` --references--> `ChromeLessonContractsPoolOptions`  [INFERRED]
-  docs/generated/MODULE-CONTRACTS.md → scripts/measure.ts
+- `Module `src/ui/probes.ts`` --references--> `ProbeHost`  [INFERRED]
+  docs/generated/MODULE-CONTRACTS.md → src/ui/probes.ts
+- `Module `src/ui/probes.ts`` --references--> `ProbeType`  [INFERRED]
+  docs/generated/MODULE-CONTRACTS.md → src/ui/probes.ts
 
 ## Import Cycles
 - 2-file cycle: `src/sim/bonds.ts -> src/sim/morph.ts -> src/sim/bonds.ts`
@@ -253,7 +256,7 @@
 - **Semiconductor Valence-Bond & Homojunction Physics** — docs_adr_0005_non_particle_holes_as_bond_vacancies_adr0005, docs_adr_0005_non_particle_holes_as_bond_vacancies_option_s_well, docs_adr_0005_non_particle_holes_as_bond_vacancies_homojunction_alignment, docs_adr_0005_non_particle_holes_as_bond_vacancies_band_collar [EXTRACTED 1.00]
 - **v2.1 Release Milestone Closeouts** — changelog_electron_canvas_v2_1_0, docs_known_inconsistencies_6c_closeout, docs_known_inconsistencies_phys5_closeout, docs_known_inconsistencies_ux2_closeout, docs_known_inconsistencies_ux3_closeout [EXTRACTED 1.00]
 
-## Communities (205 total, 53 thin omitted)
+## Communities (206 total, 53 thin omitted)
 
 ### Community 0 - "Ladder Debt Tracking Schema"
 Cohesion: 0.06
@@ -564,8 +567,8 @@ Cohesion: 0.12
 Nodes (26): Module `src/sim/materials.ts`, Module `src/sim/scene.ts`, DEFAULT_MATERIALS, Material, MaterialCode, Acceptor, Contact, ContactMinus (+18 more)
 
 ### Community 83 - "Architecture & Design Docs"
-Cohesion: 0.05
-Nodes (38): Electron Canvas v2.0.0 Release, Electron Canvas v2.1.0 Release, CI Verification Suite, FSFE Fiduciary Licence Agreement 2.0 (FLA-2.0), Contributing Guide, 2DEG Fermi Degeneracy Pressure Force, 9-Stage FULL_STEP Compute Pipeline, SEC-1 Sanitization, Payload Bounds and Recovery (+30 more)
+Cohesion: 0.10
+Nodes (20): Electron Canvas v2.0.0 Release, Electron Canvas v2.1.0 Release, 2DEG Fermi Degeneracy Pressure Force, 9-Stage FULL_STEP Compute Pipeline, SEC-1 Sanitization, Payload Bounds and Recovery, Electron Canvas System Architecture, Phase 6C L10 MOSFET Storyboard and DEBT-22 Closeout, Phase PHYS-5 MOSFET Band Collar and Crossing Counters (+12 more)
 
 ### Community 85 - "WGSL Index Export Script"
 Cohesion: 0.20
@@ -843,6 +846,10 @@ Nodes (6): Bindings of `WGSL_THERMOSTAT`, Constants of `WGSL_THERMOSTAT`, Entry 
 Cohesion: 0.25
 Nodes (8): 4.1 Numerical Stability Gate, 4.2 Exact Discrete Charge Conservation, 4.3 Emergent Solid-State Physics, 4.4 Non-Stalling Power Supply (PSU) & Capacitive Insulated Gate, 4.5 2DEG Fermi Degeneracy Pressure Force, 4.6 Diagnostics, Probes & Dual-Axis DSO Oscilloscope, 4.7 WebGPU Rendering Pipeline & Poynting Vector Field Tone Mapping, 4. Subsystem Invariants & Core Constraints
 
+### Community 197 - "Electron Canvas"
+Cohesion: 0.12
+Nodes (18): CI Verification Suite, FSFE Fiduciary Licence Agreement 2.0 (FLA-2.0), Contributing Guide, Known Inconsistencies and Tech-Debt Ledger, Architecture Decision Records ADR-0001 to ADR-0021, Documentation and ADR Index (docs/llms.txt), AI Agents & Contributing Guidelines, Architecture Summary (+10 more)
+
 ### Community 198 - "In-Memory Storage Helper"
 Cohesion: 1.00
 Nodes (3): runTier1BondsF4Seed(), leftAssemblyCharge(), meanAbsLeftCharge()
@@ -864,7 +871,7 @@ Cohesion: 0.50
 Nodes (4): Bindings of `WGSL_BONDS`, Entry points of `WGSL_BONDS`, `WGSL_BONDS` — `src/webgpu/stages/bonds.ts:660`, WGSL_BONDS
 
 ## Knowledge Gaps
-- **114 isolated node(s):** `ADR-0012`, `WEBGPU_ERROR_PATTERNS`, `ADR-0012`, `ADR-0017`, `DEFAULT_VIEWPORTS` (+109 more)
+- **114 isolated node(s):** `ADR-0012`, `WEBGPU_ERROR_PATTERNS`, `ADR-0012`, `DEFAULT_VIEWPORTS`, `ADR-0021` (+109 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1536 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **53 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -872,7 +879,7 @@ Nodes (4): Bindings of `WGSL_BONDS`, Entry points of `WGSL_BONDS`, `WGSL_BONDS` 
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `vitest` connect `GPU Diagnostics and Tests` to `Ladder Debt Tracking Schema`, `Browser Session Management`, `GPU Diagnostics Staging`, `strings.ts`, `Lesson Physics Verification`, `Chrome Process Locking`, `Agent Repo Tools Registry`, `Roadmap Generation Script`, `Mutation Runner Config`, `createScene`, ``WGSL_RENDER_PARTICLES` — `src/webgpu/wgsl/renderShaders.ts:814``, `sec1-resilience.test.ts`, `Mutation Runner`, `Workspace Events and Overlay`, `Release Audit & CLA Gate`, `Oscilloscope Signal Display`, `Camera Viewport Controls`, `Materials & Cell Telemetry`, `Pages Build Preview Config`, `Server Process Info`, `WGSL Shader Check Tool`, `Ladder DAG and Debt Fixtures`, `GPU Stage Execution Harness`, `Graph Docs and WGSL Indexing`, `Benchmark Scenes & Device`, `Workspace State Serialization`, `Singlefile Lesson Export`, `MockElement`, `WGSL Shader Compilation`, `app.ts`, `WebGPU Evaluators & Push`, `Canvas Editing & History`, `Semiconductor Material Definitions`, `experiments.ts`, `Script Test Fixtures and Rules`, `Canvas Brush Painter`, `World Settings Dialog Tests`, `Elephant Pack Generator`, `Chrome Contract Test Runner`, `psu.ts`, `Header Audit Script`, `Module Contracts and Shared Utilities`, `Module `src/ui/app.ts``, `CLA Check Script and Tests`, `Scene`, `Mock DOM Tree Builder`, `initApp`, `simState.ts`?**
-  _High betweenness centrality (0.156) - this node is a cross-community bridge._
+  _High betweenness centrality (0.142) - this node is a cross-community bridge._
 - **Are the 5 inferred relationships involving `SimulationSession` (e.g. with `Module `src/ui/app.ts`` and `Module `src/ui/materialEditor.ts``) actually correct?**
   _`SimulationSession` has 5 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `ADR-0012`, `WEBGPU_ERROR_PATTERNS`, `ADR-0012` to the rest of the system?**
@@ -880,7 +887,7 @@ _Questions this graph is uniquely positioned to answer:_
 - **Should `Ladder Debt Tracking Schema` be split into smaller, more focused modules?**
   _Cohesion score 0.062310949788263764 - nodes in this community are weakly interconnected._
 - **Why does `Module Contracts Index (generated)` connect `Module Contracts and Shared Utilities` to `GPU Diagnostics Staging`, `strings.ts`, `Probe Ring Buffer`, `Roadmap Generation Script`, `Ladder Debt Gate Tooling`, `Workspace Events and Overlay`, `Measurement Script Core Types`, `Camera Viewport Controls`, `Materials & Cell Telemetry`, `FieldStage`, `Interactive Guided Tour Overlay`, `Elephant Pack Ladder Script`, `WGSL Shader Check Tool`, `GPU Stage Execution Harness`, `Graph Docs and WGSL Indexing`, `Fixed-Point Deposit Stage`, `Benchmark Scenes & Device`, `Workspace State Serialization`, `MockElement`, `WGSL Shader Compilation`, `app.ts`, `WebGPU Evaluators & Push`, `Canvas Editing & History`, `Probe & Diagnostic Ring Buffers`, `Semiconductor Material Definitions`, `WGSL Index Export Script`, `experiments.ts`, `Canvas Brush Painter`, `GPU Bind Group Management`, `psu.ts`, `Architecture Decisions and Roadmap`, `Header Audit Script`, `GPU Simulation Stage Encoding`, `Module `src/ui/app.ts``, `Scene`, `simState.ts`?**
-  _High betweenness centrality (0.099) - this node is a cross-community bridge._
+  _High betweenness centrality (0.083) - this node is a cross-community bridge._
 - **Are the 37 inferred relationships involving `initApp()` (e.g. with `Context` and `Module `src/ui/app.ts``) actually correct?**
   _`initApp()` has 37 INFERRED edges - model-reasoned connections that need verification._
 - **Should `Browser Session Management` be split into smaller, more focused modules?**

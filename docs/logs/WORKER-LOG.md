@@ -1076,4 +1076,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** None.
 - **Suspected cause:** N/A.
 - **Proposed fix:** None.
-- **Status:** open
+- **Status:** rejected: no friction reported (drift audit of SCI-1)
