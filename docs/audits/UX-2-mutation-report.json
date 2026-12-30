@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/UX-2-mutants.json",
   "mutantsSha256": "b4dbf4b3051a6f300fedbb8ce8f506997d21bbd77ee5c586affa0eff4c675fc0",
-  "gitHead": "3697959b4fa3baeeb17976fa1969c2dbfe980b03",
-  "updatedAt": "2026-12-28T10:10:17.636Z",
+  "gitHead": "b657e6e2c35e5c3a92daf58e78d8253cc63a71ed",
+  "updatedAt": "2026-12-30T04:20:30.207Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -108,7 +108,7 @@
       ]
     },
     "hardened": {
-      "timestamp": "2026-12-28T10:10:17.636Z",
+      "timestamp": "2026-12-30T04:20:30.207Z",
       "typecheckRan": true,
       "counts": {
         "total": 8,
@@ -126,7 +126,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0 to be greater than or equal to 60 | at tests/gpu/renderer.test.ts:483:35 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:431:7",
-          "durationMs": 5398
+          "durationMs": 4463
         },
         {
           "id": "U2",
@@ -137,7 +137,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 166 to be less than 76.45 | at tests/gpu/renderer.test.ts:1064:26 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:1011:7",
-          "durationMs": 3791
+          "durationMs": 4500
         },
         {
           "id": "U3",
@@ -148,7 +148,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: glyphDeltaSum: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/gpu/renderer.test.ts:1126:9 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14)",
-          "durationMs": 3673
+          "durationMs": 4625
         },
         {
           "id": "U4",
@@ -159,7 +159,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 252 to be +0 // Object.is equality | at tests/gpu/renderer.test.ts:1187:36 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:1136:7",
-          "durationMs": 3624
+          "durationMs": 4539
         },
         {
           "id": "U5",
@@ -170,7 +170,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: cyanWakeDeltaPixels: expected strictly positive norm, got 0: expected 0 to be greater than 0 | at Module.expectPositiveNorm (tests/gpu/helpers/guard.ts:49:74) | at tests/gpu/renderer.test.ts:337:7 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14)",
-          "durationMs": 3791
+          "durationMs": 4623
         },
         {
           "id": "U6",
@@ -181,7 +181,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 8.25 to be less than 0.0001 | at tests/gpu/hover-telemetry.test.ts:95:47 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/hover-telemetry.test.ts:73:5",
-          "durationMs": 2907
+          "durationMs": 4023
         },
         {
           "id": "U7",
@@ -192,7 +192,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 'Grid 70×40 · Cell (35, 26) · Silicon' to match /^Grid 70×40 · Cell \\(35, 26\\) · …/cell$ | at tests/ui/ux2-hierarchy.test.ts:77:22 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2289
+          "durationMs": 2711
         },
         {
           "id": "U8",
@@ -203,7 +203,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected '64×36' to be '70×40' // Object.is equality | at tests/ui/ux2-hierarchy.test.ts:141:42 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2166
+          "durationMs": 2661
         }
       ]
     }

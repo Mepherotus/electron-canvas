@@ -95,7 +95,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **48** | **`UX-0`** | `DONE` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1`, `TOOLS-4`, `PHYS-3` | `UX-1`, `7A` | Gemini Helium | `Normal` | `XHigh` |
 | **49** | **`UX-1`** | `DONE` | Desktop UI Polish, `LessonStep.shortLabel`, `bandProfile`/`overlay` Fixes & `--audit-layout` | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0`, `PHYS-3` | `UX-3`, `7A`, `PHYS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **50** | **`UX-3`** | `DONE` | Mobile Layout & Touch Targets (Visual Review) | `UX-1`, `7A`, `UX-2` | `SCI-1`, `UX-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **51** | **`UX-4`** | `READY` | Read-Only Fallback Explorer, Pathways & Accessibility | `SEC-1`, `SCI-1`, `UX-2`, `UX-3` | `6E`, `DOCS-4` | Gemini Helium | `Normal` | `XHigh` |
+| **51** | **`UX-4`** | `DONE` | Read-Only Fallback Explorer, Pathways & Accessibility | `SEC-1`, `SCI-1`, `UX-2`, `UX-3` | `6E`, `DOCS-4` | Gemini Helium | `Normal` | `XHigh` |
 | **52** | **`HOTFIX-3`** | `DONE` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **53** | **`PERF-1`** | `DONE` | Test Suite Speed & `DEBT-12` Closeout | `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `7A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **54** | **`CI-2`** | `DONE` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | DeepSeek 4.1 Flash | `Normal` | `Max` |
@@ -105,7 +105,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **58** | **`TOOLS-6`** | `DONE` | Mechanical Tech-Debt Ledger Gate & Chrome Session Lock Cleanup | `TOOLS-2` | `REL-0`, `7A`, `TOOLS-7` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **59** | **`REL-0`** | `DONE` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-3`, `HOTFIX-3`, `TOOLS-6` | `7A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **60** | **`7A`** | `DONE` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-3`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1`, `REL-0`, `PHYS-0D`, `TOOLS-6` | `Release v2.0`, `DOCS-3`, `8.1`, `UX-2`, `UX-3`, `TOOLS-3`, `PHYS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **61** | **`6E`** | `BLOCKED` | Stepless Storyboards (f3, f6), 6-Beat Cycle & Educator Kit | `SEC-1`, `SCI-1`, `UX-4` | `DOCS-4`, `8.1` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **61** | **`6E`** | `READY` | Stepless Storyboards (f3, f6), 6-Beat Cycle & Educator Kit | `SEC-1`, `SCI-1`, `UX-4` | `DOCS-4`, `8.1` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **62** | **`DOCS-4`** | `BLOCKED` | Reproducible Benchmarks, Public README & FLA-2.0 Guide | `SCI-1`, `UX-2`, `UX-4`, `6E` | None (post-release) | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **63** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A`, `PHYS-4`, `6E`, `PHYS-5` | None (post-release) | Gemini Argon | `Normal` | `High` |
 | **64** | **`DOCS-3`** | `READY` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.6 | `Normal` | `High` |

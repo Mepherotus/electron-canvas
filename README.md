@@ -114,7 +114,7 @@ Which lessons currently meet their physics targets, and which are being fixed, i
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the full public milestone list. This summary is generated automatically from the ladder by `npm run roadmap` — do not edit between the markers by hand.
 
 <!-- roadmap:start -->
-Overall progress: **59 of 65 phases done** (35/39 user-facing features, 24/26 engineering & infrastructure) · Full details in [docs/ROADMAP.md](docs/ROADMAP.md).
+Overall progress: **60 of 65 phases done** (36/39 user-facing features, 24/26 engineering & infrastructure) · Full details in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ```mermaid
 flowchart TD
@@ -127,11 +127,10 @@ flowchart TD
   subgraph v2_1["v2.1 — Target: Shipped 2026-12-28 (estimate) · 7/7 done"]
     v2_1_done["Completed: 7 user-facing features"]:::done
   end
-  subgraph v2_2["v2.2 — Target: TBD (estimate) · 1/4 done"]
-    v2_2_done["Scientific language calibration, PIC scaling table,…"]:::done
-    v2_2_1["Read-only WebGPU fallback explorer, progressive…"]:::planned
-    v2_2_2["Guided storyboards for Poynting flow and conductor…"]:::planned
-    v2_2_3["Reproducible validation benchmarks, accessible…"]:::planned
+  subgraph v2_2["v2.2 — Target: TBD (estimate) · 2/4 done"]
+    v2_2_done["Completed: 2 user-facing features"]:::done
+    v2_2_1["Guided storyboards for Poynting flow and conductor…"]:::planned
+    v2_2_2["Reproducible validation benchmarks, accessible…"]:::planned
   end
   subgraph v3_0["v3.0 — Target: TBD (estimate) · 0/1 done"]
     v3_0_1["Advanced semiconductor and digital curriculum: BJT,…"]:::planned
@@ -145,7 +144,7 @@ flowchart TD
 | :--- | :--- | :--- |
 | v2.0 | Shipped 2026-12-24 | 27/27 done |
 | v2.1 | Shipped 2026-12-28 | 7/7 done |
-| v2.2 | TBD | 1/4 done |
+| v2.2 | TBD | 2/4 done |
 | v3.0 | TBD | 0/1 done |
 <!-- roadmap:end -->
 

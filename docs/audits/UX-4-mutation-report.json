@@ -1,0 +1,211 @@
+{
+  "schemaVersion": 2,
+  "runner": 3,
+  "mutantsSpec": "docs/audits/UX-4-mutants.json",
+  "mutantsSha256": "90ccfc7b307eba5f97cac2817dbb416db7bb7d512991b4cef2639f54e19dd0df",
+  "gitHead": "b657e6e2c35e5c3a92daf58e78d8253cc63a71ed",
+  "updatedAt": "2026-12-30T04:17:07.127Z",
+  "srcTreeClean": true,
+  "stages": {
+    "baseline": {
+      "timestamp": "2026-12-30T04:16:47.077Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 8,
+        "KILLED": 8,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "UX4-M1",
+          "archetype": "cumulative-step-patches",
+          "targetFile": "src/ui/fallbackExplorer.ts",
+          "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+          "diffHash": "88480cffcc63",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be 1 // Object.is equality | at tests/ui/ux4-fallback-a11y.test.ts:344:45 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2831
+        },
+        {
+          "id": "UX4-M2",
+          "archetype": "fallback-callout-sanitization",
+          "targetFile": "src/ui/fallbackExplorer.ts",
+          "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+          "diffHash": "21603fdf12b8",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected '<script>alert(1)</script><img src=x o…' to be '<b>ok</b>' // Object.is equality | at tests/ui/ux4-fallback-a11y.test.ts:443:30 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2823
+        },
+        {
+          "id": "UX4-M3",
+          "archetype": "y-up-canvas-projection",
+          "targetFile": "src/ui/fallbackExplorer.ts",
+          "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+          "diffHash": "4035f417bbeb",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 350.40000000000003 to be less than 12 | at tests/ui/ux4-fallback-a11y.test.ts:491:24 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2815
+        },
+        {
+          "id": "UX4-M4",
+          "archetype": "pathway-optgroup-grouping",
+          "targetFile": "src/ui/fallbackExplorer.ts",
+          "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+          "diffHash": "9c173028b46c",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 'Other Experiments' to be 'Foundations' // Object.is equality | at tests/ui/ux4-fallback-a11y.test.ts:503:76 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 2850
+        },
+        {
+          "id": "UX4-M5",
+          "archetype": "entry-banner-storage-isolation",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+          "diffHash": "e34fcb1097a5",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected null to be '1' // Object.is equality | at tests/ui/ux4-fallback-a11y.test.ts:552:55 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3250
+        },
+        {
+          "id": "UX4-M6",
+          "archetype": "reduced-motion-instant-snap",
+          "targetFile": "src/ui/camera.ts",
+          "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+          "diffHash": "9a266610ab5f",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/ux4-fallback-a11y.test.ts:574:31 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3205
+        },
+        {
+          "id": "UX4-M7",
+          "archetype": "aria-live-step-announcement",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+          "diffHash": "0c9ec3787c85",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected '' to be 'Step 2 of 4: Close the switch now' // Object.is equality | at tests/ui/ux4-fallback-a11y.test.ts:594:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3277
+        },
+        {
+          "id": "UX4-M8",
+          "archetype": "fallback-readiness-dataset-and-mount",
+          "targetFile": "src/ui/modals.ts",
+          "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+          "diffHash": "2de820bf46e9",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected null not to be null | at tests/ui/ux4-fallback-a11y.test.ts:614:26 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3252
+        }
+      ]
+    },
+    "hardened": {
+      "timestamp": "2026-12-30T04:17:07.127Z",
+      "typecheckRan": true,
+      "counts": {
+        "total": 8,
+        "KILLED": 8,
+        "SURVIVED": 0,
+        "INVALID": 0
+      },
+      "results": [
+        {
+          "id": "UX4-M1",
+          "archetype": "cumulative-step-patches",
+          "targetFile": "src/ui/fallbackExplorer.ts",
+          "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+          "diffHash": "88480cffcc63",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected +0 to be 1 // Object.is equality | at tests/ui/ux4-fallback-a11y.test.ts:344:45 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3050
+        },
+        {
+          "id": "UX4-M2",
+          "archetype": "fallback-callout-sanitization",
+          "targetFile": "src/ui/fallbackExplorer.ts",
+          "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+          "diffHash": "21603fdf12b8",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected '<script>alert(1)</script><img src=x o…' to be '<b>ok</b>' // Object.is equality | at tests/ui/ux4-fallback-a11y.test.ts:443:30 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3249
+        },
+        {
+          "id": "UX4-M3",
+          "archetype": "y-up-canvas-projection",
+          "targetFile": "src/ui/fallbackExplorer.ts",
+          "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+          "diffHash": "4035f417bbeb",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 350.40000000000003 to be less than 12 | at tests/ui/ux4-fallback-a11y.test.ts:491:24 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3162
+        },
+        {
+          "id": "UX4-M4",
+          "archetype": "pathway-optgroup-grouping",
+          "targetFile": "src/ui/fallbackExplorer.ts",
+          "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+          "diffHash": "9c173028b46c",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected 'Other Experiments' to be 'Foundations' // Object.is equality | at tests/ui/ux4-fallback-a11y.test.ts:503:76 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 3170
+        },
+        {
+          "id": "UX4-M5",
+          "archetype": "entry-banner-storage-isolation",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+          "diffHash": "e34fcb1097a5",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected null to be '1' // Object.is equality | at tests/ui/ux4-fallback-a11y.test.ts:552:55 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4547
+        },
+        {
+          "id": "UX4-M6",
+          "archetype": "reduced-motion-instant-snap",
+          "targetFile": "src/ui/camera.ts",
+          "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+          "diffHash": "9a266610ab5f",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/ux4-fallback-a11y.test.ts:574:31 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4326
+        },
+        {
+          "id": "UX4-M7",
+          "archetype": "aria-live-step-announcement",
+          "targetFile": "src/ui/app.ts",
+          "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+          "diffHash": "0c9ec3787c85",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected '' to be 'Step 2 of 4: Close the switch now' // Object.is equality | at tests/ui/ux4-fallback-a11y.test.ts:594:35 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4404
+        },
+        {
+          "id": "UX4-M8",
+          "archetype": "fallback-readiness-dataset-and-mount",
+          "targetFile": "src/ui/modals.ts",
+          "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+          "diffHash": "2de820bf46e9",
+          "status": "KILLED",
+          "reason": "assertion_error",
+          "failingAssertion": "AssertionError: expected null not to be null | at tests/ui/ux4-fallback-a11y.test.ts:614:26 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
+          "durationMs": 4533
+        }
+      ]
+    }
+  }
+}

@@ -1077,3 +1077,23 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** N/A.
 - **Proposed fix:** None.
 - **Status:** rejected: no friction reported (drift audit of SCI-1)
+
+### 2026-12-30 | UX-4 | minor | spec
+- **Agent:** worker · Antigravity
+- **Task:** Execute Phase UX-4 (read-only `#webgpu-fallback` curriculum explorer, 5-tier `<optgroup>` pathways, dismissible `#entry-banner`, pure reduced-motion camera, polite `#a11y-live-announcer`, `#scope-avg-select` polish, CVD audit, live CDP `--audit-layout` / `--audit-fallback`, and 7-spec mutation hardening).
+- **Friction:** (1) On `1920x1080`, adding the `33 px` `#entry-banner` reduced `#canvas-container` height from `867 px` to `834 px`, causing `f10-rc-lowpass` step 0 `#guidance-banner` (default `300 px` wide) to fail `callout-no-circuit-overlap` (`118/119` checks, `overlapsProtect: "1"`) because top/bottom circuit clearance fell below the wrapped card height. (2) `tests/ui/app.test.ts` matches the exact phrase ``with `#webgpu-fallback` shown when WebGPU is unavailable`` in `src/ui/app.ts:7`. (3) In `ux4-layout-1280x720.png`, the native dropdown chevron on `#scope-timediv-select` slightly grazes the trailing `v` of `1.0 t/div` (pre-existing, out of `UX-4` scope).
+- **Impact:** One extra edit + `--audit-layout` re-run (~2 min) to widen desktop `.callout-card` to `360px` and one header-wording restore + test re-run.
+- **Workaround:** Added `@media (min-width: 1600px) and (pointer: fine) { .callout-card { width: 360px; } }` in `index.html` (within `docs/UI-UX-SPEC.md` §3.3.1 `220..360 px`) so `f10-rc-lowpass` step 0 clears cleanly with `#entry-banner` visible (`119/119` pass); restored the exact phrase on `src/ui/app.ts:7` and added a separate invariant line for the null canvas context path.
+- **Suspected cause:** `f10-rc-lowpass` step 0 had ~2 px vertical slack at `300 px` callout width prior to `#entry-banner`.
+- **Proposed fix:** `index.html` (`#scope-timediv-select` padding-right / max-width in the `769–1599 px` tier) → widen slightly in a future UI polish pass if desired.
+- **Status:** open
+
+### 2026-12-30 | UX-4 | none | other
+- **Agent:** worker · Antigravity
+- **Task:** Close out Phase UX-4 verification gates (unit, builds, `smoke:pages`, live CDP `--audit-layout` / `--audit-fallback`, 7-spec `56/56` hardened mutation audit, `ladder done UX-4`, `roadmap`, `graph:semantic`, and `audit-release --stage-c`).
+- **Friction:** None; Commit 1 (`b657e6e`) passed `graph:docs --check`, `headers:audit` (`68` files, `0` errors/`0` warnings), `typecheck`, `npm test` (`68/68` files, `1350/1350` tests), `build`, `build:single`, `build:pages --check` (`5` files), `smoke:pages` (`ok: true`, `survivingChrome: 0`), `audit-release.mjs --stage-c` (`0` findings), `cdp-visual-check.mjs --audit-layout` (`119/119` checks, `0` errors), `cdp-visual-check.mjs --audit-fallback` (`6/6` checks, `0` errors), and all `7` hardened mutation specs (`UX-4` `8/8`, `PERF-2` `6/6`, `PHYS-4` `8/8`, `SEC-1` `12/12`, `UX-1` `6/6`, `UX-2` `8/8`, `UX-3` `8/8` = `56/56 KILLED`, `0 SURVIVED`, `0 INVALID`).
+- **Impact:** None.
+- **Workaround:** None.
+- **Suspected cause:** N/A.
+- **Proposed fix:** None.
+- **Status:** open

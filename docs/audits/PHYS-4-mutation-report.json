@@ -3,8 +3,8 @@
   "runner": 3,
   "mutantsSpec": "docs/audits/PHYS-4-mutants.json",
   "mutantsSha256": "e131e9e31369c5e69c53d91b98d0f63cdec1e6d958a5cb545f97f9ea206d8487",
-  "gitHead": "3697959b4fa3baeeb17976fa1969c2dbfe980b03",
-  "updatedAt": "2026-12-28T10:09:44.471Z",
+  "gitHead": "b657e6e2c35e5c3a92daf58e78d8253cc63a71ed",
+  "updatedAt": "2026-12-30T04:18:50.547Z",
   "srcTreeClean": true,
   "stages": {
     "baseline": {
@@ -108,7 +108,7 @@
       ]
     },
     "hardened": {
-      "timestamp": "2026-12-28T10:09:44.471Z",
+      "timestamp": "2026-12-30T04:18:50.547Z",
       "typecheckRan": true,
       "counts": {
         "total": 8,
@@ -126,7 +126,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 74 to be 116 // Object.is equality | at tests/gpu/renderer.test.ts:482:26 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:431:7",
-          "durationMs": 3808
+          "durationMs": 4448
         },
         {
           "id": "D2",
@@ -137,7 +137,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 31 to be less than or equal to 6 | at tests/gpu/renderer.test.ts:565:33 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:515:7",
-          "durationMs": 3730
+          "durationMs": 4404
         },
         {
           "id": "D3",
@@ -148,7 +148,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 536 to be greater than 964.8000000000001 | at tests/gpu/renderer.test.ts:664:31 | at Module.withValidationScope (tests/gpu/helpers/guard.ts:22:14) | at tests/gpu/renderer.test.ts:575:7",
-          "durationMs": 2843
+          "durationMs": 3290
         },
         {
           "id": "D4a",
@@ -159,7 +159,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 0.25 to be 2 // Object.is equality | at tests/ui/bandProfile.test.ts:149:44 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 1898
+          "durationMs": 2645
         },
         {
           "id": "D4b",
@@ -170,7 +170,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected 1.6774193548387097 to be +0 // Object.is equality | at tests/ui/bandProfile.test.ts:237:42 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 1915
+          "durationMs": 2632
         },
         {
           "id": "D5",
@@ -181,7 +181,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected true to be false // Object.is equality | at tests/ui/canvas-divergence.test.ts:445:50 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 22609
+          "durationMs": 24629
         },
         {
           "id": "D6",
@@ -192,7 +192,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: expected { displayVoltage: -14, …(2) } to deeply equal { displayVoltage: -8, …(2) } | at tests/ui/phys4-polarity.test.ts:74:21 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 3314
+          "durationMs": 4082
         },
         {
           "id": "D7",
@@ -203,7 +203,7 @@
           "status": "KILLED",
           "reason": "assertion_error",
           "failingAssertion": "AssertionError: voltageRange {\"min\":-25,\"max\":15}: expected { v: 1, presetId: 'f8-pn-diode', …(4) } to be null | at tests/ui/share.test.ts:579:11 | at file://node_modules/@vitest/runner/dist/index.js:146:14 | at file://node_modules/@vitest/runner/dist/index.js:533:11",
-          "durationMs": 2047
+          "durationMs": 2238
         }
       ]
     }
