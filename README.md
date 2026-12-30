@@ -114,7 +114,7 @@ Which lessons currently meet their physics targets, and which are being fixed, i
 See [docs/ROADMAP.md](docs/ROADMAP.md) for the full public milestone list. This summary is generated automatically from the ladder by `npm run roadmap` — do not edit between the markers by hand.
 
 <!-- roadmap:start -->
-Overall progress: **61 of 67 phases done** (36/40 user-facing features, 25/27 engineering & infrastructure) · Full details in [docs/ROADMAP.md](docs/ROADMAP.md).
+Overall progress: **61 of 68 phases done** (36/40 user-facing features, 25/28 engineering & infrastructure) · Full details in [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ```mermaid
 flowchart TD

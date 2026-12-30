@@ -1155,3 +1155,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** N/A.
 - **Proposed fix:** Adopted solver-audit calibrations and `8.1` -> `8.1B` split directly in `docs/ladder/phases/{6E,DOCS-4,8.1,8.1B}.md`, `docs/ladder/INDEX.md`, `docs/KNOWN-INCONSISTENCIES.md`, `docs/ROADMAP.md`, and `README.md`.
 - **Status:** adopted → `docs/ladder/phases/{6E,DOCS-4,8.1,8.1B}.md`, `docs/ladder/INDEX.md`, `docs/KNOWN-INCONSISTENCIES.md`, `docs/ROADMAP.md`, `README.md`
+
+### 2026-12-30 | TOOLS-9 | none | spec
+- **Agent:** elephant · Antigravity / Gemini 4 Neon (XHigh)
+- **Task:** Ladder-only spec persistence pass (`Release: internal`) scaffolding and authoring `Phase TOOLS-9` (`Active/Solved Split for Known Inconsistencies, Tech-Debt Ledger & Friction Logs`) strictly between `TOOLS-3` (`READY`, `Code-fit pass 2026-12-30` preserved) and `TOOLS-3B` (`BLOCKED (TOOLS-3, TOOLS-9)` -> `DOCS-4`), updating `docs/ladder/INDEX.md`, appending the coupled downstream `[Handoff Note]` on `TOOLS-3B`, and verifying roadmap and release-hygiene gates.
+- **Friction:** None — baseline ground-truth inspection measured `635,287 B` (`3,065` lines) across `docs/KNOWN-INCONSISTENCIES.md` (`116,460 B`, `2` `OPEN` / `25` `CLOSED` `§3` rows) and `docs/logs/{ELEPHANT,GOLDFISH,WORKER}-LOG.md` (`514,604 B`, `272` resolved / `0` open entries, catching both `ELEPHANT-LOG.md:836`'s dated `## 2026-11-19 / 2026-11-20` entry and `scripts/audit-release.mjs:121`'s `isAllowedHomePath` line-`798` pin for `TOOLS-9` Workstreams B–C). Placing `TOOLS-9` downstream of `TOOLS-3` and upstream of `TOOLS-3B` avoids all parallel-edit conflicts on `scripts/ladder.ts`, `.agents/tools/repo-tools/src/core.{mjs,d.mts}`, `scripts/goldfish-guard.{mjs,d.mts}`, `.graphifyignore`, `scripts/graph-refresh.sh`, and role contracts, preserves `TOOLS-3`'s completed Code-Fit Pass untouched, and lets `TOOLS-3B` document the final active/solved ledger & `ladder archive [--check]` lifecycle once in `docs/ELEPHANT-LADDER-ARCHITECTURE.md`.
+- **Impact:** None (`0` edits to `src/**`, `tests/**`, `scripts/**`, `lessons/**`, `.agents/**`, `docs/KNOWN-INCONSISTENCIES.md`, or `docs/logs/{GOLDFISH,WORKER}-LOG.md`; `0` Goldfish or Worker dispatches).
+- **Workaround:** None.
+- **Suspected cause:** N/A.
+- **Proposed fix:** Adopted `TOOLS-9` spec, DAG edges (`TOOLS-3 -> TOOLS-9 -> TOOLS-3B`), and downstream `TOOLS-3B` `[Handoff Note]` directly in `docs/ladder/INDEX.md`, `docs/ladder/phases/{TOOLS-3,TOOLS-9,TOOLS-3B}.md`, `docs/ROADMAP.md`, `README.md`, and `docs/logs/ELEPHANT-LOG.md`.
+- **Status:** adopted → `docs/ladder/INDEX.md`, `docs/ladder/phases/{TOOLS-3,TOOLS-9,TOOLS-3B}.md`, `docs/ROADMAP.md`, `README.md`, `docs/logs/ELEPHANT-LOG.md`

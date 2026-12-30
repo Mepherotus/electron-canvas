@@ -1,9 +1,9 @@
 ## Phase `TOOLS-3B`: Public Elephant-Ladder Architecture Reference & Neutral Starter Kit
 
 * **Phase ID:** `TOOLS-3B`
-* **Status:** BLOCKED (TOOLS-3)
+* **Status:** BLOCKED (TOOLS-3, TOOLS-9)
 * **Release:** internal
-* **Depends On (Upstream):** `TOOLS-3`
+* **Depends On (Upstream):** `TOOLS-3`, `TOOLS-9`
 * **Depended On By (Downstream):** `DOCS-4`
 * **Functional Description:**
   * **Publish Self-Contained Architecture Reference (`docs/ELEPHANT-LADDER-ARCHITECTURE.md`):** author a copyable, release-hygiene-clean public reference outside `_site/`'s 5-file `ALLOWED_SITE_FILES` bundle (`scripts/build-pages.mjs`) documenting the landed in-tree Elephant / Goldfish / Worker pipeline across four normative sections:
@@ -32,3 +32,4 @@
   * **Checkpoint `TOOLS-3B-1`:** During `TOOLS-3B`'s Claude Goldfish dispatch (first live review after `TOOLS-3` lands), confirm `--setting-sources project,local` suppresses user-global `UserPromptSubmit` CodeGraph injection, `G1`/`G5` read full `phase-TOOLS-3B-slice.md`, `G2`/`G4` read cold `phase-TOOLS-3B-slice-cold.md`, and `G3` alone is skipped while `G4` still runs.
   * **Mutation Regression:** none
   * **Goldfish Focus:** G1, G2, G4, G5 (skip G3) — verify all starter-kit snippets match landed `TOOLS-3` scripts/contracts verbatim, verify `MIT OR CC-BY-4.0` notice scopes strictly to `docs/ELEPHANT-LADDER-ARCHITECTURE.md` prose/templates while source/scripts stay `AGPL-3.0-only`, verify `0` `audit-release --stage-c` findings and `5`-file `ALLOWED_SITE_FILES` invariance.
+  * **[Handoff Note]:** From TOOLS-9 spec persistence (2026-12-30): TOOLS-9 now sits upstream of TOOLS-3B (TOOLS-3 -> TOOLS-9 -> TOOLS-3B). At TOOLS-3B's Code-Fit Pass and implementation, document the landed active/solved split (docs/KNOWN-INCONSISTENCIES.md + docs/KNOWN-INCONSISTENCIES-SOLVED.md and docs/logs/{ELEPHANT,GOLDFISH,WORKER}-LOG.md + *-LOG-SOLVED.md), dual-file §3 invariants (0-row active §3, non-CLOSED rejection in solved, global active U solved Debt ID uniqueness), and Stage 5 ladder archive [--check] lifecycle in docs/ELEPHANT-LADDER-ARCHITECTURE.md (§2, §3 starter-kit item (iv), and §4 Drift Audit), and preserve TOOLS-9's docs/llms.txt links and tests/scripts/graph-pipeline.test.ts solved-archive ignore assertions. Note that TOOLS-9 becomes the first post-TOOLS-3 live Goldfish review candidate ahead of Checkpoint TOOLS-3B-1.

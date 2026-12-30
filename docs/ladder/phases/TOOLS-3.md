@@ -4,7 +4,7 @@
 * **Status:** READY
 * **Release:** internal
 * **Depends On (Upstream):** `TOOLS-2`, `DOCS-2`, `TOOLS-7`, `7A`
-* **Depended On By (Downstream):** `TOOLS-3B`
+* **Depended On By (Downstream):** `TOOLS-3B`, `TOOLS-9`
 * **Functional Description:**
   * **Rescope Decision (2026-12-30, supersedes standalone MIT extraction):** retire the legacy `git filter-repo` / `gh repo create` / external npm-or-submodule extraction plan for `Mepherotus/elephant-ladder`. Keep all ladder scripts, MCP tools, guards, and role contracts self-contained **in-tree** (`Release: internal`; `0` edits to `src/**`, `lessons/**`, `CLA.md`, or `_site/`'s 5-file `ALLOWED_SITE_FILES` in `scripts/build-pages.mjs`; `.claude/skills/external-elephant-ladder` stays a symlink to `../../.agents/plugins/electron-canvas/skills/external-elephant-ladder`). The public architecture reference & neutral 4-file starter kit (`docs/ELEPHANT-LADDER-ARCHITECTURE.md`) lands immediately downstream in `TOOLS-3B` so every starter-kit snippet is verified verbatim against landed `TOOLS-3` code.
   * **Workstream A — `scripts/ladder.ts` Slice Builder, Cold-Start Separation, Blast-Radius Context, Debt Visibility & Lints:**
