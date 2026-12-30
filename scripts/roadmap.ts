@@ -19,7 +19,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CONFIG, loadLadder, type LadderDocument, type PhaseNode } from './ladder.js';
+import { CONFIG, PUBLIC_TOKEN_REDACTION_SOURCE, loadLadder, type LadderDocument, type PhaseNode } from './ladder.js';
 
 export const ROADMAP_START_MARKER = '<!-- roadmap:start -->';
 export const ROADMAP_END_MARKER = '<!-- roadmap:end -->';
@@ -48,8 +48,7 @@ function releaseToMermaidId(release: string): string {
   return release.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
 }
 
-const PUBLIC_TOKEN_REDACTION =
-  /\b(?:goldfish|elephant|worker|dsh|agy|claude|gemini|deepseek|argon|neon|carbon|helium|quota|budget|mutant|mutation|debt-\d+|fric-\d+|llvmpipe|dawn|rtx|flock|handoff|code-fit)\b|\.agent\/tmp|\/home\/|c:\\/gi;
+const PUBLIC_TOKEN_REDACTION = new RegExp(PUBLIC_TOKEN_REDACTION_SOURCE, 'gi');
 
 function redactPublicSummary(text: string): string {
   return text

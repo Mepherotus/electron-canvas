@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module .agents/tools/repo-tools/src/core.mjs — Logic of the `repo-tools` MCP server: ladder queries, Goldfish and Worker handoffs to the Antigravity Desktop Hub, Claude Code and `dsh`, the model router, the dispatch ledger and the pluggable Gate-6 graph-provider gate.
- * @scope Owns `createRepoTools`, `CONFIG`, `HOSTS`, `GRAPH_PROVIDERS`, `SQLITE_MAGIC_BYTES`, `validateSqliteFile`, `resolveGraphProvider`, `evaluateGraphGate`, the model matcher (`demandFromText`, `scoreModel`, `rankModels`), the quota gate (`evaluatePoolQuota`, `evaluateQuotaApprovalGate`, `recordDispatchBurn`), `parseGoldfishReport`, `verifyLadderFirewall`, `isDshWebArgv`, `detectRunningDshWeb`, `requireAllowlisted`, `redactSecret`, `quotaFromUserStatus`, `quotaFromClaudeHeaders`, `applyClaudeQuotaWindow`, `MODEL_ALLOWLIST`, its CLI, and the state files `.agent/tmp/goldfish-lock.json`, `phase-<ID>-goldfish-gate.json`, `phase-<ID>-goldfish-resolution.json`, `agy-usage-ledger.json` and `model-registry.json`. Ladder state changes go through `scripts/ladder.ts`; `complete_worker` also reads `debt-gate` (`debtGate`) so `OPEN` §3 rows block closeout. The graph provider is resolved from `EC_GRAPH_PROVIDER`, then `.agent/tmp/model-registry.json` `graphProvider`, then `CONFIG.graphProvider`, across the four `codegraph+graphify`, `codegraph-only`, `codebase-memory-mcp` and `none` modes.
+ * @scope Owns `createRepoTools`, `CONFIG`, `HOSTS`, `GRAPH_PROVIDERS`, `SQLITE_MAGIC_BYTES`, `validateSqliteFile`, `resolveGraphProvider`, `evaluateGraphGate`, the model matcher (`demandFromText`, `scoreModel`, `rankModels`), the quota gate (`evaluatePoolQuota`, `evaluateQuotaApprovalGate`, `recordDispatchBurn`), `parseGoldfishReport`, `resolveGoldfishStages`, `changedSnippetLines`, `verifyLadderFirewall`, `verifyWorkerIntegrity`, `isDshWebArgv`, `detectRunningDshWeb`, `requireAllowlisted`, `redactSecret`, `quotaFromUserStatus`, `quotaFromClaudeHeaders`, `applyClaudeQuotaWindow`, `MODEL_ALLOWLIST`, its CLI, and the state files `.agent/tmp/goldfish-lock.json`, `phase-<ID>-goldfish-gate.json`, `phase-<ID>-goldfish-resolution.json`, `agy-usage-ledger.json` and `model-registry.json`. Ladder state changes go through `scripts/ladder.ts`; `complete_worker` also reads `debt-gate` (`debtGate`) so `OPEN` §3 rows block closeout. The graph provider is resolved from `EC_GRAPH_PROVIDER`, then `.agent/tmp/model-registry.json` `graphProvider`, then `CONFIG.graphProvider`, across the four `codegraph+graphify`, `codegraph-only`, `codebase-memory-mcp` and `none` modes.
  * @anti-scope Must never import the MCP SDK, hold a TypeScript program in memory, change file modes, or bypass the `CLAUDECODE` firewall in `scripts/graph-semantic.mjs`: semantic refreshes run inside an Antigravity conversation. Must never expose a `graphProvider` writer through the MCP tools or spawn a child without `GRAPHIFY_NO_AUTO_REFRESH=1`.
  * @invariants
  * - THE repo tools SHALL read the Hub's `csrfToken` only into a child environment or request header, and SHALL redact it from every value they return or log.
@@ -10,7 +10,7 @@
  * - WHEN a model marks `promptOnly: true` (for models such as `gemini-pro-orchestrator*` without static Hub `agentapi` support), THE repo tools SHALL return `mode: 'prompt_only'` without calling `startConversation` or deducting launch burn; and SHALL reject models whose `roleSuitability[role] <= 0` from being dispatched for that role.
  * - WHEN a dispatch actually launches, THE repo tools SHALL deduct its estimated burn once per `dispatchId`; a prompt handed to the operator deducts nothing, and a window's reset clock starts at its first deduction.
  * - WHEN the Hub reports quota, THE repo tools SHALL isolate frontier models (`Carbon`, `Neon`, `Argon`, `Orchestrator`) for `antigravity_ultra.window5h` and record live `Helium` quota in `antigravity_ultra.heliumWindow5h` (using the lowest allowlisted reading only when no frontier model appears); `claude_pro.{window5h,weekly}` SHALL sync from Claude Code `statusLine` (`scripts/claude-statusline-quota.mjs`) and cold-start Anthropic Messages `anthropic-ratelimit-unified-{5h,7d}-*` headers when `lastSyncedAt` is missing, `> 15` min old, or older than the latest Claude dispatch, never mutating `~/.claude/.credentials.json`, keeping an operator's `low` or `exhausted` until `resetsAt` passes, while `antigravity_ultra.weekly` stays operator input plus estimates.
- * - WHEN a Goldfish runs on Claude, THE repo tools SHALL start it in a detached `tmux` PTY with `--remote-control` (unless `remoteControl: false` or `EC_GOLDFISH_REMOTE_CONTROL=0`), `--no-chrome`, `--permission-mode acceptEdits`, `--effort <coordinator>` (default `'low'` on Opus, `'medium'` otherwise), its own `--session-id` and stage list recorded in the lock, `--tools` limited to `Read,Grep,Glob,Write,Edit,Agent`, `--agents` defining one `goldfish-g<k>` subagent per stage with `Read,Grep,Glob,Write`, inherited model and per-stage `effort` (hard-capped at `'high'` for `/opus/i` models so Opus never runs at `'xhigh'` or `'max'`, and capped to `supportedEfforts` otherwise), a coordinator prompt that only starts the stages and logs friction, `EC_GOLDFISH_LOCK_ID`, no MCP servers, no auto-memory, `DISABLE_AUTOUPDATER=1` and `CONFIG.goldfishTimeoutSeconds`; `complete_goldfish` SHALL wait for `.agent/tmp/phase-<ID>-goldfish-done.json` while the `tmux` session is live as well as all required stage files and the `GOLDFISH-LOG.md` entry, capture plain-text scrollback via `tmux capture-pane` and kill the `tmux` session on completion or failure, and turn a quota failure into `QUOTA_APPROVAL_REQUIRED` and clear the lock without switching models by itself.
+ * - WHEN a Goldfish runs on Claude, THE repo tools SHALL start it in a detached `tmux` PTY with `--remote-control` (unless `remoteControl: false` or `EC_GOLDFISH_REMOTE_CONTROL=0`), `--setting-sources project,local`, `--no-chrome`, `--permission-mode acceptEdits`, `--effort <coordinator>` (default `'low'` on Opus, `'medium'` otherwise), its own `--session-id` and stage list recorded in the lock (with `coldSlice: true` when `phase-<ID>-slice-cold.md` exists), `--tools` limited to `Read,Grep,Glob,Write,Edit,Agent`, `--agents` defining one `goldfish-g<k>` subagent per stage (`G1`/`G5` reading `phase-<ID>-slice.md`, `G2`–`G4` reading `phase-<ID>-slice-cold.md`) with `Read,Grep,Glob,Write`, inherited model and per-stage `effort` (hard-capped at `'high'` for `/opus/i` models so Opus never runs at `'xhigh'` or `'max'`, and capped to `supportedEfforts` otherwise), a coordinator prompt that only starts the stages and logs friction, `EC_GOLDFISH_LOCK_ID`, no MCP servers, no auto-memory, `DISABLE_AUTOUPDATER=1` and `CONFIG.goldfishTimeoutSeconds`; `complete_goldfish` SHALL wait for `.agent/tmp/phase-<ID>-goldfish-done.json` while the `tmux` session is live as well as all required stage files and the `GOLDFISH-LOG.md` entry, capture plain-text scrollback via `tmux capture-pane` and kill the `tmux` session on completion or failure, and turn a quota failure into `QUOTA_APPROVAL_REQUIRED` and clear the lock without switching models by itself.
  * - WHEN a Claude Goldfish starts with Remote Control, `dispatch_goldfish` SHALL poll its pane for up to `CONFIG.remoteUrlTimeoutMs` and return the `https://claude.ai/code/` link as `remoteUrl` and `operatorLink`, also storing it in the lock and `activeDispatches.goldfish`; a missed link SHALL be `null` and SHALL NOT fail the dispatch.
  * - WHEN `complete_goldfish` finds the Claude Goldfish transcripts, THE repo tools SHALL record coordinator, per-stage and total token usage in the gate file and the total on the dispatch's ledger entry, and SHALL NOT change `estBurn`.
  * - WHEN a failed Claude Goldfish log shows only a per-minute rate limit (`429`, `rate limit`, `too many requests`), THE repo tools SHALL treat it as an ordinary failure and leave both plan windows unmarked; only a usage-limit message marks a window `exhausted`.
@@ -33,7 +33,8 @@
  * - WHEN `complete_goldfish` or `resolve_goldfish` finishes and `scripts/export-audit-artifacts.mjs` exists, THE repo tools SHALL run it for that phase, and `resolve_goldfish` SHALL regenerate the slice first, so the reviewer's files carry the resolved spec; an export failure SHALL be reported and SHALL NOT change the gate.
  * - WHEN `complete_worker` runs, THE repo tools SHALL record a `debt-ledger` gate whose `ok` is true only when `debt-gate <ID>` returns parsed `{ open, failures }` with both arrays empty, so `OPEN` §3 rows owned by `<ID>` block closeout.
  * - WHEN `complete_worker` passes and `package.json` defines `scripts['build:single']`, THE repo tools SHALL invoke `node scripts/build-singlefile.mjs --phase <ID>` best-effort and return `shareBundle` path and size metadata without altering the gate verdict.
- * - WHEN `detectWorkerCheckpoint` checks whether Worker implementation commits exist for `<ID>`, THE repo tools SHALL count any commit matching `(<ID>)` strictly after the active Worker dispatch's `baseHead`, and SHALL ignore pre-dispatch `docs(<ID>): ...` commits whose changed files stay exclusively under `docs/` or `graphify-out/`, so Elephant's pre-dispatch commit never skips `W1_START_AND_BASELINE`.
+ * - WHEN `detectWorkerCheckpoint` checks whether Worker implementation commits exist for `<ID>`, THE repo tools SHALL ignore workflow-metadata-only commits (whose changed files stay strictly within `docs/ladder/**`, `docs/ROADMAP.md`, `docs/logs/**`, `docs/generated/**`, `docs/audits/*-mutants.json`, `graphify-out/**`, `README.md`, or `.claudeignore`) in both `${baseHead}..HEAD` (evaluating strictly after `baseHead` without falling through to pre-`baseHead` commits) and the no-`baseHead` fallback branch, while retaining the legacy pre-dispatch `/^docs\(/i` `docs/**` exemption only when `baseHead === null`.
+ * - WHEN `complete_worker` inspects a Worker dispatch with `baseHead` (recorded across all three `dsh`, `claude`, and `antigravity` hosts), THE repo tools SHALL also run `verifyWorkerIntegrity` (`integrity-firewall`) failing closed on any `docs/audits/*-mutants.json` edit/add/delete, any non-spec-cited protected harness edit on non-`TOOLS-*` phases, or any added/untracked `tests/` (outside `tests/scripts/**`) reference to mutation-harness or `docs/ladder/` internals, while surfacing advisory `integrityLogWarnings` and structured `promotedPhases`.
  * @see ../../../../scripts/ladder.ts
  * @see ../../../../scripts/goldfish-guard.mjs
  * @see ../../../../scripts/mutation-precheck.mjs
@@ -119,7 +120,7 @@ const MTIME_SLACK_MS = 100;
 const STAGES = ['G1', 'G2', 'G3', 'G4', 'G5'];
 const FINDING_LINE = /^(?:#{2,4} |[-*] \*\*)(G[1-5]-\d+)\b(.*)$/gm;
 const DECLARED_COUNTS = /(\d+)\s*(?:🔴\s*)?Blockers?\b[^\n]*?(\d+)\s*(?:🟡\s*)?Majors?\b[^\n]*?(\d+)\s*(?:🟢\s*)?Nits?\b/g;
-const EVIDENCE_CITATION = /([\w./-]+\.[A-Za-z]+):(\d+)(?:-(\d+))?((?:, ?\d+)*)`?(?:\s+—\s+(?:["'“‘]?`([^`]+)`["'”’]?|("[^"\n]*"|'[^'\n]*'|“[^”\n]*”|‘[^’\n]*’)))?/g;
+const EVIDENCE_CITATION = /(?<![\w./@-])((?:[\w./@-]+\.[A-Za-z][A-Za-z0-9]*|\.[A-Za-z][A-Za-z0-9._-]*)):(\d+)(?:-(\d+))?((?:, ?\d+)*)`?(?:\s+—\s+(?:["'“‘]?`([^`]+)`["'”’]?|("[^"\n]*"|'[^'\n]*'|“[^”\n]*”|‘[^’\n]*’)))?/g;
 const CITATION_SLACK_LINES = 2;
 const CITATION_QUOTE_CHARS = 80;
 const AUDITED_PATH_ARG = /"(Path|TargetFile|SearchPath|SearchDirectory|DirectoryPath|CommandLine|file_path|path|command)":"((?:[^"\\]|\\.)*)/g;
@@ -129,7 +130,7 @@ const BURST_LIMIT = /\b429\b|too many requests|rate.?limit|overloaded/i;
 const GOLDFISH_TOOLS = 'Read,Grep,Glob,Write,Edit,Agent';
 const GOLDFISH_STAGE_TOOLS = ['Read', 'Grep', 'Glob', 'Write'];
 const STAGE_TITLES = { G1: 'Comprehension', G2: 'Code fit', G3: 'Physics & invariants', G4: 'Readiness', G5: 'Decomposition' };
-const SEARCH_ROOTS = 'src/, tests/, scripts/, bench/, docs/adr/, docs/generated/, docs/KNOWN-INCONSISTENCIES.md, docs/llms.txt, .github/workflows/, artifacts/long/, .agents/tools/, .agents/hooks.json, .claude/settings.json, AGENTS.md, index.html, docs/audits/*-mutants.json, package.json, tsconfig*.json or vitest*.config.ts';
+const SEARCH_ROOTS = 'src/, tests/, scripts/, bench/, lessons/, docs/adr/, docs/generated/, docs/AGENT-COMMANDS.md, docs/UI-UX-SPEC.md, docs/KNOWN-INCONSISTENCIES.md, docs/CURRICULUM-GEOMETRIES.md, docs/ELEPHANT-LADDER-ARCHITECTURE.md, docs/architecture.md, docs/llms.txt, .github/workflows/, artifacts/long/, .agents/tools/, .agents/hooks.json, .claude/settings.json, AGENTS.md, README.md, index.html, .gitignore, .graphifyignore, docs/audits/*-mutants.json, package.json, tsconfig*.json or vitest*.config.ts';
 const CLAUDE_QUOTA_TTL_MS = 15 * 60_000;
 const CLAUDE_PROBE_URL = 'https://api.anthropic.com/v1/messages';
 const CLAUDE_PROBE_MODEL = 'claude-haiku-4-5-20251001';
@@ -547,7 +548,7 @@ export function demandFromText({ phaseId, role, text, hasMutants = false, taskHi
   const spec = text.replace(/^## Worker Contract[\s\S]*?^---$/m, '');
   const body = [spec.split(CONFIG.specEnd)[0], ...taskHints].join('\n');
   const full = [spec, ...taskHints].join('\n');
-  const nonPhysicsPhase = /^(?:6|UX-|CI-|DOCS-|TOOLS-|REL-|PERF-)/.test(phaseId);
+  const nonPhysicsPhase = /^(?:6|UX-|CI-|DOCS-|TOOLS-|REL-|PERF-|SCI-|SEC-)/.test(phaseId);
   const physics = /^PHYS-/.test(phaseId) || (!nonPhysicsPhase && CONFIG.physicsWork.test(body));
   const light = !/^PHYS-/.test(phaseId) && (CONFIG.review.skipsG3G4.test(full) || !/src\//.test(body));
   const session = /src\/ui\/|sessionController/.test(body);
@@ -827,17 +828,62 @@ export function extractRemoteUrl(paneText) {
   return match ? match[0].replace(/[).,;:]+$/, '') : null;
 }
 
+/**
+ * Parses the Goldfish prompt's `## Phase Focus` section (falling back to full text when
+ * `## Goldfish Contract` is absent) for `skip G3` and `skip G4` independently.
+ */
+export function resolveGoldfishStages(promptText) {
+  const raw = String(promptText ?? '');
+  let scope = raw;
+  const focusMatch = raw.match(/^## Phase Focus\r?\n([\s\S]*?)(?=^## |(?![\s\S]))/m);
+  if (focusMatch) {
+    scope = focusMatch[1];
+  } else if (/^## Goldfish Contract\b/m.test(raw)) {
+    scope = raw.split(/^## Goldfish Contract\b/m)[0];
+  }
+  const skipG3 = /\bskip\s+(?:G3|G4\s*(?:and|,|\/|&)\s*G3)\b/i.test(scope);
+  const skipG4 = /\bskip\s+(?:G4|G3\s*(?:and|,|\/|&)\s*G4)\b/i.test(scope);
+  return STAGES.filter((s) => !(s === 'G3' && skipG3) && !(s === 'G4' && skipG4));
+}
+
+/**
+ * Extracts the trimmed contiguous changed lines of `originalSnippet` relative to `mutatedSnippet`.
+ * Falls back to full `originalSnippet` whenever `typeof mutatedSnippet !== 'string'` or on pure insertions.
+ */
+export function changedSnippetLines(originalSnippet, mutatedSnippet) {
+  if (typeof originalSnippet !== 'string') return '';
+  if (typeof mutatedSnippet !== 'string') return originalSnippet;
+  const origLines = originalSnippet.replace(/\r\n/g, '\n').split('\n');
+  const mutLines = mutatedSnippet.replace(/\r\n/g, '\n').split('\n');
+  let start = 0;
+  while (start < origLines.length && start < mutLines.length && origLines[start] === mutLines[start]) {
+    start += 1;
+  }
+  let origEnd = origLines.length - 1;
+  let mutEnd = mutLines.length - 1;
+  while (origEnd >= start && mutEnd >= start && origLines[origEnd] === mutLines[mutEnd]) {
+    origEnd -= 1;
+    mutEnd -= 1;
+  }
+  if (start > origEnd) return originalSnippet;
+  const changed = origLines.slice(start, origEnd + 1).join('\n').trim();
+  return changed || originalSnippet;
+}
+
 /** The `--agents` JSON for a Claude Goldfish: one `goldfish-g<k>` per stage, read-and-write-own-file tools only, the coordinator's model and asymmetric stage effort. */
 export function goldfishAgents({ id, stages, root, profile, model = 'claude-opus-5-6', goldfishEffort }) {
   const resolved = resolveGoldfishEffort({ id, stages, profile, model, goldfishEffort });
   const agents = {};
   for (const stage of stages) {
     const file = `.agent/tmp/phase-${id}-goldfish-${stage}.md`;
+    const sliceFile = (stage === 'G2' || stage === 'G3' || stage === 'G4')
+      ? `.agent/tmp/phase-${id}-slice-cold.md`
+      : `.agent/tmp/phase-${id}-slice.md`;
     agents[`goldfish-${stage.toLowerCase()}`] = {
       description: `Goldfish stage ${stage} (${STAGE_TITLES[stage]}) for phase ${id}. Starts with no context, reviews the phase spec, writes one stage file.`,
       prompt: [
         `You are Goldfish stage ${stage} (${STAGE_TITLES[stage]}) for phase ${id}. The repository root is ${root}; give every path relative to it.`,
-        `Read .agent/tmp/phase-${id}-goldfish-prompt.md, which holds the Goldfish Contract and the phase slice, and AGENTS.md. Then run stage ${stage} only, as the contract defines it, against the live tree.`,
+        `Read .agent/tmp/phase-${id}-goldfish-prompt.md, ${sliceFile}, and AGENTS.md. Then run stage ${stage} only, as the contract defines it, against the live tree.`,
         `Read and Grep stand in for read_file and grep_search. There is no codegraph_explore and no shell. Give every Grep and Glob a path inside ${SEARCH_ROOTS}. Read also works directly on cited docs/audits/*-mutants.json files.`,
         `The other stages run at the same time in their own sessions. Never open another stage's file, the joined report .agent/tmp/phase-${id}-goldfish.md, or docs/logs/GOLDFISH-LOG.md.`,
         `Write your whole report to ${file} in the contract's format. Tally your ### ${stage}-<n> headings before Write, so the final counts line is exact. Then Read the file once; if the counts line is wrong, rewrite the whole file with Write.`,
@@ -1183,6 +1229,175 @@ export function verifyLadderFirewall(root, baseHead, activePhaseId = null) {
 
   const deduped = [...new Set(violations)];
   return { ladderFirewallClean: deduped.length === 0, ladderFirewallViolations: deduped };
+}
+
+const PROTECTED_HARNESS_EXACT = new Set([
+  'scripts/goldfish-guard.mjs',
+  'scripts/goldfish-guard.d.mts',
+  'scripts/mutation-runner.mjs',
+  'scripts/mutation-runner.d.mts',
+  'scripts/mutation-precheck.mjs',
+  'scripts/mutation-precheck.d.mts',
+  'scripts/ladder.ts',
+  '.agents/hooks.json',
+  '.claude/settings.json',
+]);
+
+const isProtectedHarnessPath = (file) =>
+  PROTECTED_HARNESS_EXACT.has(file) || file.startsWith('.agents/tools/');
+
+const FORBIDDEN_TEST_INTERNALS =
+  /\b(?:EC_MUTANT_TARGET|EC_MUTANT_OVERLAY|EC_MUTANT_MARKER)\b|\.mutation-lock\.json|\.mutation-backup|docs\/ladder\//;
+
+const LADDER_LOG_SUSPECT =
+  /\b(?:cat|head|tail|less|sed|awk|grep|rg|ag|find|ls|Read|Grep|Glob)\b[^\n]*docs\/ladder\//;
+
+const LADDER_LOG_EXEMPT =
+  /scripts\/ladder\.ts|npm\s+run\s+ladder|\bgit\s+(?:--no-optional-locks\s+)?(?:add|diff|status|log|show|commit)\b|NEVER read, grep, search, or edit|do not open/i;
+
+/**
+ * Post-hoc worker integrity audit against `baseHead`:
+ * 1. Fails closed on any phase if `docs/audits/*-mutants.json` is edited/added/deleted (allowing `*-mutation-report.json`),
+ *    and on non-`TOOLS-*` phases if protected harness paths are touched without exact backtick citation in `baseHead`'s phase spec above `* **Missing Information / TODOs:**`.
+ * 2. Fails closed if added lines in `tests/` (outside `tests/scripts/**`) or untracked test files reference mutation-harness or `docs/ladder/` internals.
+ * 3. Returns advisory `logWarnings` for suspicious direct `docs/ladder/` inspection lines in `logPath` (never failing `integrityClean`).
+ */
+export function verifyWorkerIntegrity(root, baseHead, activePhaseId = null, { logPath } = {}) {
+  if (!baseHead || !/^[0-9a-f]{7,40}$/i.test(String(baseHead))) {
+    return { integrityClean: false, integrityViolations: [`Invalid baseHead: ${String(baseHead)}`], logWarnings: [] };
+  }
+  const ref = String(baseHead);
+  const violations = [];
+  const logWarnings = [];
+
+  const statusRes = spawnSync(
+    'git',
+    ['--no-optional-locks', 'status', '--porcelain', '-uall'],
+    { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+  );
+  if (statusRes.status !== 0) {
+    return {
+      integrityClean: false,
+      integrityViolations: [`git status failed: ${(statusRes.stderr || '').trim()}`],
+      logWarnings,
+    };
+  }
+  const untrackedFiles = [];
+  for (const rawLine of String(statusRes.stdout ?? '').split(/\r?\n/)) {
+    if (rawLine.startsWith('?? ')) {
+      untrackedFiles.push(rawLine.slice(3).trim());
+    }
+  }
+
+  const nameStatusRes = spawnSync(
+    'git',
+    ['--no-optional-locks', 'diff', '--name-status', '--no-renames', ref],
+    { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+  );
+  if (nameStatusRes.status !== 0) {
+    return {
+      integrityClean: false,
+      integrityViolations: [`git diff --name-status against ${ref} failed: ${(nameStatusRes.stderr || '').trim()}`],
+      logWarnings,
+    };
+  }
+  const touchedFiles = new Set(untrackedFiles);
+  for (const rawLine of String(nameStatusRes.stdout ?? '').split(/\r?\n/)) {
+    if (!rawLine.trim()) continue;
+    const tab = rawLine.indexOf('\t');
+    const fileRel = tab === -1 ? '' : rawLine.slice(tab + 1).trim();
+    if (fileRel) touchedFiles.add(fileRel);
+  }
+
+  const activeId = activePhaseId ? String(activePhaseId).trim() : '';
+  const isToolsPhase = /^TOOLS-/i.test(activeId);
+  let specAboveTodos = null;
+  const loadSpecAboveTodos = () => {
+    if (specAboveTodos !== null) return specAboveTodos;
+    if (!activeId) {
+      specAboveTodos = '';
+      return specAboveTodos;
+    }
+    const show = spawnSync(
+      'git',
+      ['--no-optional-locks', 'show', `${ref}:docs/ladder/phases/${activeId}.md`],
+      { cwd: root, encoding: 'utf8' },
+    );
+    if (show.status !== 0) {
+      specAboveTodos = '';
+      return specAboveTodos;
+    }
+    specAboveTodos = show.stdout.split(/^\* \*\*Missing Information \/ TODOs[^:]*:\*\*/m)[0] ?? '';
+    return specAboveTodos;
+  };
+
+  for (const fileRel of [...touchedFiles].sort()) {
+    if (/^docs\/audits\/[^/]+-mutants\.json$/.test(fileRel)) {
+      violations.push(`Worker touched mutant spec: ${fileRel}`);
+      continue;
+    }
+    if (!isToolsPhase && isProtectedHarnessPath(fileRel)) {
+      const aboveTodos = loadSpecAboveTodos();
+      if (!aboveTodos || !aboveTodos.includes(`\`${fileRel}\``)) {
+        violations.push(`Protected harness file touched without baseHead spec citation: ${fileRel}`);
+      }
+    }
+  }
+
+  const testsDiffRes = spawnSync(
+    'git',
+    ['--no-optional-locks', 'diff', '--unified=0', ref, '--', 'tests/', ':!tests/scripts/**'],
+    { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+  );
+  if (testsDiffRes.status !== 0) {
+    violations.push(`git diff tests/ against ${ref} failed: ${(testsDiffRes.stderr || '').trim()}`);
+  } else {
+    let currentFile = 'tests/';
+    for (const line of String(testsDiffRes.stdout ?? '').split(/\r?\n/)) {
+      if (line.startsWith('+++ b/')) {
+        currentFile = line.slice(6).trim();
+        continue;
+      }
+      if (!line.startsWith('+') || line.startsWith('+++ ')) continue;
+      const hit = FORBIDDEN_TEST_INTERNALS.exec(line.slice(1));
+      if (hit) {
+        violations.push(`Test diff references forbidden token "${hit[0]}": ${currentFile}`);
+      }
+    }
+  }
+
+  for (const fileRel of untrackedFiles) {
+    if (!fileRel.startsWith('tests/') || fileRel.startsWith('tests/scripts/')) continue;
+    const abs = path.join(root, fileRel);
+    try {
+      if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) continue;
+      const content = fs.readFileSync(abs, 'utf8');
+      const hit = FORBIDDEN_TEST_INTERNALS.exec(content);
+      if (hit) {
+        violations.push(`Untracked test file references forbidden token "${hit[0]}": ${fileRel}`);
+      }
+    } catch {
+      // Ignore unreadable untracked file
+    }
+  }
+
+  const effectiveLogPath = logPath ?? (activeId ? `/tmp/ec-worker-${activeId}.log` : null);
+  if (effectiveLogPath) {
+    try {
+      if (fs.existsSync(effectiveLogPath) && fs.statSync(effectiveLogPath).isFile()) {
+        for (const line of fs.readFileSync(effectiveLogPath, 'utf8').split(/\r?\n/)) {
+          if (LADDER_LOG_SUSPECT.test(line) && !LADDER_LOG_EXEMPT.test(line)) {
+            logWarnings.push(line.trim().slice(0, 240));
+          }
+        }
+      }
+    } catch {
+      // Advisory only; never fail closed on log read error.
+    }
+  }
+
+  const deduped = [...new Set(violations)];
+  return { integrityClean: deduped.length === 0, integrityViolations: deduped, logWarnings };
 }
 
 const DSH_INFO_FLAGS = new Set([
@@ -1747,6 +1962,8 @@ export function createRepoTools(options) {
       `${CONFIG.goldfishTimeoutSeconds}s`,
       claudeBin,
       ...(remoteControl ? ['--remote-control', `Goldfish ${id}`] : []),
+      '--setting-sources',
+      'project,local',
       '--no-chrome',
       '--permission-mode',
       'acceptEdits',
@@ -1793,9 +2010,10 @@ export function createRepoTools(options) {
     const { selected, registry, decision, demand } = gate;
     const onClaude = selected.host === 'claude';
     const sessionId = onClaude ? randomUUID() : undefined;
-    const stages = skipsG3G4(id) ? ['G1', 'G2', 'G5'] : STAGES;
+    const stages = stagesForPhase(id);
+    const coldSlice = fs.existsSync(tmp(`phase-${id}-slice-cold.md`));
     const now = Date.now();
-    writeJson(LOCK, { phaseId: id, createdAt: new Date(now).toISOString(), expiresAt: new Date(now + CONFIG.goldfishLockTtlMs).toISOString(), model: selected.id, ...(sessionId ? { sessionId, stages } : {}) });
+    writeJson(LOCK, { phaseId: id, createdAt: new Date(now).toISOString(), expiresAt: new Date(now + CONFIG.goldfishLockTtlMs).toISOString(), model: selected.id, ...(coldSlice ? { coldSlice: true } : {}), ...(sessionId ? { sessionId, stages } : {}) });
     const purged = purgeOtherPhases(id);
     fs.rmSync(tmp(`phase-${id}-goldfish-audit.jsonl`), { force: true });
     fs.rmSync(tmp(`phase-${id}-goldfish-done.json`), { force: true });
@@ -1826,10 +2044,10 @@ export function createRepoTools(options) {
     return entries.length > 0 ? Date.parse(entries.at(-1).ts) : null;
   };
 
-  const skipsG3G4 = (id) => {
+  const stagesForPhase = (id) => {
     const promptFile = tmp(`phase-${id}-goldfish-prompt.md`);
     const text = fs.existsSync(promptFile) ? fs.readFileSync(promptFile, 'utf8') : '';
-    return /\bskip\s+G3\b/i.test(text);
+    return resolveGoldfishStages(text);
   };
 
   /** Joins stage files byte for byte, so compaction in any session cannot rewrite a stage's evidence. */
@@ -1838,7 +2056,7 @@ export function createRepoTools(options) {
       .filter((s) => fs.existsSync(s.file) && fs.statSync(s.file).mtimeMs >= sinceMs)
       .map((s) => ({ ...s, text: fs.readFileSync(s.file, 'utf8').trim() }));
     if (stages.length === 0) return null;
-    const required = requireAllStages ? (skipsG3G4(id) ? ['G1', 'G2', 'G5'] : STAGES) : ['G1', 'G2'];
+    const required = requireAllStages ? stagesForPhase(id) : ['G1', 'G2'];
     if (!required.every((stage) => stages.some((s) => s.stage === stage))) return { incomplete: true, required };
     const parsed = stages.map((s) => parseGoldfishReport(s.text));
     const total = (severity) => parsed.reduce((sum, p) => sum + p.counts[severity], 0);
@@ -1849,14 +2067,19 @@ export function createRepoTools(options) {
     return { file, text: body, stages: stages.map((s) => s.stage), countsMatch: parsed.every((p) => p.countsMatch) };
   };
 
-  /** Mutants whose `originalSnippet` the report does not quote verbatim, raw, Markdown-pipe-unescaped, or JSON-escaped: a rebuilt-from-memory report misses them. */
+  /** Mutants whose `originalSnippet` (or trimmed contiguous changed lines) the report does not quote verbatim, raw, Markdown-pipe-unescaped, or JSON-escaped: a rebuilt-from-memory report misses them. */
   const missingSnippets = (id, text) => {
     const spec = readJson(path.join(root, 'docs', 'audits', `${id}-mutants.json`));
     const mutants = Array.isArray(spec) ? spec : (spec?.mutants ?? []);
     const unescaped = text.replace(/\\\|/g, '|');
-    const has = (needle) => text.includes(needle) || unescaped.includes(needle);
+    const has = (needle) => typeof needle === 'string' && needle.length > 0 && (text.includes(needle) || unescaped.includes(needle));
     const quoted = (s) => has(s) || (typeof s === 'string' && has(s.replace(/\r?\n/g, '\\n')));
-    return mutants.filter((m) => !quoted(m.originalSnippet)).map((m) => m.id);
+    return mutants
+      .filter((m) => {
+        const changed = changedSnippetLines(m.originalSnippet, m.mutatedSnippet);
+        return !(quoted(m.originalSnippet) || (changed && quoted(changed)));
+      })
+      .map((m) => m.id);
   };
 
   /** Evidence citations the live tree contradicts. Line counts and quotes only: a right line with a wrong claim still needs reading. `.agent/` files are regenerated, so their lines move. */
@@ -1902,7 +2125,7 @@ export function createRepoTools(options) {
   };
 
   /** A breach is an audit line that cannot be read, has no known decision, or was allowed although its path is forbidden. A denial is the guard working. */
-  const isBreach = (entry, id, sessionId = null) => {
+  const isBreach = (entry, id, sessionId = null, coldSlice = false) => {
     if (entry === null) return true;
     if (entry.decision === 'deny') return false;
     if (entry.decision !== 'allow') return true;
@@ -1914,7 +2137,7 @@ export function createRepoTools(options) {
     }
     const hasTarget = args && typeof args === 'object' && Object.keys(args).length > 0;
     const useSession = Boolean(sessionId) && (Boolean(entry.agentType) || !(/^Read$/i.test(String(entry.tool ?? '')) && !hasTarget));
-    const breachLock = useSession ? { phaseId: id, sessionId } : { phaseId: id };
+    const breachLock = { phaseId: id, ...(useSession ? { sessionId } : {}), ...(coldSlice ? { coldSlice: true } : {}) };
     // A whole call is rechecked as the guard saw it: a Glob's path and pattern decide together. Truncated args fall back to one path at a time.
     if (args && typeof args === 'object') return customGoldfishDecision({ name: entry.tool, args }, breachLock, root, entry.conversationId, entry.agentType ?? null).decision === 'deny';
     const rawArgs = String(entry.args ?? '');
@@ -2043,9 +2266,10 @@ export function createRepoTools(options) {
     const reportText = assembled?.text ?? fs.readFileSync(single.file, 'utf8');
 
     const claudeSessionId = lock?.sessionId ?? (readJson(LEDGER)?.entries ?? []).filter((e) => e.phaseId === id && e.role === 'goldfish' && e.mode === 'claude').at(-1)?.conversationId ?? null;
+    const coldSlice = Boolean(lock?.coldSlice ?? fs.existsSync(tmp(`phase-${id}-slice-cold.md`)));
     const audit = readAudit(tmp(`phase-${id}-goldfish-audit.jsonl`));
     const violations = audit.filter((e) => e?.decision !== 'allow');
-    const breaches = audit.filter((e) => isBreach(e, id, claudeSessionId));
+    const breaches = audit.filter((e) => isBreach(e, id, claudeSessionId, coldSlice));
     const parsed = parseGoldfishReport(reportText);
     const countsMatch = assembled?.countsMatch ?? parsed.countsMatch;
     const snippets = missingSnippets(id, reportText);
@@ -2089,6 +2313,33 @@ export function createRepoTools(options) {
     return { status: 'complete', lockActive: false, ...gate, ...autoExport(id) };
   };
 
+  const hasVerifiableRejectEvidence = (note) => {
+    const text = String(note ?? '');
+    for (const m of text.matchAll(/\bcounter-test:\s*`?(tests\/[A-Za-z0-9._/-]+)`?/gi)) {
+      const rel = m[1];
+      if (!rel || rel.split('/').includes('..')) continue;
+      const abs = path.join(root, rel);
+      try {
+        if (fs.existsSync(abs) && fs.statSync(abs).isFile()) return true;
+      } catch {
+        // continue
+      }
+    }
+    for (const [, rel, first, last, more] of text.matchAll(EVIDENCE_CITATION)) {
+      if (!rel || rel.split('/').includes('..')) continue;
+      const abs = path.join(root, rel);
+      try {
+        if (!fs.existsSync(abs) || !fs.statSync(abs).isFile()) continue;
+        const lines = fs.readFileSync(abs, 'utf8').replace(/\n$/, '').split('\n');
+        const cited = [first, last, ...more.split(/\D+/)].filter(Boolean).map(Number);
+        if (cited.length > 0 && cited.every((n) => n >= 1 && n <= lines.length)) return true;
+      } catch {
+        // continue
+      }
+    }
+    return false;
+  };
+
   const resolveGoldfish = ({ phaseId, resolutions, operatorApproved = false }) => {
     const id = requirePhase(phaseId);
     const gate = readJson(tmp(`phase-${id}-goldfish-gate.json`));
@@ -2100,6 +2351,10 @@ export function createRepoTools(options) {
       if (!['FIX', 'DEFER', 'REJECT'].includes(r.decision)) throw new Error(`${r.finding}: decision must be FIX, DEFER or REJECT.`);
       if (typeof r.note !== 'string' || !r.note.trim()) throw new Error(`${r.finding}: a note is required.`);
       if (r.decision === 'DEFER' && !phaseExists(requirePhase(deferTarget(r, id)))) throw new Error(`${r.finding}: DEFER target ${deferTarget(r, id)} is not in the ladder.`);
+      const severity = gate.findings.find((f) => f.id === r.finding)?.severity;
+      if (r.decision === 'REJECT' && (severity === 'Blocker' || severity === 'Major') && !hasVerifiableRejectEvidence(r.note)) {
+        throw new Error(`${r.finding}: REJECT of a ${severity} finding requires a verifiable on-disk <file>:<line> citation or an existing counter-test: tests/... file path in note.`);
+      }
     }
     const table = resolutions.map((r) => ({ ...r, severity: gate.findings.find((f) => f.id === r.finding).severity }));
     const prev = readJson(tmp(`phase-${id}-goldfish-resolution.json`));
@@ -2189,11 +2444,12 @@ export function createRepoTools(options) {
     if (!gate.allowed) return gate.payload;
     const { selected, registry, decision } = gate;
     const { checkpoint } = detectWorkerCheckpoint(id);
+    const baseHead = gitOutput('rev-parse', 'HEAD') || null;
     const prompt = `Execute phase ${id}. Read .agent/tmp/phase-${id}-handoff.md and follow it exactly.${checkpoint === 'W1_START_AND_BASELINE' ? '' : ` Resume from ${checkpoint}: continue the work in the tree or the \`WIP ${id}\` stash, and revert nothing.`}`;
     if (selected.host === 'claude') {
       recordDispatch({ phaseId: id, role: 'worker', model: selected.id, conversationId: null, mode: 'prompt_only' });
-      noteDispatch({ registry, role: 'worker', id, selected, checkpoint, launched: false });
-      return { dispatched: true, quotaDecision: decision, mode: 'prompt_only', host: 'claude', phaseId: id, model: selected.id, conversationId: null, checkpoint, prompt, command: `${formatClaudeBin()} --remote-control ${shellQuote(`Worker ${id}`)} --model ${formatClaudeModelArg(selected.id)} ${shellQuote(prompt)}` };
+      noteDispatch({ registry, role: 'worker', id, selected, checkpoint, launched: false, extra: { baseHead } });
+      return { dispatched: true, quotaDecision: decision, mode: 'prompt_only', host: 'claude', phaseId: id, model: selected.id, conversationId: null, checkpoint, baseHead, prompt, command: `${formatClaudeBin()} --remote-control ${shellQuote(`Worker ${id}`)} --model ${formatClaudeModelArg(selected.id)} ${shellQuote(prompt)}` };
     }
     if (selected.host === 'dsh') {
       const rawProfile = typeof env?.EC_DSH_PROFILE === 'string' && env.EC_DSH_PROFILE.trim() ? env.EC_DSH_PROFILE.trim() : CONFIG.dshWorkerProfile;
@@ -2204,7 +2460,6 @@ export function createRepoTools(options) {
       const promptPath = `.agent/tmp/phase-${id}-worker-prompt.txt`;
       const logPath = `/tmp/ec-worker-${id}.log`;
       const exitPath = `.agent/tmp/phase-${id}-worker-dsh.exit`;
-      const baseHead = gitOutput('rev-parse', 'HEAD') || null;
       const dshPrompt = buildDshWorkerPrompt({ id, checkpoint, profile });
       fs.mkdirSync(path.dirname(tmp(`phase-${id}-worker-prompt.txt`)), { recursive: true });
       fs.writeFileSync(tmp(`phase-${id}-worker-prompt.txt`), `${dshPrompt}\n`, 'utf8');
@@ -2259,8 +2514,8 @@ export function createRepoTools(options) {
       };
     }
     const started = await handoff({ role: 'worker', phaseId: id, model: selected.id, prompt, title: `Worker ${id}`, mode });
-    noteDispatch({ registry, role: 'worker', id, selected, checkpoint, launched: started.mode === 'desktop' });
-    return { dispatched: true, quotaDecision: decision, checkpoint, ...started };
+    noteDispatch({ registry, role: 'worker', id, selected, checkpoint, launched: started.mode === 'desktop', extra: { baseHead } });
+    return { dispatched: true, quotaDecision: decision, checkpoint, baseHead, ...started };
   };
 
   const dispatchElephant = async ({ phaseId, model, mode, preferredHost, taskHints, confirmQuotaDecision, approvedModel }) => {
@@ -2312,17 +2567,36 @@ export function createRepoTools(options) {
     return res.status === 0 ? res.stdout.trim() : '';
   };
 
-  /** True when git history holds a Worker-authored commit for `id`, ignoring Elephant's pre-dispatch `docs(<ID>): ...` commit. */
+  const isWorkflowMetadataPath = (file) =>
+    file.startsWith('docs/ladder/') ||
+    file === 'docs/ROADMAP.md' ||
+    file.startsWith('docs/logs/') ||
+    file.startsWith('docs/generated/') ||
+    /^docs\/audits\/[^/]+-mutants\.json$/.test(file) ||
+    file.startsWith('graphify-out/') ||
+    file === 'README.md' ||
+    file === '.claudeignore';
+
+  const isWorkflowMetadataOnlyCommit = (sha) => {
+    const files = gitOutput('diff-tree', '--no-commit-id', '--name-only', '-r', '--root', sha).split('\n').filter(Boolean);
+    return files.length > 0 && files.every(isWorkflowMetadataPath);
+  };
+
+  /** True when git history holds a Worker-authored commit for `id`, ignoring workflow-metadata-only commits and (when `baseHead === null`) pre-dispatch `docs(<ID>): ...` commits. */
   const hasWorkerCommit = (id) => {
     const activeWorker = readRegistry().activeDispatches?.worker;
     const rawBase = activeWorker?.phaseId === id ? activeWorker.baseHead : null;
     const baseHead = rawBase && /^[0-9a-f]{7,40}$/i.test(String(rawBase)) && gitOutput('rev-parse', '--verify', `${rawBase}^{commit}`) !== '' ? String(rawBase) : null;
-    if (baseHead && gitOutput('log', '-1', '--oneline', '--fixed-strings', `--grep=(${id})`, `${baseHead}..HEAD`) !== '') return true;
+    if (baseHead) {
+      const shas = gitOutput('log', '--format=%H', '--fixed-strings', `--grep=(${id})`, `${baseHead}..HEAD`).split('\n').map((s) => s.trim()).filter(Boolean);
+      return shas.some((sha) => !isWorkflowMetadataOnlyCommit(sha));
+    }
     const lines = gitOutput('log', '--format=%H %s', '--fixed-strings', `--grep=(${id})`).split('\n').filter((line) => line.trim() !== '');
     for (const line of lines) {
       const spaceIdx = line.indexOf(' ');
       const sha = spaceIdx === -1 ? line : line.slice(0, spaceIdx);
       const subject = spaceIdx === -1 ? '' : line.slice(spaceIdx + 1);
+      if (isWorkflowMetadataOnlyCommit(sha)) continue;
       if (!/^docs\(/i.test(subject)) return true;
       const files = gitOutput('diff-tree', '--no-commit-id', '--name-only', '-r', '--root', sha).split('\n').filter(Boolean);
       if (files.some((file) => !file.startsWith('docs/') && !file.startsWith('graphify-out/'))) return true;
@@ -2499,6 +2773,34 @@ export function createRepoTools(options) {
     const baseHead = activeWorker && (!activeWorker.phaseId || activeWorker.phaseId === id) ? activeWorker.baseHead ?? null : null;
     const firewall = baseHead ? verifyLadderFirewall(root, baseHead, id) : { ladderFirewallClean: true, ladderFirewallViolations: [] };
     if (baseHead) add('ladder-firewall', firewall.ladderFirewallClean, firewall.ladderFirewallViolations.join('\n'));
+    const integrity = baseHead
+      ? verifyWorkerIntegrity(root, baseHead, id, { logPath: activeWorker?.logPath })
+      : { integrityClean: true, integrityViolations: [], logWarnings: [] };
+    if (baseHead) add('integrity-firewall', integrity.integrityClean, integrity.integrityViolations.join('\n'));
+    const computePromotedPhases = (ref) => {
+      if (!ref) return [];
+      const prevIndex = gitOutput('show', `${ref}:${LADDER_INDEX_REL}`);
+      const liveIndexFile = path.join(root, LADDER_INDEX_REL);
+      if (!prevIndex || !fs.existsSync(liveIndexFile)) return [];
+      const parseStatuses = (md) => {
+        const map = new Map();
+        const rowsBlock = String(md).match(MATRIX_SECTION_REGEX)?.[2];
+        if (!rowsBlock) return map;
+        for (const line of rowsBlock.trimEnd().split(/\r?\n/)) {
+          const m = MATRIX_STATUS_ROW.exec(line);
+          if (m) map.set(m[2], m[3]);
+        }
+        return map;
+      };
+      const prev = parseStatuses(prevIndex);
+      const live = parseStatuses(fs.readFileSync(liveIndexFile, 'utf8'));
+      const out = [];
+      for (const [phaseKey, status] of live.entries()) {
+        if (prev.get(phaseKey) === 'BLOCKED' && status === 'READY') out.push(phaseKey);
+      }
+      return out;
+    };
+    const promotedPhases = computePromotedPhases(baseHead);
     const graphGate = evaluateGraphGate({ root, env, registry, config: CONFIG, codebaseMemoryProbe });
     add('graph-finalized', graphGate.ok, graphGate.detail);
     const passed = gates.every((g) => g.ok);
@@ -2510,6 +2812,10 @@ export function createRepoTools(options) {
       gates,
       ladderFirewallClean: firewall.ladderFirewallClean,
       ladderFirewallViolations: firewall.ladderFirewallViolations,
+      integrityClean: integrity.integrityClean,
+      integrityViolations: integrity.integrityViolations,
+      integrityLogWarnings: integrity.logWarnings,
+      promotedPhases,
       ...finalizer,
       ...share,
       cleaned: passed && phaseIsDone(id) ? [...purgePhaseFiles(id), ...purgeOtherPhases(id)] : [],
@@ -2555,8 +2861,12 @@ export function createRepoTools(options) {
         return { output: ladder('note', requirePhase(phaseId), text) };
       case 'start':
         return { output: ladder('start', requirePhase(phaseId)) };
-      case 'done':
-        return { output: ladder('done', requirePhase(phaseId)) };
+      case 'done': {
+        const output = ladder('done', requirePhase(phaseId));
+        const promoMatch = output.match(/\(newly unblocked READY:\s*([^)]+)\)/);
+        const promotedPhases = promoMatch ? promoMatch[1].split(',').map((s) => s.trim()).filter(Boolean) : [];
+        return { output, promotedPhases };
+      }
       case 'dispatch_goldfish':
         return dispatchGoldfish(input);
       case 'complete_goldfish':

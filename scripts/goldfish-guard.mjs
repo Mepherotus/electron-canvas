@@ -16,8 +16,8 @@
  * - WHILE a lock is active, THE guard SHALL deny every `ladder_action` except `complete_goldfish`, and every `ladder_query` except `model_capabilities`, so a review cannot read another phase or approve its own quota.
  * - WHILE a lock is active, THE guard SHALL confine Claude Code and Antigravity writes (`WRITE_TOOL`) to the phase's own stage files and report, and `docs/logs/GOLDFISH-LOG.md`.
  * - IF the guard throws, THEN it SHALL deny while a lock is live and allow otherwise, and never exit non-zero, because Claude Code treats a non-zero exit other than 2 as allow.
- * - WHILE a lock is active, THE guard SHALL allow the locked phase's own slice, Goldfish prompt, stage reports and report, and SHALL append every decision to that phase's audit log.
- * - WHILE a lock is active, THE guard SHALL confine search tools — a Glob by its `path` and `pattern` together, and a Grep by its `path` and safe `glob` together (bounded single-level brace expansion, rejecting absolute paths, `..` segments, whitespace, top-level commas, `!`, nested/empty braces and over 32 expansions, with every expanded branch inside the searchable roots) — to `src/`, `tests/`, `scripts/`, `bench/`, `docs/adr/`, `docs/generated/`, `docs/KNOWN-INCONSISTENCIES.md`, `docs/CURRICULUM-GEOMETRIES.md`, `docs/llms.txt`, `.github/workflows/`, `artifacts/long/`, `.agents/tools/`, `.agents/hooks.json`, `.claude/settings.json`, `AGENTS.md`, `index.html`, `docs/audits/*-mutants.json`, `package.json`, `tsconfig*.json` and `vitest*.config.ts`, plus `Grep`/`grep_search` on a stage's own phase review files and coordinator `Grep` on `COORDINATOR_READS`.
+ * - WHILE a lock is active, THE guard SHALL allow the locked phase's own slice (confining `goldfish-g2`, `goldfish-g3`, and `goldfish-g4` to `phase-<ID>-slice-cold.md` when `lock.coldSlice === true`, denying full `phase-<ID>-slice.md` with `rule: 'stage-scope'`), Goldfish prompt, stage reports and report, and SHALL append every decision to that phase's audit log.
+ * - WHILE a lock is active, THE guard SHALL deny `.claude/worktrees` and `docs/audits/*-mutation-report.json` (on Read, Grep, Glob, and shell) and bare-root recursive-star globs, while stripping validated relative `!` exclusion branches before `FORBIDDEN_STEMS` checks and confining search tools — a Glob by its `path` and `pattern` together (including `docs/audits/<ID>*`, `docs/audits/<ID>-*`, and `docs/audits/*-mutants.json`), and a Grep by its `path` and safe `glob` together (bounded single-level brace expansion supporting safe relative `!` exclusion branches with at least one positive branch at root/`Glob`/`docs/audits`, or standalone relative `!` exclusions on `Grep` strictly inside a non-root searchable root) — to `src/`, `tests/`, `scripts/`, `bench/`, `lessons/`, `docs/adr/`, `docs/generated/`, `docs/AGENT-COMMANDS.md`, `docs/UI-UX-SPEC.md`, `docs/KNOWN-INCONSISTENCIES.md`, `docs/CURRICULUM-GEOMETRIES.md`, `docs/ELEPHANT-LADDER-ARCHITECTURE.md`, `docs/architecture.md`, `docs/llms.txt`, `.github/workflows/`, `artifacts/long/`, `.agents/tools/`, `.agents/hooks.json`, `.claude/settings.json`, `AGENTS.md`, `README.md`, `index.html`, `.gitignore`, `.graphifyignore`, `docs/audits/*-mutants.json`, `package.json`, `tsconfig*.json` and `vitest*.config.ts`, plus `Grep`/`grep_search` on a stage's own phase review files and coordinator `Grep` on `COORDINATOR_READS`.
  * - WHILE a lock is active, THE guard SHALL let `read_file` open only the calling session's own spilled tool output under `.system_generated/steps/` and let Claude `Read` open only the calling session's own spilled tool output under `.claude/projects/<project>/<sessionId>/tool-results/`; another session's output, memory files, and every transcript stay denied.
  * @see ../.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md
  * @see ../.agents/tools/repo-tools/src/core.mjs
@@ -44,6 +44,8 @@ const FORBIDDEN_STEMS = [
   [/(?<!scripts[\\/])elephant-pack|scripts[\\/]elephant-pack(?!\.ts(?:["'\s]|$))/i, 'an elephant pack'],
   [/\.gemini\/antigravity(?:-cli)?\/brain/i, 'a conversation transcript'],
   [/\.claude\/projects/i, 'a Claude transcript or memory'],
+  [/\.claude(?:\/|\\\\)worktrees(?=(?:\/|\\\\|["'\s,;:}]|$))/i, 'a Claude worktree'],
+  [/-mutation-report(?:\.json)?/i, 'a mutation report'],
 ];
 
 const TAMPER_ALWAYS = /goldfish-lock|goldfish-audit|goldfish-done|model-registry/;
@@ -60,7 +62,90 @@ const AGENT_KEYS = new Set(['description', 'prompt', 'subagent_type', 'name', 'r
 const STAGE_AGENT = /^goldfish-g([1-5])$/;
 const COORDINATOR_READS = new Set([GOLDFISH_LOG, 'docs/logs/README.md', 'AGENTS.md', '.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/goldfish-contract.md']);
 const ladderTool = (name, verb) => new RegExp(`ladder_${verb}$`).test(name);
-const SEARCHABLE_ROOT = /^(?:src|tests|scripts|bench|docs\/adr|docs\/generated|docs\/KNOWN-INCONSISTENCIES\.md|docs\/CURRICULUM-GEOMETRIES\.md|docs\/llms\.txt|\.github\/workflows|artifacts\/long|\.agents\/tools)(?:\/|$)|^(?:AGENTS\.md|index\.html|\.claude\/settings\.json|\.agents\/hooks\.json|docs\/audits\/[A-Za-z0-9._*-]+-mutants\.json|package\.json|tsconfig(?:\*|\.[A-Za-z0-9_*-]+)?\.json|vitest(?:\*|\.[A-Za-z0-9_*-]+)?\.config\.[cm]?ts)$/;
+const SEARCHABLE_ROOT = /^(?:src|tests|scripts|bench|lessons|docs\/adr|docs\/generated|docs\/AGENT-COMMANDS\.md|docs\/UI-UX-SPEC\.md|docs\/KNOWN-INCONSISTENCIES\.md|docs\/CURRICULUM-GEOMETRIES\.md|docs\/ELEPHANT-LADDER-ARCHITECTURE\.md|docs\/architecture\.md|docs\/llms\.txt|\.github\/workflows|artifacts\/long|\.agents\/tools)(?:\/|$)|^(?:AGENTS\.md|README\.md|index\.html|\.gitignore|\.graphifyignore|\.claude\/settings\.json|\.agents\/hooks\.json|docs\/audits\/[A-Za-z0-9._*-]+-mutants\.json|package\.json|tsconfig(?:\*|\.[A-Za-z0-9_*-]+)?\.json|vitest(?:\*|\.[A-Za-z0-9_*-]+)?\.config\.[cm]?ts)$/;
+const SEARCH_ROOT_MESSAGE = 'search inside src/, tests/, scripts/, bench/, lessons/, docs/adr/, docs/generated/, docs/AGENT-COMMANDS.md, docs/UI-UX-SPEC.md, docs/KNOWN-INCONSISTENCIES.md, docs/CURRICULUM-GEOMETRIES.md, docs/ELEPHANT-LADDER-ARCHITECTURE.md, docs/architecture.md, docs/llms.txt, .github/workflows/, artifacts/long/, .agents/tools/, .agents/hooks.json, .claude/settings.json, AGENTS.md, README.md, index.html, .gitignore, .graphifyignore, docs/audits/*-mutants.json, package.json, tsconfig*.json or vitest*.config.ts.';
+
+function isSafeRelativeNegation(pattern) {
+  if (typeof pattern !== 'string' || pattern.length === 0) return false;
+  if (/\s/.test(pattern) || pattern.includes('!') || pattern.includes('{') || pattern.includes('}') || pattern.includes(',')) return false;
+  if (path.isAbsolute(pattern) || /^[A-Za-z]:[\\/]/.test(pattern)) return false;
+  if (/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(pattern)) return false;
+  return true;
+}
+
+/**
+ * Parses a Glob/Grep glob string supporting bounded single-level braces and safe relative `!`
+ * exclusion branches. Returns `{ positives, negatives }` or `null` when malformed/unsafe.
+ */
+function parseSafeGlob(glob, maxExpansions = 32) {
+  if (typeof glob !== 'string' || glob.length === 0) return null;
+  if (/\s/.test(glob) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(glob)) return null;
+  if (glob.startsWith('!')) {
+    const rest = glob.slice(1);
+    return isSafeRelativeNegation(rest) ? { positives: [], negatives: [rest] } : null;
+  }
+  if (path.isAbsolute(glob) || /^[A-Za-z]:[\\/]/.test(glob)) return null;
+  const pieces = [];
+  let buffer = '';
+  for (let i = 0; i < glob.length; i += 1) {
+    const ch = glob[i];
+    if (ch === '!' || /\s/.test(ch) || ch === '}' || ch === ',') return null;
+    if (ch === '{') {
+      if (buffer) {
+        pieces.push(buffer);
+        buffer = '';
+      }
+      let inner = '';
+      let j = i + 1;
+      while (j < glob.length && glob[j] !== '}') {
+        if (glob[j] === '{') return null;
+        inner += glob[j];
+        j += 1;
+      }
+      if (j >= glob.length || inner.length === 0) return null;
+      const branches = inner.split(',');
+      const atStart = pieces.length === 0;
+      for (const branch of branches) {
+        if (branch.length === 0 || /\s/.test(branch) || branch.includes('{') || branch.includes('}')) return null;
+        if (branch.startsWith('!')) {
+          if (!atStart || j + 1 < glob.length) return null;
+          if (!isSafeRelativeNegation(branch.slice(1))) return null;
+        } else if (branch.includes('!')) {
+          return null;
+        }
+      }
+      pieces.push(branches);
+      i = j;
+      continue;
+    }
+    buffer += ch;
+  }
+  if (buffer) pieces.push(buffer);
+  let expanded = [''];
+  for (const piece of pieces) {
+    const options = Array.isArray(piece) ? piece : [piece];
+    if (expanded.length * options.length > maxExpansions) return null;
+    const next = [];
+    for (const prefix of expanded) {
+      for (const option of options) next.push(prefix + option);
+    }
+    expanded = next;
+  }
+  if (expanded.length === 0 || expanded.length > maxExpansions) return null;
+  const positives = [];
+  const negatives = [];
+  for (const candidate of expanded) {
+    if (candidate.startsWith('!')) {
+      const rest = candidate.slice(1);
+      if (!isSafeRelativeNegation(rest)) return null;
+      negatives.push(rest);
+    } else {
+      if (candidate.includes('!') || path.isAbsolute(candidate) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(candidate)) return null;
+      positives.push(candidate);
+    }
+  }
+  return { positives, negatives };
+}
 
 /**
  * Expands a bounded single-level brace glob, rejecting whitespace, `!`, `..` path segments,
@@ -136,7 +221,19 @@ export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationI
   const ownClaudeSpill = name === 'Read' && isOwnSpill(name, args.file_path, conversationId);
   if (ownAntigravitySpill) delete args.Path;
   if (ownClaudeSpill) delete args.file_path;
-  const text = JSON.stringify(args);
+
+  const isGlobTool = /^glob$/i.test(name);
+  const isGrepTool = GREP_TOOL.test(name);
+  const rawGlobString = isGlobTool ? args.pattern : isGrepTool ? args.glob : undefined;
+  const parsedGlob = (isGlobTool || isGrepTool) && typeof rawGlobString === 'string' ? parseSafeGlob(rawGlobString) : null;
+  // Strip validated relative `!` exclusion branches from the args copy before FORBIDDEN_STEMS checks,
+  // so `{src/**,!**/.claude/worktrees/**,!**/node_modules/**}` passes while positive forbidden paths stay denied.
+  const argsForStems = { ...args };
+  if (parsedGlob && parsedGlob.negatives.length > 0) {
+    if (isGlobTool) argsForStems.pattern = parsedGlob.positives.join(' ');
+    else if (isGrepTool) argsForStems.glob = parsedGlob.positives.join(' ');
+  }
+  const text = JSON.stringify(argsForStems);
   const deny = (rule, reason) => ({ decision: 'deny', rule, reason: `Goldfish lock on ${lock.phaseId}: ${reason}` });
 
   const command = typeof (args.CommandLine ?? args.command) === 'string' ? (args.CommandLine ?? args.command) : null;
@@ -168,10 +265,15 @@ export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationI
   }
 
   const id = lock.phaseId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const coldStageOnly = Boolean(lock.coldSlice) && (stage === 'G2' || stage === 'G3' || stage === 'G4');
+  const sliceToken = coldStageOnly ? 'slice-cold\\.md' : 'slice(?:-cold)?\\.md';
   const ownReports = stage ? `goldfish-${stage}\\.md` : coordinator ? null : 'goldfish(?:-G[1-5]|-\\d+)?\\.md';
-  const own = new RegExp(`^phase-${id}-(?:slice\\.md|goldfish-prompt\\.md${ownReports ? `|${ownReports}` : ''})$`);
+  const own = new RegExp(`^phase-${id}-(?:${sliceToken}|goldfish-prompt\\.md${ownReports ? `|${ownReports}` : ''})$`);
   for (const [file] of text.matchAll(/phase-[\w.*?-]+?\.(?:md|json)/g)) {
     if (own.test(file)) continue;
+    if (coldStageOnly && file === `phase-${lock.phaseId}-slice.md`) {
+      return deny('stage-scope', `${stage} must read .agent/tmp/phase-${lock.phaseId}-slice-cold.md rather than the full slice.`);
+    }
     if (claudeLock && new RegExp(`^phase-${id}-goldfish`).test(file)) return deny('stage-scope', `${stage ?? 'the coordinator'} may not open another stage's file; rely on each stage's returned line.`);
     return deny('other-phase', `only ${lock.phaseId}'s own review files are in scope.`);
   }
@@ -193,7 +295,7 @@ export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationI
     }
     if (name === 'Read' && !ownClaudeSpill) {
       const target = relativeTo(args.file_path ?? '');
-      const ownInput = new RegExp(`^\\.agent/tmp/phase-${id}-(?:slice|goldfish-prompt)\\.md$`);
+      const ownInput = new RegExp(`^\\.agent/tmp/phase-${id}-(?:slice(?:-cold)?|goldfish-prompt)\\.md$`);
       if (!COORDINATOR_READS.has(target) && !ownInput.test(target)) return deny('coordinator-scope', 'the coordinator reads only its prompt, the slice, AGENTS.md, the Goldfish Contract and the log files; the stages read the code.');
     }
   }
@@ -205,41 +307,46 @@ export function goldfishDecision(toolCall, lock, root = REPO_ROOT, conversationI
     const target = args.SearchPath ?? args.SearchDirectory ?? args.Path ?? args.DirectoryPath ?? args.path ?? '';
     // A Glob's `pattern` is a path under `path`, and a Grep's `glob` narrows a repo-root or `docs/audits` `path`; a Grep's `pattern` is a regex and never widens scope.
     const baseScope = relativeTo(target);
+    const isRootScope = baseScope === '' || baseScope === '.';
     const trimAuditsPrefix = (p) => (baseScope === 'docs/audits' && !path.isAbsolute(p) ? p.replace(/^(?:\.\/)?docs\/audits\//, '') : p);
+    const ownAuditGlob = new RegExp(`^docs/audits/${id}(?:[-*][A-Za-z0-9._*-]*|\\*)?$`);
     const normalizeScope = (candidate) => {
       const rawScope = relativeTo(path.join(baseScope || '.', trimAuditsPrefix(candidate)));
-      return /^docs\/audits\/(?:\*\*\/)?(?:[A-Za-z0-9._*-]+|\{[A-Za-z0-9._*-]+(?:,[A-Za-z0-9._*-]+)*\})-mutants\.json$/.test(rawScope)
-        ? 'docs/audits/*-mutants.json'
-        : rawScope;
+      if (/-mutation-report/i.test(rawScope)) return rawScope;
+      if (/^docs\/audits\/(?:\*\*\/)?(?:[A-Za-z0-9._*-]+|\{[A-Za-z0-9._*-]+(?:,[A-Za-z0-9._*-]+)*\})-mutants\.json$/.test(rawScope)) {
+        return 'docs/audits/*-mutants.json';
+      }
+      if (isGlobTool && ownAuditGlob.test(rawScope)) {
+        return 'docs/audits/*-mutants.json';
+      }
+      return rawScope;
     };
-    const ownReviewFile = new RegExp(`^\\.agent/tmp/phase-${id}-(?:slice\\.md|goldfish-prompt\\.md${ownReports ? `|${ownReports}` : ''})$`);
+    const ownReviewFile = new RegExp(`^\\.agent/tmp/phase-${id}-(?:${sliceToken}|goldfish-prompt\\.md${ownReports ? `|${ownReports}` : ''})$`);
     const scopeAllowed = (scope) => (GREP_TOOL.test(name) && ownReviewFile.test(scope)) || SEARCHABLE_ROOT.test(scope);
-    const searchRootMessage = 'search inside src/, tests/, scripts/, bench/, docs/adr/, docs/generated/, docs/KNOWN-INCONSISTENCIES.md, docs/CURRICULUM-GEOMETRIES.md, docs/llms.txt, .github/workflows/, artifacts/long/, .agents/tools/, .agents/hooks.json, .claude/settings.json, AGENTS.md, index.html, docs/audits/*-mutants.json, package.json, tsconfig*.json or vitest*.config.ts.';
-    const isGlobTool = /^glob$/i.test(name);
-    const isGrepTool = GREP_TOOL.test(name);
-    const globString = isGlobTool ? args.pattern : isGrepTool ? args.glob : undefined;
+    const globString = rawGlobString;
     if ((isGlobTool || isGrepTool) && typeof globString === 'string') {
-      if (
-        globString.length === 0 ||
-        path.isAbsolute(globString) ||
-        /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(globString) ||
-        /\s/.test(globString) ||
-        globString.includes('!')
-      ) {
-        return deny('search-root', 'search globs must be relative, without whitespace, top-level commas, ! or .. traversal.');
+      if (parsedGlob === null) {
+        return deny('search-root', 'search globs must be relative, without whitespace, top-level commas, .. traversal, or malformed braces/negations.');
       }
-      const expanded = expandSafeBraces(globString);
-      if (expanded === null) {
-        return deny('search-root', 'search globs allow only bounded single-level non-empty braces without forbidden characters.');
+      const { positives, negatives } = parsedGlob;
+      if (isRootScope && positives.some((p) => p === '**' || p.startsWith('**/'))) {
+        return deny('search-root', 'bare-root **/ patterns are disallowed; scope searches inside a searchable root.');
       }
-      if (isGlobTool || baseScope === '' || baseScope === '.' || baseScope === 'docs/audits') {
-        if (!expanded.every((candidate) => scopeAllowed(normalizeScope(candidate)))) {
-          return deny('search-root', searchRootMessage);
+      if (isGlobTool || isRootScope || baseScope === 'docs/audits') {
+        if (positives.length === 0) {
+          return deny('search-root', SEARCH_ROOT_MESSAGE);
+        }
+        if (!positives.every((candidate) => scopeAllowed(normalizeScope(candidate)))) {
+          return deny('search-root', SEARCH_ROOT_MESSAGE);
         }
         return { decision: 'allow' };
       }
+      if (positives.length === 0 && negatives.length > 0) {
+        if (!scopeAllowed(normalizeScope(''))) return deny('search-root', SEARCH_ROOT_MESSAGE);
+        return { decision: 'allow' };
+      }
     }
-    if (!scopeAllowed(normalizeScope(''))) return deny('search-root', searchRootMessage);
+    if (!scopeAllowed(normalizeScope(''))) return deny('search-root', SEARCH_ROOT_MESSAGE);
   }
   return { decision: 'allow' };
 }

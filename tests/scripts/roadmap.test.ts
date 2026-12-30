@@ -52,6 +52,7 @@ function makePhase(overrides: Partial<PhaseNode> & { id: string }): PhaseNode {
     modelMeta: 'meta',
     todos: 'todo',
     mutationRegression: [],
+    mutationRegressionExplicitNone: false,
     goldfishFocus: '',
     prompt: 'prompt',
     rawBlock: '',

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module .agents/tools/repo-tools/src/core.d.mts — Type declarations for `.agents/tools/repo-tools/src/core.mjs`.
- * @scope Declares `GraphProviderGate`, `CodebaseMemoryProbe`, `RepoTools`, `validateSqliteFile`, `resolveGraphProvider`, `evaluateGraphGate`, `GRAPH_PROVIDERS`, `SQLITE_MAGIC_BYTES` and the options accepted by `createRepoTools`.
+ * @scope Declares `GraphProviderGate`, `CodebaseMemoryProbe`, `RepoTools`, `validateSqliteFile`, `resolveGraphProvider`, `evaluateGraphGate`, `resolveGoldfishStages`, `changedSnippetLines`, `verifyWorkerIntegrity`, `GRAPH_PROVIDERS`, `SQLITE_MAGIC_BYTES` and the options accepted by `createRepoTools`.
  * @anti-scope Must never declare runtime code or expose a `graphProvider` writer on `RepoTools`.
  * @invariants
  * - THE declarations SHALL keep `CodebaseMemoryProbe` strictly synchronous.
@@ -75,7 +75,10 @@ export function evaluateGraphGate(input: {
   codebaseMemoryProbe?: CodebaseMemoryProbe | null;
 }): GraphProviderGate;
 export function expandPhaseRefs(spec: string, orderedIds: readonly string[]): string[];
+export function resolveGoldfishStages(promptText: string): string[];
+export function changedSnippetLines(originalSnippet: string, mutatedSnippet?: string): string;
 export function verifyLadderFirewall(root: string, baseHead: string, activePhaseId?: string | null): { ladderFirewallClean: boolean; ladderFirewallViolations: string[] };
+export function verifyWorkerIntegrity(root: string, baseHead: string, activePhaseId?: string | null, options?: { logPath?: string }): { integrityClean: boolean; integrityViolations: string[]; logWarnings: string[] };
 export function isDshWebArgv(tokens: readonly string[]): boolean;
 export function detectRunningDshWeb(procDir?: string, selfPid?: number): { running: boolean; pid: number | null };
 export function extractRemoteUrl(paneText: string | null | undefined): string | null;

@@ -5,6 +5,7 @@ export interface GoldfishLock {
   phaseId: string;
   sessionId?: string;
   stages?: string[];
+  coldSlice?: boolean;
   expiresAt?: string;
 }
 

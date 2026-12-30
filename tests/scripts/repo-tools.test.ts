@@ -26,7 +26,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { auditHeaderSource } from '../../scripts/audit-headers.js';
 import { parseStatuslineRateLimits, runStatusline, syncStatuslineQuota } from '../../scripts/claude-statusline-quota.mjs';
 import { extractReferencedPhaseIds, parseLadder } from '../../scripts/ladder.js';
-import { CONFIG, HOSTS, MODEL_ALLOWLIST, applyClaudeQuotaWindow, capClaudeEffort, createRepoTools, defaultRegistry, demandFromText, detectRunningDshWeb, evaluatePoolQuota, evaluateQuotaApprovalGate, expandPhaseRefs, extractRemoteUrl, goldfishAgents, goldfishCoordinatorPrompt, isDshWebArgv, parseGoldfishReport, quotaFromClaudeHeaders, quotaFromUserStatus, rankModels, recordDispatchBurn, requireAllowlisted, resolveGoldfishEffort, transcriptUsage, verifyLadderFirewall, type LadderRun, type RepoTools } from '../../.agents/tools/repo-tools/src/core.mjs';
+import { CONFIG, HOSTS, MODEL_ALLOWLIST, applyClaudeQuotaWindow, capClaudeEffort, changedSnippetLines, createRepoTools, defaultRegistry, demandFromText, detectRunningDshWeb, evaluatePoolQuota, evaluateQuotaApprovalGate, expandPhaseRefs, extractRemoteUrl, goldfishAgents, goldfishCoordinatorPrompt, isDshWebArgv, parseGoldfishReport, quotaFromClaudeHeaders, quotaFromUserStatus, rankModels, recordDispatchBurn, requireAllowlisted, resolveGoldfishEffort, resolveGoldfishStages, transcriptUsage, verifyLadderFirewall, verifyWorkerIntegrity, type LadderRun, type RepoTools } from '../../.agents/tools/repo-tools/src/core.mjs';
 import { goldfishDecision, hookCall } from '../../scripts/goldfish-guard.mjs';
 import { childEnv, makeTmpRepo, REPO_ROOT, type TmpRepo } from './helpers/tmpRepo.js';
 
@@ -619,8 +619,8 @@ describe('repo tools', () => {
   });
 
   describe('resolve_goldfish and dispatch_worker', () => {
-    const resolve = (e: Env, decision: string, extra: object = {}) =>
-      e.tools.ladderAction({ action: 'resolve_goldfish', phaseId: ID, resolutions: [{ finding: 'G1-1', decision, note: 'done' }], ...extra });
+    const resolve = (e: Env, decision: string, extra: object = {}, note = decision === 'REJECT' ? 'src/a.ts:1 already handled' : 'done') =>
+      e.tools.ladderAction({ action: 'resolve_goldfish', phaseId: ID, resolutions: [{ finding: 'G1-1', decision, note }], ...extra });
     const worker = (e: Env) => e.tools.ladderAction({ action: 'dispatch_worker', phaseId: ID });
 
     it('refuses before complete_goldfish and with a finding open', async () => {
@@ -651,7 +651,7 @@ describe('repo tools', () => {
       expect(held.blockers.join(' ')).toMatch(/needs operator approval/);
       await resolve(e, 'REJECT', { operatorApproved: true });
       expect(e.calls.slice(before).filter((c) => c[0] === 'note')).toEqual([
-        ['note', ID, 'Goldfish resolved: REJECT G1-1: done'],
+        ['note', ID, 'Goldfish resolved: REJECT G1-1: src/a.ts:1 already handled'],
       ]);
       await expect(worker(e)).resolves.toMatchObject({ dispatched: true });
     });
@@ -1600,6 +1600,7 @@ describe('repo tools', () => {
       await expect(workerAt(e)).resolves.toBe('W4_CLOSEOUT');
       const clean = setup();
       clean.r.write(`docs/ladder/phases/${ID}.md`, LADDER('IN_PROGRESS'));
+      clean.r.write('src/a.ts', 'export const a = 2;\n');
       clean.r.commit(`feat(${ID}): work`);
       await expect(workerAt(clean)).resolves.toBe('W4_CLOSEOUT');
       clean.r.write('src/a.ts', 'export const a = 3;\n');
@@ -1622,7 +1623,13 @@ describe('repo tools', () => {
       reg.activeDispatches.worker = { model: 'deepseek-flash', host: 'dsh', family: 'deepseek', phaseId: ID, baseHead, ts: new Date().toISOString() };
       writeFileSync(join(e.r.root, '.agent/tmp/model-registry.json'), JSON.stringify(reg, null, 2));
       await expect(workerAt(e)).resolves.toBe('W1_START_AND_BASELINE');
-      // Once a Worker commits after baseHead (even a docs-only phase commit), checkpoint advances to W3_MUTATION_GATE.
+      // Workflow-metadata-only commits after baseHead (docs/ROADMAP.md + README.md) keep checkpoint at W1_START_AND_BASELINE.
+      e.r.write('docs/ROADMAP.md', '# Roadmap\n');
+      e.r.write('README.md', '# Readme\n');
+      spawnSync('git', ['-c', 'user.email=t@example.invalid', '-c', 'user.name=t', 'add', 'docs/ROADMAP.md', 'README.md'], { cwd: e.r.root });
+      spawnSync('git', ['-c', 'user.email=t@example.invalid', '-c', 'user.name=t', 'commit', '-q', '-m', `docs(${ID}): refresh roadmap`], { cwd: e.r.root });
+      await expect(workerAt(e)).resolves.toBe('W1_START_AND_BASELINE');
+      // Once a Worker commits after baseHead (even a deliverable docs-only phase commit), checkpoint advances to W3_MUTATION_GATE.
       e.r.write('docs/architecture.md', '# updated\n');
       e.r.commit(`docs(${ID}): update architecture docs`);
       await expect(workerAt(e)).resolves.toBe('W3_MUTATION_GATE');
@@ -2905,5 +2912,201 @@ describe('zero-429 claude_pro live quota sync', () => {
     envExpired.r.cleanup();
     env401.r.cleanup();
     envNetErr.r.cleanup();
+  });
+});
+
+describe('TOOLS-3 Workstreams B & D1 harness hardening', () => {
+  const cleanups: TmpRepo[] = [];
+  afterEach(() => {
+    while (cleanups.length > 0) cleanups.pop()?.cleanup();
+  });
+
+  it('B2: demandFromText treats SCI-/SEC- as non-physics and resolveGoldfishStages decouples skip G3 from skip G4', () => {
+    expect(demandFromText({ phaseId: 'SCI-1', role: 'goldfish', text: PHYSICS_SPEC }).profile).not.toBe('physics');
+    expect(demandFromText({ phaseId: 'SEC-1', role: 'goldfish', text: PHYSICS_SPEC }).profile).not.toBe('physics');
+    expect(resolveGoldfishStages('## Phase Focus\n\nG1, G2, G4, G5 (skip G3)\n\n## Goldfish Contract\nBody')).toEqual(['G1', 'G2', 'G4', 'G5']);
+    expect(resolveGoldfishStages('## Phase Focus\n\nG1, G2, G5 (skip G3 and G4)\n\n## Goldfish Contract\nBody')).toEqual(['G1', 'G2', 'G5']);
+    expect(resolveGoldfishStages('## Phase Focus\n\nskip G4\n\n## Goldfish Contract\nBody')).toEqual(['G1', 'G2', 'G3', 'G5']);
+    expect(resolveGoldfishStages('skip G3')).toEqual(['G1', 'G2', 'G4', 'G5']);
+    expect(resolveGoldfishStages('## Goldfish Contract\nG3 and G4 may be skipped.')).toEqual(['G1', 'G2', 'G3', 'G4', 'G5']);
+  });
+
+  it('D1: changedSnippetLines supports changed-target-lines-only quoting, undefined fallback, and pure insertions', () => {
+    expect(changedSnippetLines('line1\nconst a = 1;\nline3', 'line1\nconst a = 2;\nline3')).toBe('const a = 1;');
+    expect(changedSnippetLines('line1\nline3', 'line1\ninserted\nline3')).toBe('line1\nline3');
+    expect(changedSnippetLines('const x = 1;', undefined)).toBe('const x = 1;');
+  });
+
+  it('B1/B6: goldfishDecision enforces coldSlice stage-scope, synced roots, .claude/worktrees & mutation-report denials, safe ! globs, and docs/audits/<ID>* Glob', () => {
+    const lockCold = { phaseId: 'PX-1', sessionId: 's1', stages: ['G1', 'G2', 'G3', 'G4', 'G5'], coldSlice: true };
+    const asStage = (agentType: string) => (name: string, args: Record<string, unknown>) =>
+      goldfishDecision({ name, args }, lockCold, REPO_ROOT, 's1', agentType);
+    const g1 = asStage('goldfish-g1');
+    const g2 = asStage('goldfish-g2');
+    const g5 = asStage('goldfish-g5');
+
+    // Cold-slice enforcement
+    expect(g2('Read', { file_path: '.agent/tmp/phase-PX-1-slice-cold.md' }).decision).toBe('allow');
+    expect(g2('Grep', { pattern: 'x', path: '.agent/tmp/phase-PX-1-slice-cold.md' }).decision).toBe('allow');
+    expect(g2('Read', { file_path: '.agent/tmp/phase-PX-1-slice.md' })).toMatchObject({ decision: 'deny', rule: 'stage-scope' });
+    expect(g2('Grep', { pattern: 'x', path: '.agent/tmp/phase-PX-1-slice.md' })).toMatchObject({ decision: 'deny', rule: 'stage-scope' });
+    expect(g1('Read', { file_path: '.agent/tmp/phase-PX-1-slice.md' }).decision).toBe('allow');
+    expect(g5('Read', { file_path: '.agent/tmp/phase-PX-1-slice.md' }).decision).toBe('allow');
+
+    // Synced search roots (B1)
+    for (const p of ['lessons', 'docs/AGENT-COMMANDS.md', 'docs/UI-UX-SPEC.md', 'docs/ELEPHANT-LADDER-ARCHITECTURE.md', 'docs/architecture.md', 'README.md', '.gitignore', '.graphifyignore']) {
+      expect(g2('Grep', { pattern: 'x', path: p }).decision, p).toBe('allow');
+    }
+
+    // Denials: .claude/worktrees, *-mutation-report.json, bare-root **/
+    expect(g2('Read', { file_path: '.claude/worktrees/w1/src/a.ts' })).toMatchObject({ decision: 'deny', rule: 'forbidden-path' });
+    expect(g2('Read', { file_path: 'docs/audits/PX-1-mutation-report.json' })).toMatchObject({ decision: 'deny', rule: 'forbidden-path' });
+    expect(g2('Glob', { path: 'docs/audits', pattern: 'PX-1-mutation-report*' })).toMatchObject({ decision: 'deny', rule: 'forbidden-path' });
+    expect(g2('Grep', { path: 'docs/audits', glob: '*-mutation-report.json', pattern: 'x' })).toMatchObject({ decision: 'deny', rule: 'forbidden-path' });
+    expect(g2('Glob', { pattern: '**/*.ts' })).toMatchObject({ decision: 'deny', rule: 'search-root' });
+    expect(g2('Glob', { path: '.', pattern: '**/*.ts' })).toMatchObject({ decision: 'deny', rule: 'search-root' });
+
+    // docs/audits/<ID>* Glob
+    expect(g2('Glob', { path: 'docs/audits', pattern: 'PX-1*' }).decision).toBe('allow');
+    expect(g2('Glob', { pattern: 'docs/audits/PX-1-*' }).decision).toBe('allow');
+    expect(g2('Glob', { path: 'docs/audits', pattern: '*-mutants.json' }).decision).toBe('allow');
+
+    // Safe negated ! globs stripped before FORBIDDEN_STEMS while positive forbidden stays denied
+    expect(g2('Glob', { pattern: '{src/**,!**/.claude/worktrees/**,!**/node_modules/**}' }).decision).toBe('allow');
+    expect(g2('Glob', { pattern: '{.claude/worktrees/**,!**/node_modules/**}' })).toMatchObject({ decision: 'deny', rule: 'forbidden-path' });
+    expect(g2('Grep', { path: 'src', glob: '!**/.claude/worktrees/**', pattern: 'x' }).decision).toBe('allow');
+    expect(g2('Grep', { path: '.', glob: '!docs/**', pattern: 'x' })).toMatchObject({ decision: 'deny', rule: 'search-root' });
+    expect(g2('Grep', { path: 'docs/audits', glob: '!*-mutation-report.json', pattern: 'x' })).toMatchObject({ decision: 'deny', rule: 'search-root' });
+  });
+
+  it('B3/B5/B6: resolveGoldfish validates Blocker/Major REJECT evidence, allows Nit prose, routes G2-G4 to cold slice, passes --setting-sources project,local, and flags G2 full-slice audit breach', async () => {
+    const r = makeTmpRepo({
+      scripts: ['scripts/goldfish-guard.mjs'],
+      files: {
+        'src/a.ts': 'export const a = 1;\nexport const b = 2;\n',
+        'tests/counter.test.ts': 'export const ok = true;\n',
+        '.gitignore': 'node_modules\n',
+        'node_modules/@scope/pkg/index.js': 'module.exports = 1;\n',
+        'docs/logs/GOLDFISH-LOG.md': '# Log\n',
+        'docs/logs/WORKER-LOG.md': '# Log\n',
+      },
+    });
+    cleanups.push(r);
+    const spawned: string[] = [];
+    const tools = createRepoTools({
+      root: r.root,
+      home: r.root,
+      spawnDetached: (cmd) => { spawned.push(cmd); },
+      runLadder: (args) => {
+        if (args[0] === 'export-slice') {
+          r.write(`.agent/tmp/phase-${ID}-slice.md`, '# Full slice\n');
+          r.write(`.agent/tmp/phase-${ID}-slice-cold.md`, '# Cold slice\n');
+          r.write(`.agent/tmp/phase-${ID}-goldfish-prompt.md`, '## Phase Focus\nG1, G2, G4, G5 (skip G3)\n## Goldfish Contract\nBody\n');
+        }
+        if (args[0] === 'done') return { ok: true, status: 0, output: '✓ Marked Phase PX-1 as DONE in docs/ladder/ (newly unblocked READY: PX-2, PX-3)\n' };
+        return { ok: true, status: 0, output: 'ok' };
+      },
+    });
+
+    // B4 done promotedPhases parsing
+    await expect(tools.ladderAction({ action: 'done', phaseId: ID })).resolves.toMatchObject({ promotedPhases: ['PX-2', 'PX-3'] });
+
+    // B5 --setting-sources project,local + B6 coldSlice lock + B2 decoupled stages
+    const disp = await tools.ladderAction({ action: 'dispatch_goldfish', phaseId: ID, preferredHost: 'claude', approvedModel: 'claude-sonnet-5-6' });
+    expect(disp.stages).toEqual(['G1', 'G2', 'G4', 'G5']);
+    expect(disp.command).toContain("'--setting-sources' 'project,local'");
+    expect(spawned[0]).toContain("'--setting-sources' 'project,local'");
+    const lock = JSON.parse(readFileSync(join(r.root, '.agent/tmp/goldfish-lock.json'), 'utf8'));
+    expect(lock.coldSlice).toBe(true);
+    const agents = goldfishAgents({ id: ID, stages: ['G1', 'G2', 'G5'], root: r.root });
+    expect(agents['goldfish-g1'].prompt).toContain(`phase-${ID}-slice.md`);
+    expect(agents['goldfish-g2'].prompt).toContain(`phase-${ID}-slice-cold.md`);
+    expect(agents['goldfish-g5'].prompt).toContain(`phase-${ID}-slice.md`);
+
+    // B6 isBreach flags G2 full-slice allow entry under coldSlice
+    r.write(`.agent/tmp/phase-${ID}-goldfish-G1.md`, '### G1-1 🟡 Major — m1\n- **Evidence:** `.gitignore:1` and `node_modules/@scope/pkg/index.js:1`\n### G1-2 🟢 Nit — n1\n\n0 🔴 Blocker | 1 🟡 Major | 1 🟢 Nit\n');
+    r.write(`.agent/tmp/phase-${ID}-goldfish-G2.md`, '0 🔴 Blocker | 0 🟡 Major | 0 🟢 Nit\n');
+    r.write(`.agent/tmp/phase-${ID}-goldfish-G4.md`, '0 🔴 Blocker | 0 🟡 Major | 0 🟢 Nit\n');
+    r.write(`.agent/tmp/phase-${ID}-goldfish-G5.md`, '0 🔴 Blocker | 0 🟡 Major | 0 🟢 Nit\n');
+    r.write('docs/logs/GOLDFISH-LOG.md', `# Log\n${ID}\n`);
+    r.write(`.agent/tmp/phase-${ID}-goldfish-audit.jsonl`, `${JSON.stringify({ tool: 'Read', agentType: 'goldfish-g2', args: JSON.stringify({ file_path: `.agent/tmp/phase-${ID}-slice.md` }), decision: 'allow' })}\n`);
+    r.write(`.agent/tmp/phase-${ID}-goldfish-done.json`, JSON.stringify({ phaseId: ID }));
+    const comp = await tools.ladderAction({ action: 'complete_goldfish', phaseId: ID });
+    expect(comp.breaches).toHaveLength(1);
+    expect(comp.unverifiedCitations).toEqual([]);
+
+    // B3 REJECT evidence validation
+    await expect(tools.ladderAction({ action: 'resolve_goldfish', phaseId: ID, resolutions: [{ finding: 'G1-1', decision: 'REJECT', note: 'bare prose' }] })).rejects.toThrow(/verifiable on-disk/);
+    await expect(tools.ladderAction({ action: 'resolve_goldfish', phaseId: ID, resolutions: [{ finding: 'G1-1', decision: 'REJECT', note: 'src/missing.ts:1 nope' }] })).rejects.toThrow(/verifiable on-disk/);
+    await expect(tools.ladderAction({ action: 'resolve_goldfish', phaseId: ID, resolutions: [{ finding: 'G1-1', decision: 'REJECT', note: 'src/a.ts:99 out of range' }] })).rejects.toThrow(/verifiable on-disk/);
+    await expect(tools.ladderAction({ action: 'resolve_goldfish', phaseId: ID, resolutions: [{ finding: 'G1-1', decision: 'REJECT', note: 'counter-test: src/a.ts not under tests' }] })).rejects.toThrow(/verifiable on-disk/);
+    await expect(tools.ladderAction({ action: 'resolve_goldfish', phaseId: ID, resolutions: [{ finding: 'G1-1', decision: 'REJECT', note: 'counter-test: tests/missing.test.ts' }] })).rejects.toThrow(/verifiable on-disk/);
+    await expect(tools.ladderAction({
+      action: 'resolve_goldfish',
+      phaseId: ID,
+      resolutions: [
+        { finding: 'G1-1', decision: 'REJECT', note: 'counter-test: tests/counter.test.ts proves invariant' },
+        { finding: 'G1-2', decision: 'REJECT', note: 'nit prose only is fine' },
+      ],
+    })).resolves.toMatchObject({ requiresOperatorApproval: true });
+    await expect(tools.ladderAction({
+      action: 'resolve_goldfish',
+      phaseId: ID,
+      resolutions: [{ finding: 'G1-1', decision: 'REJECT', note: '.gitignore:1 covers this' }],
+    })).resolves.toMatchObject({ requiresOperatorApproval: true });
+  });
+
+  it('B7/B4: verifyWorkerIntegrity enforces mutant spec, harness allowlist, tests internals, advisory logWarnings, and complete_worker promotedPhases', () => {
+    const r = makeTmpRepo({
+      files: {
+        'docs/ladder/INDEX.md': [
+          '# Ladder',
+          '## Master Execution Matrix',
+          '| Order | Phase | Status | Title | Up | Down | Model | Mode | Effort |',
+          '| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
+          '| **1** | **`PHYS-9`** | `READY` | Physics | — | `PHYS-10` | M | `Normal` | `Low` |',
+          '| **2** | **`PHYS-10`** | `BLOCKED` | Next | `PHYS-9` | — | M | `Normal` | `Low` |',
+          '',
+        ].join('\n'),
+        'docs/ladder/phases/PHYS-9.md': '## Phase `PHYS-9`: Physics\n* **Status:** READY\n* **Functional Description:**\n  * Allowed to edit `scripts/ladder.ts`.\n* **Missing Information / TODOs:**\n  * Note mentions `scripts/goldfish-guard.mjs`.\n',
+        'docs/audits/PHYS-9-mutants.json': '{"mutants":[]}\n',
+        'scripts/ladder.ts': 'export const x = 1;\n',
+        'scripts/goldfish-guard.mjs': 'export const g = 1;\n',
+        'tests/sim/a.test.ts': 'export const ok = 1;\n',
+      },
+    });
+    cleanups.push(r);
+    const baseHead = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: r.root, encoding: 'utf8' }).stdout.trim();
+
+    // Clean initially
+    expect(verifyWorkerIntegrity(r.root, baseHead, 'PHYS-9')).toEqual({ integrityClean: true, integrityViolations: [], logWarnings: [] });
+
+    // Spec-cited above TODOs allowed on non-TOOLS, below TODOs denied
+    r.write('scripts/ladder.ts', 'export const x = 2;\n');
+    expect(verifyWorkerIntegrity(r.root, baseHead, 'PHYS-9').integrityClean).toBe(true);
+    r.write('scripts/goldfish-guard.mjs', 'export const g = 2;\n');
+    expect(verifyWorkerIntegrity(r.root, baseHead, 'PHYS-9').integrityClean).toBe(false);
+    // TOOLS-* allows harness edits (but still forbids *-mutants.json!)
+    expect(verifyWorkerIntegrity(r.root, baseHead, 'TOOLS-3').integrityClean).toBe(true);
+    r.write('docs/audits/PHYS-9-mutants.json', '{"mutants":[1]}\n');
+    const mutRes = verifyWorkerIntegrity(r.root, baseHead, 'TOOLS-3');
+    expect(mutRes.integrityClean).toBe(false);
+    expect(mutRes.integrityViolations.join('\n')).toMatch(/mutant spec/i);
+
+    // Forbidden test diff token outside tests/scripts/**
+    r.write('tests/sim/a.test.ts', 'export const ok = process.env.EC_MUTANT_TARGET;\n');
+    const testRes = verifyWorkerIntegrity(r.root, baseHead, 'TOOLS-3');
+    expect(testRes.integrityViolations.join('\n')).toMatch(/EC_MUTANT_TARGET/);
+
+    // Advisory logWarnings: flags raw cat/grep on docs/ladder/ while excluding ladder.ts, git diff, and policy lines
+    const logFile = join(r.root, 'worker.log');
+    writeFileSync(logFile, [
+      'NEVER read, grep, search, or edit docs/ladder/ directly',
+      'npx tsx scripts/ladder.ts status --no-clip docs/ladder/',
+      'git --no-optional-locks diff docs/ladder/INDEX.md',
+      'cat docs/ladder/phases/PHYS-9.md',
+    ].join('\n'));
+    const logRes = verifyWorkerIntegrity(r.root, baseHead, 'TOOLS-3', { logPath: logFile });
+    expect(logRes.logWarnings).toEqual(['cat docs/ladder/phases/PHYS-9.md']);
   });
 });

@@ -2,17 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/ladder.ts — Phase-agnostic DAG parser, validator, natural-phrase router, slice exporter, phase scaffolder, and handoff CLI for `docs/ladder/`.
- * @scope Owns `LADDER_DIR_REL`, `LADDER_INDEX_REL`, `LADDER_PHASES_REL`, `LADDER_DIR`, `LADDER_INDEX_PATH`, `LADDER_PHASES_DIR`, `PHASE_ID_PATTERN`, `LadderDocument`, `loadLadder`, `saveLadder`, `parsePackCommand`, `PhaseNode`, `DebtRow`, `DebtRowInput`, `ParsedDebtLedger`, `DebtMutationResult`, `ALLOWED_EFFORTS`, `PROMPT_METADATA_MODELS`, `KNOWN_INCONSISTENCIES_PATH`, `canonicalizeMetadataModel`, `parseDebtLedger`, `validateDebtLedger`, `openDebtForPhase`, `checkOpenDebtGate`, `addDebtRow`, `closeDebtRow`, `formatOpenDebtSection`, `loadDebtRows`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `isPhaseBlocked`, `checkMatrixDrift`, `validateLadder`, `formatBriefEnvelope`, `formatSliceEnvelope`, `formatGoldfishPrompt`, `formatWorkerCloseout`, `formatPromptEnvelope`, `formatHandoff`, `loadWorkerContract`, `loadGoldfishContract`, `noteGrowthWarning`, `handoffFingerprint`, `checkHandoff`, `formatDagStatusTable`, `formatImplementableNodesReport`, `CONFIG`, `checkForbiddenImports`, `typecheckCoveredByReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `debt list|add|close`, `debt-gate`, `export-slice`/`export slice`, `handoff`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
+ * @scope Owns `LADDER_DIR_REL`, `LADDER_INDEX_REL`, `LADDER_PHASES_REL`, `LADDER_DIR`, `LADDER_INDEX_PATH`, `LADDER_PHASES_DIR`, `PHASE_ID_PATTERN`, `PUBLIC_TOKEN_REDACTION_SOURCE`, `PUBLIC_TOKEN_REDACTION_TEST`, `INTERNAL_PHASE_ID_PATTERN`, `LadderDocument`, `loadLadder`, `saveLadder`, `parsePackCommand`, `PhaseNode`, `DebtRow`, `DebtRowInput`, `ParsedDebtLedger`, `DebtMutationResult`, `ALLOWED_EFFORTS`, `PROMPT_METADATA_MODELS`, `KNOWN_INCONSISTENCIES_PATH`, `canonicalizeMetadataModel`, `parseDebtLedger`, `validateDebtLedger`, `openDebtForPhase`, `checkOpenDebtGate`, `addDebtRow`, `closeDebtRow`, `wrapContinuationLines`, `formatOpenDebtSection`, `formatCitedDebtSections`, `loadDebtRows`, `parseLadder`, `checkMutationGate`, `extractHistoricalBaselineIds`, `extractReferencedPhaseIds`, `getUnresolvedUpstreamIds`, `isPhaseBlocked`, `checkMatrixDrift`, `validateLadder`, `lintMutationRegression`, `extractCodeFitAppendix`, `coldSliceRelPath`, `formatBriefEnvelope`, `formatSliceEnvelope`, `formatGoldfishPrompt`, `formatWorkerCloseout`, `formatPromptEnvelope`, `formatHandoff`, `loadWorkerContract`, `loadGoldfishContract`, `noteGrowthWarning`, `handoffFingerprint`, `checkHandoff`, `formatDagStatusTable`, `formatImplementableNodesReport`, `CONFIG`, `checkForbiddenImports`, `typecheckCoveredByReport`, and CLI / natural-phrase subcommands (`status`/`get dag`, `ready`/`get implementable nodes`, `next`, `validate`, `brief`/`get brief`, `prompt`/`get prompt`, `copy`, `start`, `done`, `status-set`/`mark`, `note`/`add note`, `debt list|add|close`, `debt-gate`, `export-slice`/`export slice`, `handoff`, `scaffold`/`add phase`, `pack [for] elephant`/`checkpoint`).
  * @anti-scope Must never modify source files under `src/` or `tests/`; must never assume fixed phase ID lengths or hardcoded phase counts.
  * @invariants
  * - THE ladder CLI SHALL parse arbitrary alphanumeric/dotted/hyphenated phase blocks (`5A`, `6.0`, `7A`, `8.1`, `PERF-1`, etc.) from `docs/ladder/phases/*.md` ordered canonically by `docs/ladder/INDEX.md` while ignoring fenced template placeholders (`<ID>`).
- * - WHEN `validate` is invoked, THE ladder CLI SHALL verify that every phase block contains all 9 required sections, every `Status` starts with a token from `ALLOWED_STATUSES`, every `Prompt Metadata` `**Effort:**` token (when present) belongs to `ALLOWED_EFFORTS` (`Low | Medium | High | XHigh | Extra | Max`), any present `Release` token belongs to `allowedReleases` (and when `requireRelease` is enabled, every phase declares `Release` and every non-`internal` phase declares a non-empty `Roadmap`), all backticked dependency and `Mutation Regression` tokens resolve to a known phase node or historical baseline ID (`1`–`4B`), and the phase dependency graph is a DAG with zero cycles.
+ * - WHEN `validate` is invoked, THE ladder CLI SHALL verify that every phase block contains all 9 required sections, every `Status` starts with a token from `ALLOWED_STATUSES`, every `Prompt Metadata` `**Effort:**` token (when present) belongs to `ALLOWED_EFFORTS` (`Low | Medium | High | XHigh | Extra | Max`), any present `Release` token belongs to `allowedReleases` (and when `requireRelease` is enabled, every phase declares `Release` and every non-`internal` phase declares a non-empty `Roadmap`), every non-`internal` phase's `Roadmap` summary contains zero tokens matching `PUBLIC_TOKEN_REDACTION_TEST` or `INTERNAL_PHASE_ID_PATTERN`, all backticked dependency and `Mutation Regression` tokens resolve to a known phase node or historical baseline ID (`1`–`4B`), and the phase dependency graph is a DAG with zero cycles.
+ * - WHEN `export-slice`, `handoff`, or the `validate` CLI command inspects a `READY`/`IN_PROGRESS` phase without `* **Mutation Regression:** none`, THE ladder CLI SHALL print non-fatal `⚠` warnings to stderr whenever a cited `src/` file or its 1-hop reverse `src/` importer is targeted by an unlisted `docs/audits/<UPSTREAM>-mutants.json` manifest.
  * - WHEN `canonicalizeMetadataModel` or `scaffold --model` receives a known model ID or label (including `gemini-4-neon-*` / `Gemini 4 Neon`, `gemini-helium-*` / `Gemini Helium`, `gemini-pro-orchestrator-neon` / `Orchestrator (Neon)`, `deepseek-flash` / `DeepSeek 4.1 Flash`, and legacy `Gemini Argon`), THE ladder CLI SHALL map it to its canonical `Prompt Metadata` display label.
  * - WHEN `validate` is invoked, THE ladder CLI SHALL fail unless the `Master Execution Matrix` has one row for every phase that is not DONE, every row names a phase block, and each such row's `Upstream Deps` and `Downstream Deps` resolve, after range expansion, to the same phases as the block's `Depends On (Upstream)` and `Depended On By (Downstream)` lines; the rows of DONE phases may abbreviate.
  * - WHEN `scaffold` adds a dependency line to a neighbouring phase block, THE ladder CLI SHALL add the same token to that phase's matrix row.
  * - WHEN `prompt` renders a phase envelope, THE ladder CLI SHALL point the worker at `.agent/tmp/phase-<ID>-handoff.md` and SHALL warn on stderr when that file is missing or stale.
- * - WHEN `handoff <ID>` is invoked, THE ladder CLI SHALL write a stamped file that inlines `references/worker-contract.md` and the full phase brief, so a worker needs nothing from the ladder and follows no pointer.
- * - WHEN `export-slice <ID>` is invoked, THE ladder CLI SHALL write the slice without worker closeout text, and a Goldfish prompt that inlines `references/goldfish-contract.md` and any `Goldfish Focus` line, so a Goldfish follows no pointer.
+ * - WHEN `handoff <ID>` is invoked, THE ladder CLI SHALL write a stamped file that inlines `references/worker-contract.md` and the full phase brief (including other-owner `OPEN` preconditions and wrapped cited/file-matched §3 debt rows), so a worker needs nothing from the ladder and follows no pointer.
+ * - WHEN `export-slice <ID>` is invoked, THE ladder CLI SHALL write both the full slice (`phase-<ID>-slice.md` for `G1`/`G5`) and cold-start slice (`phase-<ID>-slice-cold.md` for `G2`–`G4`, stripping `Code-fit (pass|delta)` handoff notes and optional `### Design Rationale` subsections) with an auto-extracted `<= 16,000 B` blast-radius appendix and conditional `audit-release.mjs --stage-c` hygiene line, plus a Goldfish prompt that inlines `references/goldfish-contract.md` and any `Goldfish Focus` line.
  * - WHEN `export-slice <ID>` or `handoff <ID>` is invoked on a phase whose notes exceed `NOTE_BYTES_WARN` bytes or `NOTE_COUNT_WARN` handoff notes, THE ladder CLI SHALL warn on stderr.
  * - WHEN `--help` or `-h` is the first argument, THE ladder CLI SHALL print its subcommands without reading the ladder.
  * - WHEN `handoff <ID>` is invoked on a phase without a `Code-fit pass` handoff note, THE ladder CLI SHALL refuse without writing the file; `export-slice <ID>` SHALL warn on stderr, and `done <ID>` SHALL name the newly promoted phases that still need the pass.
@@ -79,6 +80,15 @@ export const LADDER_DIR_REL = 'docs/ladder';
 export const LADDER_INDEX_REL = 'docs/ladder/INDEX.md';
 export const LADDER_PHASES_REL = 'docs/ladder/phases';
 export const PHASE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** Single source of truth for internal workflow tokens barred from public `* **Roadmap:**` summaries. */
+export const PUBLIC_TOKEN_REDACTION_SOURCE =
+  '\\b(?:goldfish|elephant|worker|dsh|agy|claude|gemini|deepseek|argon|neon|carbon|helium|quota|budget|mutant|mutation|debt-\\d+|fric-\\d+|llvmpipe|dawn|rtx|flock|handoff|code-fit)\\b|\\.agent\\/tmp|\\/home\\/|c:\\\\';
+/** Non-global `/i` predicate (zero stateful `lastIndex`) used by `validateLadder`. */
+export const PUBLIC_TOKEN_REDACTION_TEST = new RegExp(PUBLIC_TOKEN_REDACTION_SOURCE, 'i');
+/** Internal phase ID prefixes barred from public `* **Roadmap:**` summaries. */
+export const INTERNAL_PHASE_ID_PATTERN =
+  /\b(?:TOOLS|CI|DOCS|REL|PERF|PHYS|GPU-ONLY|HOTFIX|VER|FIX|PARITY)-\d+[A-Z0-9._-]*\b/i;
 
 export const LADDER_DIR = resolve(process.cwd(), LADDER_DIR_REL);
 export const LADDER_INDEX_PATH = resolve(process.cwd(), LADDER_INDEX_REL);
@@ -479,17 +489,149 @@ export function checkOpenDebtGate(
   return { open, failures };
 }
 
+/**
+ * Word-wraps any line longer than `maxCols` columns using an explicit `  ↳ ` continuation prefix
+ * while leaving lines `<= maxCols` untouched.
+ */
+export function wrapContinuationLines(text: string, maxCols: number = 110): string {
+  const contPrefix = '  ↳ ';
+  const out: string[] = [];
+  for (const rawLine of text.split(/\r?\n/)) {
+    if (rawLine.length <= maxCols) {
+      out.push(rawLine);
+      continue;
+    }
+    let remaining = rawLine;
+    let first = true;
+    while ((first ? 0 : contPrefix.length) + remaining.length > maxCols) {
+      const prefix = first ? '' : contPrefix;
+      const budget = Math.max(20, maxCols - prefix.length);
+      const minBreak = first ? (remaining.match(/^\s*/)?.[0].length ?? 0) + 1 : 1;
+      const breakAt = remaining.lastIndexOf(' ', budget);
+      if (breakAt < minBreak) {
+        out.push(`${prefix}${remaining.slice(0, budget)}`);
+        remaining = remaining.slice(budget);
+      } else {
+        out.push(`${prefix}${remaining.slice(0, breakAt).trimEnd()}`);
+        remaining = remaining.slice(breakAt + 1).trimStart();
+      }
+      first = false;
+    }
+    if (remaining.length > 0) {
+      out.push(`${first ? '' : contPrefix}${remaining}`);
+    }
+  }
+  return out.join('\n');
+}
+
 export function formatOpenDebtSection(phaseId: string, openDebtRows: readonly DebtRow[]): string {
   if (openDebtRows.length === 0) return '';
   const lines = [
     `## Open Tech-Debt & Harness Items (Owned by ${phaseId})`,
     '',
-    ...openDebtRows.map(
-      (row) =>
+    ...openDebtRows.map((row) =>
+      wrapContinuationLines(
         `* **\`${row.id}\` (${row.category}, \`${row.release}\`):** ${row.summary} *(Verification: ${row.verification})*`,
+      ),
     ),
   ];
   return lines.join('\n');
+}
+
+const CITED_DEBT_MAX_ROWS = 10;
+const CITED_DEBT_MAX_BYTES = 4000;
+
+/**
+ * Formats repo-wide other-owner `OPEN` §3 preconditions (`Owner: \`<PHASE>\``) and
+ * explicit-ID or `src/`-file-matched §3 rows (`OPEN` or `CLOSED`), wrapped to `<= 110` cols
+ * and capped at `10` rows / `4,000 B` for the cited/file-matched subsection.
+ */
+export function formatCitedDebtSections(
+  target: PhaseNode,
+  allDebtRows: readonly DebtRow[],
+): string {
+  if (allDebtRows.length === 0) return '';
+  const sections: string[] = [];
+  const targetUpper = target.id.toUpperCase();
+
+  const otherOpen = allDebtRows.filter(
+    (row) => row.status === 'OPEN' && row.owner.toUpperCase() !== targetUpper,
+  );
+  if (otherOpen.length > 0) {
+    sections.push(
+      [
+        '### Active Upstream Tech-Debt Preconditions (Other Owners)',
+        '',
+        ...otherOpen.map((row) =>
+          wrapContinuationLines(
+            `* **\`${row.id}\`** (Owner: \`${row.owner}\`, ${row.category}, \`${row.release}\`): ${row.summary} *(Verification: ${row.verification})*`,
+          ),
+        ),
+      ].join('\n'),
+    );
+  }
+
+  const specText = [target.functionalDesc, target.architecturalDesc, target.prompt, target.todos].join('\n');
+  const citedIds = new Set<string>();
+  for (const m of specText.matchAll(/\b(?:DEBT|FRIC)-\d+\b/gi)) {
+    citedIds.add(m[0].toUpperCase());
+  }
+  const citedSrcPaths = extractCitedPathsFromText(specText).filter((p) => p.startsWith('src/'));
+
+  const explicitMatches: DebtRow[] = [];
+  const fileMatches: DebtRow[] = [];
+  const seen = new Set<string>();
+  for (const row of allDebtRows) {
+    const idUpper = row.id.toUpperCase();
+    if (citedIds.has(idUpper)) {
+      explicitMatches.push(row);
+      seen.add(idUpper);
+    }
+  }
+  if (citedSrcPaths.length > 0) {
+    for (const row of allDebtRows) {
+      const idUpper = row.id.toUpperCase();
+      if (seen.has(idUpper)) continue;
+      const hay = `${row.summary}\n${row.verification}`;
+      if (citedSrcPaths.some((p) => hay.includes(p))) {
+        fileMatches.push(row);
+        seen.add(idUpper);
+      }
+    }
+  }
+
+  const ordered = [...explicitMatches, ...fileMatches];
+  if (ordered.length > 0) {
+    const header = '### Cited & File-Matched §3 Ledger Rows\n\n';
+    const keptLines: string[] = [];
+    let usedBytes = Buffer.byteLength(header, 'utf8');
+    let emitted = 0;
+    for (const row of ordered) {
+      if (emitted >= CITED_DEBT_MAX_ROWS) break;
+      const formatted = wrapContinuationLines(
+        `* **\`${row.id}\`** [\`${row.status}\`] (Owner: \`${row.owner}\`, ${row.category}, \`${row.release}\`): ${row.summary} *(Verification: ${row.verification})*`,
+      );
+      const nextBytes = Buffer.byteLength(formatted, 'utf8') + (keptLines.length > 0 ? 1 : 0);
+      const remainingAfter = ordered.length - (emitted + 1);
+      const markerReserve =
+        remainingAfter > 0
+          ? Buffer.byteLength(`\n… (+${remainingAfter} more in docs/KNOWN-INCONSISTENCIES.md)`, 'utf8')
+          : 0;
+      if (keptLines.length > 0 && usedBytes + nextBytes + markerReserve > CITED_DEBT_MAX_BYTES) {
+        break;
+      }
+      keptLines.push(formatted);
+      usedBytes += nextBytes;
+      emitted += 1;
+    }
+    const omitted = ordered.length - emitted;
+    if (omitted > 0) {
+      keptLines.push(`… (+${omitted} more in docs/KNOWN-INCONSISTENCIES.md)`);
+    }
+    sections.push(`${header}${keptLines.join('\n')}`);
+  }
+
+  return sections.join('\n\n');
 }
 
 export function addDebtRow(
@@ -687,6 +829,8 @@ export interface PhaseNode {
   todos: string;
   /** Phases whose mutation specs must stay green when this phase is marked DONE. */
   mutationRegression: string[];
+  /** True iff raw `* **Mutation Regression:**` trims to `/^none$/i` with 0 backticked tokens. */
+  mutationRegressionExplicitNone: boolean;
   /** Review direction for the generated Goldfish prompt, from the TODO section. */
   goldfishFocus: string;
   prompt: string;
@@ -795,6 +939,10 @@ export function parseLadder(md: string): PhaseNode[] {
     const regressionMatch = rawBlock.match(/^\s*\* \*\*Mutation Regression:\*\*\s*(.+)$/m);
     const focusMatch = rawBlock.match(/^\s*\* \*\*Goldfish Focus:\*\*\s*(.+)$/m);
 
+    const rawRegression = (regressionMatch?.[1] ?? '').trim();
+    const mutationRegression = [...rawRegression.matchAll(/`([^`]+)`/g)].map((m) => (m[1] ?? '').trim());
+    const mutationRegressionExplicitNone = /^none$/i.test(rawRegression) && mutationRegression.length === 0;
+
     return {
       id,
       declaredId,
@@ -808,7 +956,8 @@ export function parseLadder(md: string): PhaseNode[] {
       architecturalDesc: architecturalMatch?.[1] ? dedentBlock(architecturalMatch[1], 2) : '',
       modelMeta,
       todos: todosMatch?.[1] ? dedentBlock(todosMatch[1], 2) : '',
-      mutationRegression: [...(regressionMatch?.[1] ?? '').matchAll(/`([^`]+)`/g)].map((m) => (m[1] ?? '').trim()),
+      mutationRegression,
+      mutationRegressionExplicitNone,
       goldfishFocus: focusMatch?.[1]?.trim() ?? '',
       prompt: promptMatch?.[1] ? dedentBlock(promptMatch[1], 2) : '',
       rawBlock,
@@ -1045,6 +1194,20 @@ export function validateLadder(
     } else if (requireRelease) {
       errors.push(`Phase ${p.id}: missing "* **Release:**" field.`);
     }
+    if (p.release !== 'internal' && p.roadmap) {
+      const redactionHit = p.roadmap.match(PUBLIC_TOKEN_REDACTION_TEST);
+      if (redactionHit) {
+        errors.push(
+          `Phase ${p.id}: "* **Roadmap:**" contains internal token "${redactionHit[0]}" (must be redacted from public roadmap).`,
+        );
+      }
+      const internalIdHit = p.roadmap.match(INTERNAL_PHASE_ID_PATTERN);
+      if (internalIdHit) {
+        errors.push(
+          `Phase ${p.id}: "* **Roadmap:**" references internal phase ID "${internalIdHit[0]}" (must be omitted from public roadmap).`,
+        );
+      }
+    }
     if (!p.hasDependsOnField || !p.dependsOn) {
       errors.push(`Phase ${p.id}: missing "* **Depends On (Upstream):**" section.`);
     }
@@ -1217,6 +1380,11 @@ export function sliceRelPath(phaseId: string): string {
   return `.agent/tmp/phase-${safePhaseId(phaseId)}-slice.md`;
 }
 
+/** Repo-relative path of a phase's cold-start exported slice (for `G2`–`G4`). */
+export function coldSliceRelPath(phaseId: string): string {
+  return `.agent/tmp/phase-${safePhaseId(phaseId)}-slice-cold.md`;
+}
+
 /** Repo-relative path of a phase's generated Goldfish prompt. */
 export function goldfishPromptRelPath(phaseId: string): string {
   return `.agent/tmp/phase-${safePhaseId(phaseId)}-goldfish-prompt.md`;
@@ -1269,6 +1437,7 @@ export function formatHandoff(
   target: PhaseNode,
   phases: readonly PhaseNode[],
   openDebtRows: readonly DebtRow[] = [],
+  options: PhaseEnvelopeOptions = {},
 ): string {
   return [
     `<!-- ladder-handoff phase=${target.id} fingerprint=${handoffFingerprint(contract, target, openDebtRows)} -->`,
@@ -1282,7 +1451,7 @@ export function formatHandoff(
     '',
     '---',
     '',
-    formatBriefEnvelope(target, phases, openDebtRows),
+    formatBriefEnvelope(target, phases, openDebtRows, options),
     '',
   ].join('\n');
 }
@@ -1300,12 +1469,31 @@ export function checkHandoff(target: PhaseNode, root: string = process.cwd()): s
   return null;
 }
 
-/** The phase's notes without the `Goldfish Focus` and `Mutation Regression` lines, which move elsewhere. */
-function notesForReaders(target: PhaseNode): string {
-  return target.todos
-    .replace(GOLDFISH_FOCUS_LINE, '')
-    .replace(/^\s*\* \*\*Mutation Regression:\*\*.*(?:\r?\n|$)/gm, '')
+export interface PhaseEnvelopeOptions {
+  cold?: boolean;
+  releaseHygieneLine?: string;
+  allDebtRows?: readonly DebtRow[];
+  appendix?: string;
+}
+
+const CODE_FIT_COLD_NOTE = /^\s*\*\s+\*\*\[Handoff Note\]:\*\*\s+Code-fit\s+(?:pass|delta)\b[^\r\n]*(?:\r?\n|$)/gim;
+
+function stripDesignRationale(text: string): string {
+  return text
+    .replace(/(?:^|\r?\n)[ \t]*###\s+Design Rationale\b[^\r\n]*(?:\r?\n(?![ \t]*#{1,3}\s)[^\r\n]*)*/gi, '')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
+}
+
+/** The phase's notes without the `Goldfish Focus` and `Mutation Regression` lines, which move elsewhere. */
+function notesForReaders(target: PhaseNode, cold: boolean = false): string {
+  let out = target.todos
+    .replace(GOLDFISH_FOCUS_LINE, '')
+    .replace(/^\s*\* \*\*Mutation Regression:\*\*.*(?:\r?\n|$)/gm, '');
+  if (cold) {
+    out = out.replace(CODE_FIT_COLD_NOTE, '');
+  }
+  return out.trim();
 }
 
 /** Returns a warning when a phase's notes have outgrown the Note Compaction Rule, or null. */
@@ -1321,28 +1509,38 @@ function formatPhaseBody(
   target: PhaseNode,
   phases: readonly PhaseNode[],
   openDebtRows: readonly DebtRow[] = [],
+  options: PhaseEnvelopeOptions = {},
 ): string {
+  const cold = options.cold === true;
   const upstreamIds = extractReferencedPhaseIds(target.dependsOn, phases);
   const downstreamIds = extractReferencedPhaseIds(target.dependedOnBy, phases);
-  const notes = notesForReaders(target);
+  const notes = notesForReaders(target, cold);
+  const releaseLine = target.release !== undefined ? `- **Release:** ${target.release}` : '';
+  const hygieneLine = options.releaseHygieneLine ?? '';
   const mutationLine =
     target.mutationRegression.length > 0
       ? `- **Mutation Regression:** ${target.mutationRegression.map((id) => `\`${id}\``).join(', ')}`
       : '';
-  const debtSection = formatOpenDebtSection(target.id, openDebtRows);
+  const functionalDesc = cold ? stripDesignRationale(target.functionalDesc) : target.functionalDesc;
+  const architecturalDesc = cold ? stripDesignRationale(target.architecturalDesc) : target.architecturalDesc;
+  const ownedDebt = formatOpenDebtSection(target.id, openDebtRows);
+  const citedDebt = options.allDebtRows ? formatCitedDebtSections(target, options.allDebtRows) : '';
+  const debtSection = [ownedDebt, citedDebt].filter(Boolean).join('\n\n');
 
   return [
     `# Phase ${target.id}: ${target.title}`,
     `- **Status:** ${target.status}`,
+    releaseLine,
+    hygieneLine,
     `- **Metadata:** ${target.modelMeta}`,
     `- **Upstream (${target.dependsOn}):**\n${formatOneHopSummary(upstreamIds, target.dependsOn, phases)}`,
     `- **Downstream — Keep Compatible With (${target.dependedOnBy}):**\n${formatOneHopSummary(downstreamIds, target.dependedOnBy, phases)}`,
     mutationLine,
-    target.functionalDesc
-      ? `\n## Functional Description\n\n${target.functionalDesc}`
+    functionalDesc
+      ? `\n## Functional Description\n\n${functionalDesc}`
       : '',
-    target.architecturalDesc
-      ? `\n## Architectural / Design Description\n\n${target.architecturalDesc}`
+    architecturalDesc
+      ? `\n## Architectural / Design Description\n\n${architecturalDesc}`
       : '',
     notes ? `\n## Open Checkpoints / Notes\n\n${notes}` : '',
     debtSection ? `\n${debtSection}` : '',
@@ -1356,8 +1554,9 @@ export function formatBriefEnvelope(
   target: PhaseNode,
   phases: readonly PhaseNode[],
   openDebtRows: readonly DebtRow[] = [],
+  options: PhaseEnvelopeOptions = {},
 ): string {
-  return `${formatPhaseBody(target, phases, openDebtRows)}\n\n${formatWorkerCloseout(target.id)}`;
+  return `${formatPhaseBody(target, phases, openDebtRows, options)}\n\n${formatWorkerCloseout(target.id)}`;
 }
 
 /** What a Goldfish reviews and a drift audit reads: the phase alone, with pointers instead of role rules. */
@@ -1365,9 +1564,11 @@ export function formatSliceEnvelope(
   target: PhaseNode,
   phases: readonly PhaseNode[],
   openDebtRows: readonly DebtRow[] = [],
+  options: PhaseEnvelopeOptions = {},
 ): string {
   return [
-    formatPhaseBody(target, phases, openDebtRows),
+    formatPhaseBody(target, phases, openDebtRows, options),
+    ...(options.appendix ? ['', options.appendix] : []),
     '',
     `> Goldfish rules: \`${goldfishPromptRelPath(target.id)}\`, generated with this slice.`,
     `> Workers follow \`${roleContractRelPath('worker')}\`, inlined in their handoff; its absence here is not a finding.`,
@@ -1380,7 +1581,7 @@ export function formatGoldfishPrompt(contract: string, target: PhaseNode): strin
   return [
     `# Goldfish Review: Phase ${target.id}`,
     '',
-    `Generated by \`npm run ladder export-slice\`; do not edit it. Review \`${sliceRelPath(target.id)}\` as this file says.`,
+    `Generated by \`npm run ladder export-slice\`; do not edit it. Review \`${sliceRelPath(target.id)}\` (\`G1\`, \`G5\`) and \`${coldSliceRelPath(target.id)}\` (\`G2\`–\`G4\`) as this file says.`,
     '',
     ...focus,
     '## Goldfish Contract',
@@ -1760,6 +1961,515 @@ function importedModules(file: string, text: string): { module: string; typeOnly
     });
 }
 
+function expandSimpleBraces(raw: string): string[] {
+  const m = raw.match(/^([^{}]*)\{([^{}]+)\}([^{}]*)$/);
+  if (!m) return [raw];
+  const [, prefix, body, suffix] = m;
+  if (body!.includes('*')) return [raw];
+  const parts = body!.split(',').map((part) => part.trim()).filter(Boolean);
+  if (parts.length === 0) return [raw];
+  return parts.map((part) => `${prefix}${part}${suffix}`);
+}
+
+const CITED_PATH_REGEX =
+  /(?:^|[\s`('"\[,])((?:\.\/)?(?:src|tests|scripts|lessons|docs|bench|\.agents|\.claude|\.github)\/[A-Za-z0-9._/@{}*-]+|(?:README\.md|index\.html|package\.json|tsconfig\.json|\.gitignore|\.graphifyignore|AGENTS\.md|CLA\.md))(?::\d+(?:-\d+)?)?/g;
+
+/** Extracts normalized, brace-expanded repo-relative paths cited in free text (excluding `docs/ladder/**` and wildcards). */
+function extractCitedPathsFromText(text: string): string[] {
+  const found = new Set<string>();
+  for (const m of text.matchAll(CITED_PATH_REGEX)) {
+    let raw = (m[1] ?? '').trim();
+    raw = raw.replace(/^\.\//, '');
+    raw = raw.replace(/[.,;:)\]}'"`]+$/, '');
+    raw = raw.replace(/:\d+(?:-\d+)?$/, '');
+    if (!raw) continue;
+    for (const expanded of expandSimpleBraces(raw)) {
+      const norm = posix.normalize(expanded);
+      if (
+        !norm ||
+        norm.startsWith('..') ||
+        norm.startsWith('docs/ladder/') ||
+        norm === 'docs/ladder' ||
+        norm.includes('*') ||
+        norm.includes('<') ||
+        norm.includes('>')
+      ) {
+        continue;
+      }
+      found.add(norm);
+    }
+  }
+  return [...found].sort((a, b) => a.localeCompare(b));
+}
+
+function collectPhaseCitedPaths(target: PhaseNode, root: string): string[] {
+  const specText = [target.functionalDesc, target.architecturalDesc, target.prompt, target.todos].join('\n');
+  const set = new Set<string>(extractCitedPathsFromText(specText));
+  const ownSpecPath = resolve(root, 'docs/audits', `${target.id}-mutants.json`);
+  if (existsSync(ownSpecPath)) {
+    try {
+      const parsed = JSON.parse(readFileSync(ownSpecPath, 'utf8')) as {
+        mutants?: Array<{ targetFile?: unknown; targetTest?: unknown }>;
+      };
+      for (const m of parsed.mutants ?? []) {
+        if (typeof m?.targetFile === 'string' && m.targetFile.trim()) set.add(posix.normalize(m.targetFile.trim()));
+        if (typeof m?.targetTest === 'string' && m.targetTest.trim()) set.add(posix.normalize(m.targetTest.trim()));
+      }
+    } catch {
+      // Ignore malformed spec here; mutation precheck validates specs separately.
+    }
+  }
+  return [...set].sort((a, b) => a.localeCompare(b));
+}
+
+function walkSourceFiles(root: string, relDir: string, out: string[]): void {
+  const absDir = resolve(root, relDir);
+  if (!existsSync(absDir)) return;
+  let entries;
+  try {
+    entries = readdirSync(absDir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
+    const childRel = `${relDir}/${entry.name}`;
+    if (entry.isDirectory()) {
+      walkSourceFiles(root, childRel, out);
+    } else if (entry.isFile() && SCANNED_SOURCE.test(entry.name)) {
+      out.push(childRel);
+    }
+  }
+}
+
+function buildReverseImportGraph(root: string, dirs: readonly string[]): Map<string, Set<string>> {
+  const files: string[] = [];
+  for (const d of dirs) walkSourceFiles(root, d, files);
+  const reverse = new Map<string, Set<string>>();
+  for (const file of files) {
+    const abs = resolve(root, file);
+    let content = '';
+    try {
+      content = readFileSync(abs, 'utf8');
+    } catch {
+      continue;
+    }
+    for (const { module: mod } of importedModules(file, content)) {
+      let resolvedMod = mod;
+      if (!existsSync(resolve(root, resolvedMod)) && resolvedMod.endsWith('.ts')) {
+        const tsxAlt = `${resolvedMod.slice(0, -3)}.tsx`;
+        if (existsSync(resolve(root, tsxAlt))) resolvedMod = tsxAlt;
+      }
+      let set = reverse.get(resolvedMod);
+      if (!set) {
+        set = new Set<string>();
+        reverse.set(resolvedMod, set);
+      }
+      set.add(file);
+    }
+  }
+  return reverse;
+}
+
+function parseWgslConsumersByFile(root: string): Map<string, Set<string>> {
+  const indexPath = resolve(root, 'docs/generated/WGSL-INDEX.md');
+  const consumersByFile = new Map<string, Set<string>>();
+  if (!existsSync(indexPath)) return consumersByFile;
+  let text = '';
+  try {
+    text = readFileSync(indexPath, 'utf8');
+  } catch {
+    return consumersByFile;
+  }
+  const hostByConst = new Map<string, string>();
+  const includedByConst = new Map<string, string[]>();
+  let currentConst: string | null = null;
+  for (const line of text.split(/\r?\n/)) {
+    const heading = line.match(/^##\s+`(WGSL_[A-Z0-9_]+)`\s+—\s+`([^:`]+):\d+`/);
+    if (heading) {
+      currentConst = heading[1]!;
+      hostByConst.set(currentConst, posix.normalize(heading[2]!));
+      continue;
+    }
+    if (!currentConst) continue;
+    const inc = line.match(/^- Included by:\s*(.+)$/);
+    if (inc) {
+      const names = [...inc[1]!.matchAll(/`(WGSL_[A-Z0-9_]+)`/g)].map((m) => m[1]!);
+      includedByConst.set(currentConst, names);
+    }
+  }
+  for (const [constName, consumers] of includedByConst.entries()) {
+    const hostFile = hostByConst.get(constName);
+    if (!hostFile) continue;
+    let set = consumersByFile.get(hostFile);
+    if (!set) {
+      set = new Set<string>();
+      consumersByFile.set(hostFile, set);
+    }
+    for (const consumerConst of consumers) {
+      const consumerFile = hostByConst.get(consumerConst);
+      if (consumerFile && consumerFile !== hostFile) {
+        set.add(consumerFile);
+      }
+    }
+  }
+  return consumersByFile;
+}
+
+function extractLeadingModuleHeader(absPath: string): string | null {
+  if (!existsSync(absPath)) return null;
+  let text = '';
+  try {
+    if (!statSync(absPath).isFile()) return null;
+    text = readFileSync(absPath, 'utf8');
+  } catch {
+    return null;
+  }
+  const blockMatch = text.match(/\/\*\*[\s\S]*?\*\//);
+  if (!blockMatch || !blockMatch[0].includes('@module')) return null;
+  const cleanedLines: string[] = [];
+  for (const raw of blockMatch[0].split(/\r?\n/)) {
+    const line = raw
+      .replace(/^\s*\/\*\*\s?/, '')
+      .replace(/\s*\*\/\s*$/, '')
+      .replace(/^\s*\*\s?/, '');
+    if (line.startsWith('@see')) break;
+    if (cleanedLines.length === 0 && !line.trim()) continue;
+    cleanedLines.push(line);
+  }
+  const trimmed = cleanedLines.join('\n').trim();
+  return trimmed || null;
+}
+
+function truncateUtf8Bytes(text: string, maxBytes: number, marker: string): string {
+  if (Buffer.byteLength(text, 'utf8') <= maxBytes) return text;
+  const markerBlock = `\n${marker}`;
+  const markerBytes = Buffer.byteLength(markerBlock, 'utf8');
+  const budget = Math.max(0, maxBytes - markerBytes);
+  const lines = text.split('\n');
+  const kept: string[] = [];
+  let used = 0;
+  for (const line of lines) {
+    const lineBytes = Buffer.byteLength(line, 'utf8') + (kept.length > 0 ? 1 : 0);
+    if (used + lineBytes > budget) break;
+    kept.push(line);
+    used += lineBytes;
+  }
+  if (kept.length === 0 && budget > 0) {
+    let chunk = text.slice(0, budget);
+    while (Buffer.byteLength(chunk, 'utf8') > budget) chunk = chunk.slice(0, -1);
+    return `${chunk.trimEnd()}${markerBlock}`;
+  }
+  return `${kept.join('\n')}${markerBlock}`;
+}
+
+/** Pure dry-run of which downstream phases `done <target.id>` would promote from BLOCKED to READY. */
+export function computePromotedOnDone(
+  target: PhaseNode,
+  phases: readonly PhaseNode[],
+): string[] {
+  const doneNode: PhaseNode = { ...target, status: 'DONE' };
+  const refreshedPhases = phases.map((p) => (p.id === target.id ? doneNode : p));
+  const refreshedById = new Map(refreshedPhases.map((p) => [p.id.toUpperCase(), p]));
+  const promoted: string[] = [];
+  for (let i = 0; i < refreshedPhases.length; i++) {
+    const p = refreshedPhases[i]!;
+    if (
+      isPhaseDone(p) ||
+      isPhaseInProgress(p) ||
+      p.status.toUpperCase().startsWith('READY') ||
+      !isPhaseUnblocked(p, refreshedPhases)
+    ) {
+      continue;
+    }
+    const referencesTarget =
+      extractReferencedPhaseIds(p.dependsOn, refreshedPhases).includes(target.id) ||
+      extractReferencedPhaseIds(p.status, refreshedPhases).includes(target.id);
+    if (!referencesTarget) continue;
+    const statusIds = extractReferencedPhaseIds(p.status, refreshedPhases);
+    const allStatusIdsDone = statusIds.every((id) => {
+      const node = refreshedById.get(id.toUpperCase());
+      return node ? isPhaseDone(node) : false;
+    });
+    if (!allStatusIdsDone) continue;
+    const promotedNode: PhaseNode = { ...p, status: 'READY' };
+    refreshedPhases[i] = promotedNode;
+    refreshedById.set(p.id.toUpperCase(), promotedNode);
+    promoted.push(p.id);
+  }
+  return promoted;
+}
+
+const APPENDIX_MAX_IMPORTERS_PER_BUCKET = 12;
+const APPENDIX_MAX_HEADER_BYTES_PER_FILE = 2500;
+const APPENDIX_MAX_HEADERS_TOTAL_BYTES = 8000;
+const APPENDIX_MAX_REGRESSION_MUTANTS = 20;
+const APPENDIX_MAX_REGRESSION_BYTES = 4000;
+const APPENDIX_MAX_TOTAL_BYTES = 16000;
+
+/**
+ * Builds the deterministic `## Auto-Extracted Code-Fit & Blast-Radius Context` appendix
+ * for `export-slice` (full and cold), strictly scanning `src/`, `tests/`, `scripts/`,
+ * `lessons/`, and `docs/generated/WGSL-INDEX.md` (never `docs/ladder/`).
+ */
+export function extractCodeFitAppendix(
+  target: PhaseNode,
+  phases: readonly PhaseNode[],
+  root: string = process.cwd(),
+): string {
+  const citedPaths = collectPhaseCitedPaths(target, root);
+  const citedSet = new Set(citedPaths);
+  const citedSrc = citedPaths.filter((p) => p.startsWith('src/'));
+
+  const sections: string[] = ['## Auto-Extracted Code-Fit & Blast-Radius Context'];
+
+  // 1. Reverse TypeScript importers (1-hop src, 1-hop tests, 2-hop) + WGSL-INDEX consumers
+  const importerLines: string[] = ['### Reverse Importers & WGSL Consumers'];
+  if (citedSrc.length === 0) {
+    importerLines.push('- No `src/` files cited.');
+  } else {
+    const reverseGraph = buildReverseImportGraph(root, ['src', 'tests']);
+    const wgslConsumers = parseWgslConsumersByFile(root);
+    const formatBucket = (label: string, items: string[]): string => {
+      if (items.length === 0) return `  - ${label}: none`;
+      const shown = items.slice(0, APPENDIX_MAX_IMPORTERS_PER_BUCKET).map((p) =>
+        citedSet.has(p) ? `\`${p}\`` : `\`${p}\` [uncited]`,
+      );
+      if (items.length > APPENDIX_MAX_IMPORTERS_PER_BUCKET) {
+        shown.push(`… (+${items.length - APPENDIX_MAX_IMPORTERS_PER_BUCKET} more)`);
+      }
+      return wrapContinuationLines(`  - ${label}: ${shown.join(', ')}`);
+    };
+    for (const srcFile of citedSrc) {
+      const direct = reverseGraph.get(srcFile) ?? new Set<string>();
+      const wgsl = wgslConsumers.get(srcFile) ?? new Set<string>();
+      const oneHopSrc = [...new Set([...[...direct].filter((f) => f.startsWith('src/')), ...wgsl])].sort((a, b) =>
+        a.localeCompare(b),
+      );
+      const oneHopTests = [...direct].filter((f) => f.startsWith('tests/')).sort((a, b) => a.localeCompare(b));
+      const twoHopSet = new Set<string>();
+      for (const hop1 of oneHopSrc) {
+        for (const hop2 of reverseGraph.get(hop1) ?? []) {
+          if (hop2 !== srcFile && !direct.has(hop2) && !wgsl.has(hop2)) {
+            twoHopSet.add(hop2);
+          }
+        }
+      }
+      const twoHop = [...twoHopSet].sort((a, b) => a.localeCompare(b));
+      importerLines.push(`- \`${srcFile}\``);
+      importerLines.push(formatBucket('1-hop src/', oneHopSrc));
+      importerLines.push(formatBucket('1-hop tests/', oneHopTests));
+      importerLines.push(formatBucket('2-hop', twoHop));
+    }
+  }
+  sections.push(importerLines.join('\n'));
+
+  // 2. Wrapped @module / @scope / @invariants headers of cited src/ modules
+  const headerLines: string[] = ['### Cited `src/` Module Headers'];
+  if (citedSrc.length === 0) {
+    headerLines.push('- No `src/` files cited.');
+  } else {
+    let totalHeaderBytes = 0;
+    let omittedHeaders = 0;
+    let headerTruncated = false;
+    for (let i = 0; i < citedSrc.length; i++) {
+      const srcFile = citedSrc[i]!;
+      const rawHeader = extractLeadingModuleHeader(resolve(root, srcFile));
+      if (!rawHeader) continue;
+      if (headerTruncated) {
+        omittedHeaders += 1;
+        continue;
+      }
+      const wrapped = wrapContinuationLines(rawHeader, 110);
+      const perFileBlock = truncateUtf8Bytes(
+        `#### \`${srcFile}\`\n${wrapped}`,
+        APPENDIX_MAX_HEADER_BYTES_PER_FILE,
+        `… (truncated; read ${srcFile} directly)`,
+      );
+      const blockBytes = Buffer.byteLength(perFileBlock, 'utf8') + 1;
+      if (totalHeaderBytes + blockBytes > APPENDIX_MAX_HEADERS_TOTAL_BYTES) {
+        const remainingBudget = APPENDIX_MAX_HEADERS_TOTAL_BYTES - totalHeaderBytes;
+        if (remainingBudget > 120) {
+          headerLines.push(
+            truncateUtf8Bytes(
+              perFileBlock,
+              remainingBudget,
+              `… (truncated; read ${srcFile} directly)`,
+            ),
+          );
+          omittedHeaders = citedSrc.length - (i + 1);
+        } else {
+          omittedHeaders = citedSrc.length - i;
+        }
+        headerTruncated = true;
+        break;
+      }
+      headerLines.push(perFileBlock);
+      totalHeaderBytes += blockBytes;
+    }
+    if (headerLines.length === 1) {
+      headerLines.push('- No on-disk `@module` headers found for cited `src/` files.');
+    } else if (omittedHeaders > 0) {
+      headerLines.push(`… (+${omittedHeaders} more)`);
+    }
+  }
+  sections.push(headerLines.join('\n'));
+
+  // 3. Git tracked / untracked / missing status for cited paths + downstream promotion dry-run
+  const statusLines: string[] = ['### Cited Path Tracking & Downstream Promotion Dry-Run'];
+  const lsRes = spawnSync('git', ['--no-optional-locks', 'ls-files', '-z'], {
+    cwd: root,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  const trackedSet = lsRes.status === 0 ? new Set(lsRes.stdout.split('\0').filter(Boolean)) : null;
+  if (citedPaths.length === 0) {
+    statusLines.push('- No repo paths cited.');
+  } else {
+    for (const p of citedPaths) {
+      const onDisk = existsSync(resolve(root, p));
+      let state: string;
+      if (trackedSet === null) {
+        state = onDisk ? 'on-disk (git unavailable)' : 'missing';
+      } else if (trackedSet.has(p)) {
+        state = onDisk ? 'tracked' : 'tracked (missing on disk)';
+      } else if (onDisk) {
+        state = 'untracked (on disk)';
+      } else {
+        state = 'missing';
+      }
+      statusLines.push(wrapContinuationLines(`- \`${p}\`: ${state}`));
+    }
+  }
+  const promoted = computePromotedOnDone(target, phases);
+  statusLines.push(
+    wrapContinuationLines(
+      `- Downstream phases promoted to \`READY\` by \`done ${target.id}\`: ${
+        promoted.length > 0 ? promoted.map((id) => `\`${id}\``).join(', ') : 'none'
+      }`,
+    ),
+  );
+  sections.push(statusLines.join('\n'));
+
+  // 4. Touched Mutation Regression mutant excerpts
+  const regLines: string[] = ['### Touched `Mutation Regression` Mutant Excerpts'];
+  const matchedMutants: string[] = [];
+  for (const regId of target.mutationRegression) {
+    const specPath = resolve(root, 'docs/audits', `${regId}-mutants.json`);
+    if (!existsSync(specPath)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(specPath, 'utf8')) as {
+        mutants?: Array<{ id?: unknown; targetFile?: unknown; targetTest?: unknown; description?: unknown }>;
+      };
+      for (const m of parsed.mutants ?? []) {
+        const tf = typeof m?.targetFile === 'string' ? posix.normalize(m.targetFile.trim()) : '';
+        const tt = typeof m?.targetTest === 'string' ? posix.normalize(m.targetTest.trim()) : '';
+        if ((tf && citedSet.has(tf)) || (tt && citedSet.has(tt))) {
+          const mid = typeof m?.id === 'string' ? m.id : '?';
+          const desc = typeof m?.description === 'string' ? m.description.replace(/\s+/g, ' ').trim() : '';
+          matchedMutants.push(
+            wrapContinuationLines(`- \`${regId}:${mid}\` (\`${tf}\` / \`${tt}\`): ${desc}`),
+          );
+        }
+      }
+    } catch {
+      // Ignore malformed spec
+    }
+  }
+  if (matchedMutants.length === 0) {
+    regLines.push('- 0 touched regression mutants');
+  } else {
+    let usedRegBytes = Buffer.byteLength(regLines[0]!, 'utf8');
+    let emittedReg = 0;
+    for (const line of matchedMutants) {
+      if (emittedReg >= APPENDIX_MAX_REGRESSION_MUTANTS) break;
+      const lineBytes = Buffer.byteLength(line, 'utf8') + 1;
+      const remainingAfter = matchedMutants.length - (emittedReg + 1);
+      const markerReserve = remainingAfter > 0 ? Buffer.byteLength(`\n… (+${remainingAfter} more)`, 'utf8') : 0;
+      if (emittedReg > 0 && usedRegBytes + lineBytes + markerReserve > APPENDIX_MAX_REGRESSION_BYTES) {
+        break;
+      }
+      regLines.push(line);
+      usedRegBytes += lineBytes;
+      emittedReg += 1;
+    }
+    const omittedReg = matchedMutants.length - emittedReg;
+    if (omittedReg > 0) {
+      regLines.push(`… (+${omittedReg} more)`);
+    }
+  }
+  sections.push(regLines.join('\n'));
+
+  const combined = sections.join('\n\n');
+  return truncateUtf8Bytes(combined, APPENDIX_MAX_TOTAL_BYTES, '… (+1 more; appendix capped at 16,000 B)');
+}
+
+/**
+ * Non-fatal lint warning when a phase cites a `src/` file (or a `src/` module whose
+ * 1-hop reverse `src/` importer is covered by an existing `docs/audits/<UPSTREAM>-mutants.json`)
+ * without listing `<UPSTREAM>` in `* **Mutation Regression:**` (honoring explicit `none`).
+ */
+export function lintMutationRegression(
+  phase: PhaseNode,
+  _phases: readonly PhaseNode[],
+  root: string = process.cwd(),
+): string[] {
+  if (phase.mutationRegressionExplicitNone) return [];
+  const citedSrc = collectPhaseCitedPaths(phase, root).filter((p) => p.startsWith('src/'));
+  if (citedSrc.length === 0) return [];
+
+  const reverseSrc = buildReverseImportGraph(root, ['src']);
+  const affectedSrc = new Set<string>(citedSrc);
+  for (const srcFile of citedSrc) {
+    for (const importer of reverseSrc.get(srcFile) ?? []) {
+      if (importer.startsWith('src/')) affectedSrc.add(importer);
+    }
+  }
+
+  const auditsDir = resolve(root, 'docs/audits');
+  if (!existsSync(auditsDir)) return [];
+  let manifestFiles: string[] = [];
+  try {
+    manifestFiles = readdirSync(auditsDir)
+      .filter((name) => name.endsWith('-mutants.json'))
+      .sort((a, b) => a.localeCompare(b));
+  } catch {
+    return [];
+  }
+
+  const listed = new Set(phase.mutationRegression.map((id) => id.toUpperCase()));
+  const selfUpper = phase.id.toUpperCase();
+  const warnings: string[] = [];
+
+  for (const fileName of manifestFiles) {
+    const upstreamId = fileName.slice(0, -'-mutants.json'.length);
+    if (!upstreamId) continue;
+    const upper = upstreamId.toUpperCase();
+    if (upper === selfUpper || listed.has(upper)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(resolve(auditsDir, fileName), 'utf8')) as {
+        mutants?: Array<{ targetFile?: unknown }>;
+      };
+      const matchedFiles = new Set<string>();
+      for (const m of parsed.mutants ?? []) {
+        if (typeof m?.targetFile !== 'string') continue;
+        const norm = posix.normalize(m.targetFile.trim());
+        if (affectedSrc.has(norm)) matchedFiles.add(norm);
+      }
+      if (matchedFiles.size > 0) {
+        const filesList = [...matchedFiles].sort((a, b) => a.localeCompare(b)).join(', ');
+        warnings.push(
+          `Phase ${phase.id}: cites/affects ${filesList} covered by docs/audits/${fileName} without listing \`${upstreamId}\` in "* **Mutation Regression:**" (add \`${upstreamId}\` or set "* **Mutation Regression:** none" if mechanical/copy-only).`,
+        );
+      }
+    } catch {
+      // Skip malformed manifest
+    }
+  }
+
+  return warnings;
+}
+
 /** Scans every tracked or untracked file that a rule covers. Returns one line per forbidden import; a git failure is a violation. */
 export function checkForbiddenImports(
   root: string = process.cwd(),
@@ -1818,35 +2528,15 @@ function applyDoneStatus(doc: LadderDocument, target: PhaseNode): void {
   updatedPhases.set(target.id, doneTransition.updatedBlock);
   const doneNode = parseLadder(doneTransition.updatedBlock)[0]!;
   const refreshedPhases = doc.phases.map((p) => (p.id === target.id ? doneNode : p));
-  const refreshedById = new Map(refreshedPhases.map((p) => [p.id.toUpperCase(), p]));
-  const promoted: string[] = [];
-  for (let i = 0; i < refreshedPhases.length; i++) {
-    const p = refreshedPhases[i]!;
-    if (
-      isPhaseDone(p) ||
-      isPhaseInProgress(p) ||
-      p.status.toUpperCase().startsWith('READY') ||
-      !isPhaseUnblocked(p, refreshedPhases)
-    ) {
-      continue;
-    }
-    const referencesTarget =
-      extractReferencedPhaseIds(p.dependsOn, refreshedPhases).includes(target.id) ||
-      extractReferencedPhaseIds(p.status, refreshedPhases).includes(target.id);
-    if (!referencesTarget) continue;
-    const statusIds = extractReferencedPhaseIds(p.status, refreshedPhases);
-    const allStatusIdsDone = statusIds.every((id) => {
-      const node = refreshedById.get(id.toUpperCase());
-      return node ? isPhaseDone(node) : false;
-    });
-    if (!allStatusIdsDone) continue;
+  const promoted = computePromotedOnDone(target, doc.phases);
+  for (const promoId of promoted) {
+    const idx = refreshedPhases.findIndex((p) => p.id === promoId);
+    if (idx === -1) continue;
+    const p = refreshedPhases[idx]!;
     const promo = setPhaseStatus(nextIndexMd, p, 'READY');
     nextIndexMd = promo.nextIndexMd;
     updatedPhases.set(p.id, promo.updatedBlock);
-    const promotedNode = parseLadder(promo.updatedBlock)[0]!;
-    refreshedPhases[i] = promotedNode;
-    refreshedById.set(p.id.toUpperCase(), promotedNode);
-    promoted.push(p.id);
+    refreshedPhases[idx] = parseLadder(promo.updatedBlock)[0]!;
   }
 
   saveLadder(process.cwd(), nextIndexMd, updatedPhases);
@@ -1926,8 +2616,9 @@ function writeHandoff(target: PhaseNode, phases: readonly PhaseNode[]): string {
   const rel = handoffRelPath(target.id);
   const abs = resolve(process.cwd(), rel);
   mkdirSync(dirname(abs), { recursive: true });
-  const openDebtRows = openDebtForPhase(loadDebtRows(), target.id);
-  writeFileSync(abs, formatHandoff(contract, target, phases, openDebtRows), 'utf8');
+  const allDebtRows = loadDebtRows();
+  const openDebtRows = openDebtForPhase(allDebtRows, target.id);
+  writeFileSync(abs, formatHandoff(contract, target, phases, openDebtRows, { allDebtRows }), 'utf8');
   return rel;
 }
 
@@ -1941,23 +2632,71 @@ function warnOnNoteGrowth(target: PhaseNode): void {
   if (warning) console.warn(`⚠ ${warning}`);
 }
 
+function computeReleaseHygieneLine(target: PhaseNode, root: string): string | undefined {
+  const triggered =
+    (target.release !== undefined && target.release !== 'internal') ||
+    target.rawBlock.includes('audit-release.mjs');
+  if (!triggered) return undefined;
+  const licensePath = resolve(root, 'LICENSE');
+  const auditScript = resolve(root, 'scripts/audit-release.mjs');
+  if (!existsSync(licensePath) || !existsSync(auditScript)) return undefined;
+  const res = spawnSync(process.execPath, [auditScript, '--stage-c', '--json'], {
+    cwd: root,
+    encoding: 'utf8',
+    timeout: 30_000,
+    env: { ...process.env, GRAPHIFY_NO_AUTO_REFRESH: '1' },
+  });
+  if (res.error || !res.stdout) {
+    return '- **Release Hygiene (stage-c):** unavailable';
+  }
+  try {
+    const parsed = JSON.parse(res.stdout) as { ok?: unknown; findings?: Array<{ code?: unknown }> };
+    if (parsed.ok === true) {
+      return '- **Release Hygiene (stage-c):** OK (0 findings)';
+    }
+    if (Array.isArray(parsed.findings) && parsed.findings.length > 0) {
+      const uniqueCodes: string[] = [];
+      for (const f of parsed.findings) {
+        const code = typeof f?.code === 'string' && f.code.trim() ? f.code.trim() : 'UNKNOWN';
+        if (!uniqueCodes.includes(code)) uniqueCodes.push(code);
+        if (uniqueCodes.length >= 3) break;
+      }
+      return `- **Release Hygiene (stage-c):** ${parsed.findings.length} finding(s) (${uniqueCodes.join(', ')})`;
+    }
+    return '- **Release Hygiene (stage-c):** unavailable';
+  } catch {
+    return '- **Release Hygiene (stage-c):** unavailable';
+  }
+}
+
 function exportPhaseSlice(target: PhaseNode, phases: readonly PhaseNode[]): void {
-  const contract = loadGoldfishContract();
+  const root = process.cwd();
+  const contract = loadGoldfishContract(root);
   if (!contract) {
     console.error(`✗ ${roleContractRelPath('goldfish')} is missing or empty.`);
     process.exit(1);
   }
   const sliceRel = sliceRelPath(target.id);
+  const coldRel = coldSliceRelPath(target.id);
   const promptRel = goldfishPromptRelPath(target.id);
-  mkdirSync(dirname(resolve(process.cwd(), sliceRel)), { recursive: true });
-  const openDebtRows = openDebtForPhase(loadDebtRows(), target.id);
+  mkdirSync(dirname(resolve(root, sliceRel)), { recursive: true });
+  const allDebtRows = loadDebtRows(root);
+  const openDebtRows = openDebtForPhase(allDebtRows, target.id);
+  const releaseHygieneLine = computeReleaseHygieneLine(target, root);
+  const appendix = extractCodeFitAppendix(target, phases, root);
   writeFileSync(
-    resolve(process.cwd(), sliceRel),
-    `${formatSliceEnvelope(target, phases, openDebtRows)}\n`,
+    resolve(root, sliceRel),
+    `${formatSliceEnvelope(target, phases, openDebtRows, { allDebtRows, releaseHygieneLine, appendix, cold: false })}\n`,
     'utf8',
   );
-  writeFileSync(resolve(process.cwd(), promptRel), formatGoldfishPrompt(contract, target), 'utf8');
+  writeFileSync(
+    resolve(root, coldRel),
+    `${formatSliceEnvelope(target, phases, openDebtRows, { allDebtRows, releaseHygieneLine, appendix, cold: true })}\n`,
+    'utf8',
+  );
+  writeFileSync(resolve(root, promptRel), formatGoldfishPrompt(contract, target), 'utf8');
   console.log(`✓ Exported 1-hop phase slice for Phase ${target.id} to ${sliceRel}`);
+  console.log(`✓ Exported cold-start phase slice for Phase ${target.id} to ${coldRel}`);
   console.log(`✓ Wrote the Goldfish prompt for Phase ${target.id} to ${promptRel}`);
 }
 
@@ -2680,6 +3419,13 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
     console.log(
       `✓ Ladder DAG validated cleanly: ${phases.length} phases (${phases.map((p) => p.id).join(', ')}), all required sections present, all references resolved, 0 dependency cycles.`,
     );
+    for (const p of phases) {
+      if (isPhaseInProgress(p) || p.status.toUpperCase().startsWith('READY')) {
+        for (const warn of lintMutationRegression(p, phases, process.cwd())) {
+          console.warn(`⚠ ${warn}`);
+        }
+      }
+    }
     return;
   }
 
@@ -2721,6 +3467,9 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
       console.warn(`⚠ Phase ${target.id} has no code-fit pass yet: ${formatCodeFitInstruction(target.id)}`);
     }
     warnOnNoteGrowth(target);
+    for (const warn of lintMutationRegression(target, phases, process.cwd())) {
+      console.warn(`⚠ ${warn}`);
+    }
     exportPhaseSlice(target, phases);
     return;
   }
@@ -2734,6 +3483,9 @@ export function main(argv: readonly string[] = process.argv.slice(2)): void {
       process.exit(1);
     }
     warnOnNoteGrowth(target);
+    for (const warn of lintMutationRegression(target, phases, process.cwd())) {
+      console.warn(`⚠ ${warn}`);
+    }
     const rel = writeHandoff(target, phases);
     const envelope = formatPromptEnvelope(target);
     console.log(`✓ Wrote worker handoff for Phase ${target.id} to ${rel}\n\n${envelope}`);

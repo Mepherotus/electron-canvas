@@ -22,7 +22,9 @@ export interface TmpRepo {
   cleanup(): void;
 }
 
-export function makeTmpRepo(opts: { scripts?: string[]; files?: Record<string, string>; nodeModules?: boolean } = {}): TmpRepo {
+const DEFAULT_GITIGNORE = 'node_modules\n.mutation-lock.json\n.mutation-backup/\n.graphify-watch.*\ngraphify-out/\n';
+
+export function makeTmpRepo(opts: { scripts?: string[]; files?: Record<string, string>; nodeModules?: boolean; gitignore?: string } = {}): TmpRepo {
   const root = mkdtempSync(join(tmpdir(), 'ec-script-test-'));
   const write = (rel: string, content: string): void => {
     mkdirSync(dirname(join(root, rel)), { recursive: true });
@@ -34,7 +36,11 @@ export function makeTmpRepo(opts: { scripts?: string[]; files?: Record<string, s
   }
   for (const [rel, content] of Object.entries(opts.files ?? {})) write(rel, content);
   if (opts.nodeModules) symlinkSync(join(REPO_ROOT, 'node_modules'), join(root, 'node_modules'), 'dir');
-  write('.gitignore', 'node_modules\n.mutation-lock.json\n.mutation-backup/\n.graphify-watch.*\ngraphify-out/\n');
+  if (opts.gitignore !== undefined) {
+    write('.gitignore', opts.gitignore);
+  } else if (!(opts.files && '.gitignore' in opts.files)) {
+    write('.gitignore', DEFAULT_GITIGNORE);
+  }
   const git = (...args: string[]): void => {
     execFileSync('git', ['-c', 'user.email=test@example.invalid', '-c', 'user.name=test', '-c', 'core.hooksPath=/dev/null', ...args], { cwd: root, stdio: 'ignore' });
   };

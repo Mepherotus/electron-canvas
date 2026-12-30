@@ -339,4 +339,42 @@ describe('audit:export', () => {
     expect(run(r, 'linked-audit').status).toBe(0);
     for (const name of ALL) expect(existsSync(join(dir, name)), name).toBe(true);
   });
+
+  it('ignores phase-<ID>-slice-cold.md when choosing the active slice and paginates a large auto-extracted appendix within 14,000 B', () => {
+    const appendixLines = Array.from({ length: 240 }, (_, i) => `- \`src/mod-${i}.ts\`: tracked`).join('\n');
+    const sliceWithAppendix = [
+      '# Phase PX-1: Test',
+      '- **Status:** READY',
+      '',
+      '## Functional Description',
+      '',
+      '* Main contract.',
+      '',
+      '## Auto-Extracted Code-Fit & Blast-Radius Context',
+      '',
+      '### Reverse Importers & WGSL Consumers',
+      ...Array.from({ length: 140 }, (_, i) => `- \`src/file-${i}.ts\`\n  - 1-hop src/: \`src/caller-${i}.ts\` [uncited]`),
+      '',
+      '### Cited Path Tracking & Downstream Promotion Dry-Run',
+      appendixLines,
+      '',
+    ].join('\n');
+    const { r, dir } = setup({
+      ...PHASE_FILES,
+      '.agent/tmp/phase-PX-1-slice.md': sliceWithAppendix,
+      '.agent/tmp/phase-PX-9-slice-cold.md': '# Phase PX-9: Cold Should Be Ignored\n',
+    });
+    const future = new Date(Date.now() + 60_000);
+    utimesSync(join(r.root, '.agent/tmp/phase-PX-9-slice-cold.md'), future, future);
+    const res = run(r, dir);
+    expect(res.status, res.stderr).toBe(0);
+    expect(read(dir, REVIEW)).toContain('Phase: PX-1');
+    expect(read(dir, REVIEW)).not.toContain('PX-9');
+    const names = partNames(dir);
+    expect(names.length).toBeGreaterThan(1);
+    for (const name of names) {
+      expect(readFileSync(join(dir, 'review', name)).length, name).toBeLessThanOrEqual(LIMIT);
+    }
+    expect(names.map((name) => partBody(dir, name)).join('')).toBe(sliceWithAppendix);
+  });
 });

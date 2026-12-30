@@ -23,11 +23,18 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { generateElephantPack } from '../../scripts/elephant-pack.js';
 import {
   ALLOWED_EFFORTS,
+  INTERNAL_PHASE_ID_PATTERN,
   LADDER_INDEX_REL,
   LADDER_PHASES_REL,
+  PUBLIC_TOKEN_REDACTION_SOURCE,
+  PUBLIC_TOKEN_REDACTION_TEST,
   canonicalizeMetadataModel,
   checkHandoff,
+  coldSliceRelPath,
+  computePromotedOnDone,
+  extractCodeFitAppendix,
   formatBriefEnvelope,
+  formatCitedDebtSections,
   formatDagStatusTable,
   formatGoldfishPrompt,
   formatHandoff,
@@ -39,6 +46,8 @@ import {
   goldfishPromptRelPath,
   handoffFingerprint,
   handoffRelPath,
+  hasCodeFitPass,
+  lintMutationRegression,
   loadGoldfishContract,
   loadLadder,
   loadWorkerContract,
@@ -52,6 +61,7 @@ import {
   sliceRelPath,
   validateDebtLedger,
   validateLadder,
+  wrapContinuationLines,
   type DebtRow,
 } from '../../scripts/ladder.js';
 import { REPO_ROOT, childEnv, makeTmpRepo, type TmpRepo } from './helpers/tmpRepo.js';
@@ -1241,4 +1251,158 @@ describe('ladder CLI writes', () => {
     });
     expect(parsePackCommand(['status'])).toBeNull();
   });
+
+  it('A1–A5: cold-start slice stripping, Release hygiene, appendix caps, expanded debt rendering, Roadmap redaction lint, and Mutation Regression lint', () => {
+    // 1. A5 Roadmap redaction lint catches two consecutive dirty non-internal phases (no stateful lastIndex skip)
+    const dirtyBlocks = [
+      phaseBlock('R1', 'READY', ['Entry.'], '—', '—', 'v2.0', 'Uses goldfish review for TOOLS-3'),
+      phaseBlock('R2', 'READY', ['Entry.'], '—', '—', 'v2.1', 'Fixes DEBT-18 and PHYS-4B drift'),
+      phaseBlock('R3', 'READY', ['Entry.'], '—', '—', 'internal', 'Internal goldfish TOOLS-3 allowed'),
+    ];
+    const dirtyIndex = [
+      '# Ladder',
+      '## Master Execution Matrix',
+      '| Order | Phase | Status | Title | Up | Down | Model | Mode | Effort |',
+      '| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
+      '| **1** | **`R1`** | `READY` | Title R1 | — | — | M | `Normal` | `Low` |',
+      '| **2** | **`R2`** | `READY` | Title R2 | — | — | M | `Normal` | `Low` |',
+      '| **3** | **`R3`** | `READY` | Title R3 | — | — | M | `Normal` | `Low` |',
+      '',
+    ].join('\n');
+    const dirtyPhases = parseLadder(dirtyBlocks.join('\n\n'));
+    const valRes = validateLadder(dirtyIndex, dirtyPhases);
+    expect(valRes.valid).toBe(false);
+    expect(valRes.errors.some((e) => e.includes('Phase R1:') && e.includes('internal token'))).toBe(true);
+    expect(valRes.errors.some((e) => e.includes('Phase R1:') && e.includes('internal phase ID'))).toBe(true);
+    expect(valRes.errors.some((e) => e.includes('Phase R2:') && e.includes('internal token'))).toBe(true);
+    expect(valRes.errors.some((e) => e.includes('Phase R2:') && e.includes('internal phase ID'))).toBe(true);
+    expect(valRes.errors.some((e) => e.includes('Phase R3:'))).toBe(false);
+    expect(PUBLIC_TOKEN_REDACTION_TEST.flags).toBe('i');
+    expect(new RegExp(PUBLIC_TOKEN_REDACTION_SOURCE, 'gi').test('goldfish')).toBe(true);
+    expect(INTERNAL_PHASE_ID_PATTERN.test('PHYS-4B')).toBe(true);
+
+    // 2. A2 cold-start stripping: Code-fit pass + Code-fit delta stripped in cold mode while hasCodeFitPass requires Code-fit pass only, and ### Design Rationale stripped
+    const withRationaleAndNotes = [
+      '## Phase `C1`: Cold Test',
+      '',
+      '* **Phase ID:** `C1`',
+      '* **Status:** READY',
+      '* **Release:** v2.0',
+      '* **Roadmap:** Public feature summary',
+      '* **Depends On (Upstream):** —',
+      '* **Depended On By (Downstream):** `C2`',
+      '* **Functional Description:**',
+      '  * Normative contract for `src/sim/a.ts` and `DEBT-10`.',
+      '',
+      '  ### Design Rationale',
+      '  * Why we chose design X over Y.',
+      '* **Architectural / Design Description:**',
+      '  * Module hook in `src/sim/a.ts`.',
+      '',
+      '  ### Design Rationale',
+      '  * Architectural rationale details.',
+      '* **Prompt Metadata:**',
+      '  * **Model:** `M` | **Mode:** `Normal` | **Effort:** `Low` | **Budget:** `< 10 tasks`',
+      '* **Prompt for the Implementation Agent:**',
+      '  ```markdown',
+      '  Edit `src/sim/a.ts` and `tests/sim/a.test.ts`.',
+      '  ```',
+      '* **Missing Information / TODOs:**',
+      '  * **Mutation Regression:** none',
+      '  * **[Handoff Note]:** Code-fit pass 2026-12-30: checked `src/sim/a.ts`.',
+      '  * **[Handoff Note]:** Code-fit delta 2026-12-30: re-checked lines.',
+      '  * **[Handoff Note]:** Operational binding note stays.',
+    ].join('\n');
+    const c1 = parseLadder(withRationaleAndNotes)[0]!;
+    expect(hasCodeFitPass(c1)).toBe(true);
+    expect(c1.mutationRegressionExplicitNone).toBe(true);
+    const deltaOnly = parseLadder(withRationaleAndNotes.replace('Code-fit pass 2026-12-30: checked `src/sim/a.ts`.', 'Operational note.'))[0]!;
+    expect(hasCodeFitPass(deltaOnly)).toBe(false);
+
+    const fullSlice = formatSliceEnvelope(c1, [c1], [], { cold: false });
+    const coldSlice = formatSliceEnvelope(c1, [c1], [], { cold: true });
+    expect(fullSlice).toContain('- **Release:** v2.0');
+    expect(fullSlice).toContain('Code-fit pass 2026-12-30');
+    expect(fullSlice).toContain('Code-fit delta 2026-12-30');
+    expect(fullSlice).toContain('### Design Rationale');
+    expect(coldSlice).not.toContain('Code-fit pass');
+    expect(coldSlice).not.toContain('Code-fit delta');
+    expect(coldSlice).not.toContain('### Design Rationale');
+    expect(coldSlice).toContain('Operational binding note stays.');
+    expect(coldSlice).toContain('Normative contract for `src/sim/a.ts`');
+    expect(formatGoldfishPrompt(GOLDFISH_RULE, c1)).toContain(coldSliceRelPath('C1'));
+
+    // 3. A3 wrapping + appendix + A4 cited debt caps + A5 mutationRegression lint + A1 release hygiene in temp repo
+    const wrapped = wrapContinuationLines('x '.repeat(80).trim(), 110);
+    expect(wrapped.split('\n').every((l) => l.length <= 110)).toBe(true);
+    expect(wrapped).toContain('\n  ↳ ');
+
+    const manyDebtRows: DebtRow[] = Array.from({ length: 14 }, (_, idx) => ({
+      id: `DEBT-${idx + 10}`,
+      category: 'Harness',
+      summary: `Row touching src/sim/a.ts ${'detail '.repeat(15)}`,
+      owner: idx === 0 ? 'C2' : 'C1',
+      release: 'v2.0',
+      status: idx === 0 ? 'OPEN' : 'CLOSED',
+      verification: 'npm test',
+    }));
+    const citedDebt = formatCitedDebtSections(c1, manyDebtRows);
+    expect(citedDebt).toContain('### Active Upstream Tech-Debt Preconditions (Other Owners)');
+    expect(citedDebt).toContain('Owner: `C2`');
+    expect(citedDebt).not.toContain('Owned by C2');
+    expect(citedDebt).toContain('### Cited & File-Matched §3 Ledger Rows');
+    expect(citedDebt).toContain('… (+');
+    expect(citedDebt).toContain('more in docs/KNOWN-INCONSISTENCIES.md)');
+
+    const files: Record<string, string> = {
+      ...CONTRACT_FILES,
+      'LICENSE': 'AGPL\n',
+      'scripts/audit-release.mjs': 'console.log(JSON.stringify({ ok: false, findings: [{ code: "SPDX" }, { code: "PII" }, { code: "SPDX" }, { code: "CLA" }, { code: "EXTRA" }] }));\n',
+      'src/sim/a.ts': '/**\n * @module src/sim/a.ts — Test module.\n * @scope Owns a.\n * @invariants\n * - ' + 'long invariant '.repeat(25) + '\n */\nexport const a = 1;\n',
+      'src/sim/b.ts': 'import { a } from "./a.js";\nexport const b = a + 1;\n',
+      'tests/sim/a.test.ts': 'import { a } from "../../src/sim/a.js";\nexport const t = a;\n',
+      'docs/audits/UP1-mutants.json': JSON.stringify({ mutants: [{ id: 'M1', targetFile: 'src/sim/b.ts', targetTest: 'tests/sim/b.test.ts', description: 'b mutant', originalSnippet: 'a + 1', mutatedSnippet: 'a - 1' }] }),
+      'docs/generated/WGSL-INDEX.md': '## `WGSL_A` — `src/sim/a.ts:1`\n- Included by: `WGSL_B`\n## `WGSL_B` — `src/sim/b.ts:1`\n',
+      [LADDER_INDEX_REL]: [
+        '# Ladder',
+        '## Master Execution Matrix',
+        '| Order | Phase | Status | Title | Up | Down | Model | Mode | Effort |',
+        '| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |',
+        '| **1** | **`C1`** | `READY` | Cold Test | — | `C2` | M | `Normal` | `Low` |',
+        '| **2** | **`C2`** | `BLOCKED` | Downstream | `C1` | — | M | `Normal` | `Low` |',
+        '',
+      ].join('\n'),
+      [`${LADDER_PHASES_REL}/C1.md`]: `${withRationaleAndNotes.replace('* **Mutation Regression:** none', '* **Checkpoint `C1-1`:** ok.')}\n`,
+      [`${LADDER_PHASES_REL}/C2.md`]: `${phaseBlock('C2', 'BLOCKED (C1)', ['Entry.'], '`C1`', '—', 'internal')}\n`,
+    };
+    const r = makeTmpRepo({ files, gitignore: 'node_modules\n' });
+    repo = r;
+    const doc = loadLadder(r.root);
+    const pC1 = doc.phases[0]!;
+    // 1-hop reverse importer `src/sim/b.ts` is covered by UP1-mutants.json!
+    const warnings = lintMutationRegression(pC1, doc.phases, r.root);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('UP1');
+    expect(lintMutationRegression({ ...pC1, mutationRegressionExplicitNone: true }, doc.phases, r.root)).toEqual([]);
+    expect(computePromotedOnDone(pC1, doc.phases)).toEqual(['C2']);
+
+    const appendix = extractCodeFitAppendix(pC1, doc.phases, r.root);
+    expect(appendix).toContain('## Auto-Extracted Code-Fit & Blast-Radius Context');
+    expect(appendix).toContain('`src/sim/b.ts` [uncited]');
+    expect(appendix).toContain('Downstream phases promoted to `READY` by `done C1`: `C2`');
+    expect(appendix).toContain('0 touched regression mutants');
+    expect(Buffer.byteLength(appendix, 'utf8')).toBeLessThanOrEqual(16_000);
+
+    const exp = ladder(r, 'export-slice', 'C1', '--no-clip');
+    expect(exp.status, exp.stderr).toBe(0);
+    expect(exp.stderr).toContain('⚠');
+    expect(exp.stderr).toContain('UP1');
+    const diskFull = readFileSync(join(r.root, sliceRelPath('C1')), 'utf8');
+    const diskCold = readFileSync(join(r.root, coldSliceRelPath('C1')), 'utf8');
+    expect(diskFull).toContain('- **Release Hygiene (stage-c):** 5 finding(s) (SPDX, PII, CLA)');
+    expect(diskFull).toContain('## Auto-Extracted Code-Fit & Blast-Radius Context');
+    expect(diskCold).not.toContain('Code-fit pass');
+    expect(diskCold).not.toContain('### Design Rationale');
+    expect(diskCold).toContain('## Auto-Extracted Code-Fit & Blast-Radius Context');
+  }, 60_000);
 });
