@@ -95,7 +95,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **48** | **`UX-0`** | `DONE` | UI/UX Spec Design Review & Phone Layout Contract | `PARITY-1`, `TOOLS-4`, `PHYS-3` | `UX-1`, `7A` | Gemini Helium | `Normal` | `XHigh` |
 | **49** | **`UX-1`** | `DONE` | Desktop UI Polish, `LessonStep.shortLabel`, `bandProfile`/`overlay` Fixes & `--audit-layout` | `PARITY-1`, `UI-1`, `6A-R`, `HOTFIX-2`, `UX-0`, `PHYS-3` | `UX-3`, `7A`, `PHYS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **50** | **`UX-3`** | `DONE` | Mobile Layout & Touch Targets (Visual Review) | `UX-1`, `7A`, `UX-2` | `SCI-1`, `UX-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **51** | **`UX-4`** | `READY` | Read-Only Fallback Explorer, Pathways & Accessibility | `SEC-1`, `SCI-1`, `UX-2`, `UX-3` | `6E`, `DOCS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **51** | **`UX-4`** | `READY` | Read-Only Fallback Explorer, Pathways & Accessibility | `SEC-1`, `SCI-1`, `UX-2`, `UX-3` | `6E`, `DOCS-4` | Gemini Helium | `Normal` | `XHigh` |
 | **52** | **`HOTFIX-3`** | `DONE` | GPU State Preservation Across Lesson Cell Patches | `PARITY-1`, `GPU-ONLY-7` | `7A`, `REL-0` | Gemini Argon | `Normal` | `High` |
 | **53** | **`PERF-1`** | `DONE` | Test Suite Speed & `DEBT-12` Closeout | `PARITY-1`, `GPU-ONLY-7`, `PHYS-3` | `7A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **54** | **`CI-2`** | `DONE` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | DeepSeek 4.1 Flash | `Normal` | `Max` |

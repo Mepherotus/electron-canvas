@@ -1,0 +1,68 @@
+{
+  "mutants": [
+    {
+      "id": "UX4-M1",
+      "targetFile": "src/ui/fallbackExplorer.ts",
+      "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+      "archetype": "cumulative-step-patches",
+      "originalSnippet": "    for (let s = 0; s <= activeStepIndex; s++) {",
+      "mutatedSnippet": "    for (let s = activeStepIndex; s <= activeStepIndex; s++) {"
+    },
+    {
+      "id": "UX4-M2",
+      "targetFile": "src/ui/fallbackExplorer.ts",
+      "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+      "archetype": "fallback-callout-sanitization",
+      "originalSnippet": "      bodyEl.innerHTML = sanitizeInlineHtml(callout.bodyHtml);",
+      "mutatedSnippet": "      bodyEl.innerHTML = callout.bodyHtml;"
+    },
+    {
+      "id": "UX4-M3",
+      "targetFile": "src/ui/fallbackExplorer.ts",
+      "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+      "archetype": "y-up-canvas-projection",
+      "originalSnippet": "    const screenY = padY + (viewY1 - (j + 1)) * scale;",
+      "mutatedSnippet": "    const screenY = padY + (j - viewY0) * scale;"
+    },
+    {
+      "id": "UX4-M4",
+      "targetFile": "src/ui/fallbackExplorer.ts",
+      "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+      "archetype": "pathway-optgroup-grouping",
+      "originalSnippet": "  return EXPERIMENT_PATHWAY_BY_ID[presetId] ?? FALLBACK_PATHWAY_LABEL;",
+      "mutatedSnippet": "  return FALLBACK_PATHWAY_LABEL;"
+    },
+    {
+      "id": "UX4-M5",
+      "targetFile": "src/ui/app.ts",
+      "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+      "archetype": "entry-banner-storage-isolation",
+      "originalSnippet": "      target.setItem(ENTRY_BANNER_DISMISSED_KEY, '1');",
+      "mutatedSnippet": "      target.setItem(STORAGE_KEY, '1');"
+    },
+    {
+      "id": "UX4-M6",
+      "targetFile": "src/ui/camera.ts",
+      "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+      "archetype": "reduced-motion-instant-snap",
+      "originalSnippet": "    if (durationMs <= 0 || reducedMotion || this.reducedMotion) {",
+      "mutatedSnippet": "    if (durationMs <= 0) {"
+    },
+    {
+      "id": "UX4-M7",
+      "targetFile": "src/ui/app.ts",
+      "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+      "archetype": "aria-live-step-announcement",
+      "originalSnippet": "  el.textContent = normalized;",
+      "mutatedSnippet": "  el.textContent = '';"
+    },
+    {
+      "id": "UX4-M8",
+      "targetFile": "src/ui/modals.ts",
+      "targetTest": "tests/ui/ux4-fallback-a11y.test.ts",
+      "archetype": "fallback-readiness-dataset-and-mount",
+      "originalSnippet": "  mountFallbackExplorer(targetDoc);",
+      "mutatedSnippet": "  hideBootLoadingOverlay(targetDoc);"
+    }
+  ]
+}
