@@ -1145,3 +1145,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** N/A.
 - **Proposed fix:** None further (`0` open friction entries across `docs/logs/{GOLDFISH,WORKER,ELEPHANT}-LOG.md`).
 - **Status:** closed
+
+### 2026-12-30 | 6E, DOCS-4, 8.1, 8.1B | none | spec
+- **Agent:** elephant · Antigravity / Gemini 4 Neon (High)
+- **Task:** Ladder-only persistence pass (`V1`–`V5` Dawn solver-audit calibrations) updating `6E` (`0`-ULP batched warmup/FIFO RTX headroom, `'sandbox-editor'` `runFallbackAudit` pin, `docs/EDUCATOR-GUIDE.md` 2D/scaled-PIC physics briefing, closed `DOCS-3` block-YAML template rule) and `DOCS-4` (Step-1-anchored 5-point Yee Gauss vs. 9-point `phi` stencil-separation oracle, `70x40` vs. `140x80` `f5-inductor` Mur + 4-Yee-cell `Bz`-sponge truncation benchmark, dimensionless 2D / scaled-`c` / `0.22`-site collar / ROUP bath reference table), splitting `v3.0` `8.1` (`L11` JFET + `L09` NPN BJT + zero-WGSL `(padMeta flags & 2u) == 0u` active-reservoir Ohmic control routing) -> scaffolded `8.1B` (`L14` bistable flip-flop + `L15` RC astable multivibrator + Stage 0 `|dV_out / dV_in| > 1.5` gate-charge closure and `d >= 3..4` MIM pre-breakdown layout), and registering `DEBT-23` (`8.1`) and `DEBT-24` (`8.1B`) in `docs/KNOWN-INCONSISTENCIES.md` §3.
+- **Friction:** None — `scaffold 8.1B`, `debt add DEBT-23`, `debt add DEBT-24`, and `npm run roadmap` updated the `67`-phase DAG and §3 ledger cleanly with `0` edits to `src/`, `tests/`, `scripts/`, `lessons/`, `CLA.md`, or `.agents/`.
+- **Impact:** None (`0` code/test/lesson diffs; `0` phase status transitions or agent dispatches).
+- **Workaround:** None.
+- **Suspected cause:** N/A.
+- **Proposed fix:** Adopted solver-audit calibrations and `8.1` -> `8.1B` split directly in `docs/ladder/phases/{6E,DOCS-4,8.1,8.1B}.md`, `docs/ladder/INDEX.md`, `docs/KNOWN-INCONSISTENCIES.md`, `docs/ROADMAP.md`, and `README.md`.
+- **Status:** adopted → `docs/ladder/phases/{6E,DOCS-4,8.1,8.1B}.md`, `docs/ladder/INDEX.md`, `docs/KNOWN-INCONSISTENCIES.md`, `docs/ROADMAP.md`, `README.md`

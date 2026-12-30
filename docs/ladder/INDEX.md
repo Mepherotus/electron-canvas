@@ -29,7 +29,7 @@ Phase blocks hold phase-specific content only; do not restate those files here.
 | v2.0 | Shipped 2026-12-24 | `PHYS-1A`–`PHYS-3` spine, `6A-R`, `6B`, `6D`, `UX-1`, `CI-2`, `REL-0`, `7A` |
 | v2.1 | Shipped 2026-12-28 | `PHYS-4` (DONE), `SEC-1` (DONE), `PERF-2` (DONE), `PHYS-5` (DONE), `6C` (DONE), `UX-2` (DONE), `UX-3` (DONE) |
 | v2.2 | TBD | `SCI-1`, `UX-4`, `6E`, `DOCS-4` |
-| v3.0 | TBD | `8.1` (BJT, JFET, Flip-Flop, Astable) |
+| v3.0 | TBD | `8.1` (JFET `L11`, NPN BJT `L09`) → `8.1B` (Bistable Flip-Flop `L14`, Astable Multivibrator `L15`) |
 
 The DAG allows many orders. This one is approved; follow it unless the owner changes it. Run the steps in order, and run the phases inside a step one at a time unless the step says **In parallel**. Parallel phases must not edit the same files. A `mutation:*` stage needs the working tree to itself (`.mutation-lock.json` pauses graph hooks and the runner requires a clean `src/` while serving mutant bytes in memory via Vite's `load()` overlay). Use `npm run ladder ready` to confirm a phase is unblocked before starting it.
 
@@ -39,7 +39,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
    **In parallel** with step 1, because they share no `src/` physics files with it (never overlap a `mutation:*` run): `TOOLS-4`, `CI-2`, and `DOCS-2`.
 2. **`6A-R` → `6B` → `6.0` → `6D`**, **`UX-0` → `UX-1`**, and **`PERF-1`**: after `PHYS-3` is `DONE`, so every curriculum storyboard, UI review and suite-speed move runs once on the final physics. `6C` (`L10` MOSFET) unblocks once both `6B` and `PHYS-3` are `DONE`.
 3. **`REL-0` → `7A`**: v2.0 public release (`REL-0` is `READY`; `TOOLS-3` is `BLOCKED (7A)`).
-4. **`v2.1` post-release spine (`PHYS-4 (DONE) -> SEC-1 (DONE) -> PERF-2 (DONE) -> PHYS-5 (DONE) -> 6C (DONE) -> UX-2 (DONE) -> UX-3 (DONE)`)**, followed by **`v2.2` (`SCI-1 (DONE) -> UX-4 (DONE) -> 6E -> DOCS-4`)** and **`8.1` (`v3.0`)**: sequential zero-conflict execution across shared `src/ui/`, `index.html`, `lessons/`, and `README.md` files. **`TOOLS-8`** (`DONE`, strictly DAG-independent of `TOOLS-3`), **`DOCS-3`** (decision closure), and the in-tree internal harness branch **`TOOLS-3` → `TOOLS-3B`** (feeding `DOCS-4`'s public links to `docs/ELEPHANT-LADDER-ARCHITECTURE.md`) are disjoint from `src/**` and `lessons/**` (never overlap a `mutation:*` run).
+4. **`v2.1` post-release spine (`PHYS-4 (DONE) -> SEC-1 (DONE) -> PERF-2 (DONE) -> PHYS-5 (DONE) -> 6C (DONE) -> UX-2 (DONE) -> UX-3 (DONE)`)**, followed by **`v2.2` (`SCI-1 (DONE) -> UX-4 (DONE) -> 6E -> DOCS-4`)** and **`v3.0` (`8.1 -> 8.1B`)**: sequential zero-conflict execution across shared `src/ui/`, `index.html`, `lessons/`, and `README.md` files. **`TOOLS-8`** (`DONE`, strictly DAG-independent of `TOOLS-3`), **`DOCS-3`** (decision closure), and the in-tree internal harness branch **`TOOLS-3` → `TOOLS-3B`** (feeding `DOCS-4`'s public links to `docs/ELEPHANT-LADDER-ARCHITECTURE.md`) are disjoint from `src/**` and `lessons/**` (never overlap a `mutation:*` run).
 
 ## Master Execution Matrix
 
@@ -107,10 +107,11 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **60** | **`7A`** | `DONE` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-3`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1`, `REL-0`, `PHYS-0D`, `TOOLS-6` | `Release v2.0`, `DOCS-3`, `8.1`, `UX-2`, `UX-3`, `TOOLS-3`, `PHYS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **61** | **`6E`** | `READY` | Stepless Storyboards (f3, f6), 6-Beat Cycle & Educator Kit | `SEC-1`, `SCI-1`, `UX-4` | `DOCS-4`, `8.1` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **62** | **`DOCS-4`** | `BLOCKED` | Reproducible Benchmarks, Public README & FLA-2.0 Guide | `SCI-1`, `UX-2`, `UX-4`, `6E`, `TOOLS-3B` | None (post-release) | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **63** | **`8.1`** | `BLOCKED` | Major Update: BJT, JFET, Flip-Flop & Astable Lessons | `6C`, `7A`, `PHYS-4`, `6E`, `PHYS-5` | None (post-release) | Gemini Argon | `Normal` | `High` |
-| **64** | **`DOCS-3`** | `DONE` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.6 | `Normal` | `High` |
-| **65** | **`TOOLS-8`** | `DONE` | Pluggable Graph Provider Gate, Graphify Auto-Refresh Guard & Claude Cache Hygiene | `TOOLS-7` | None (post-release) | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **66** | **`TOOLS-3B`** | `BLOCKED` | Public Elephant-Ladder Architecture Reference & Neutral Starter Kit | `TOOLS-3` | `DOCS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **63** | **`8.1`** | `BLOCKED` | Discrete Junction Transistors & Multi-Terminal Control Routing (JFET L11 & NPN BJT L09) | `6C`, `7A`, `PHYS-4`, `6E`, `PHYS-5` | `8.1B` | Gemini Argon | `Normal` | `High` |
+| **64** | **`8.1B`** | `BLOCKED` | Cross-Coupled Multi-Stage Circuits: Bistable Flip-Flop (L14) & Astable Multivibrator (L15) | `8.1` | None (post-release) | Gemini Argon | `Normal` | `High` |
+| **65** | **`DOCS-3`** | `DONE` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.6 | `Normal` | `High` |
+| **66** | **`TOOLS-8`** | `DONE` | Pluggable Graph Provider Gate, Graphify Auto-Refresh Guard & Claude Cache Hygiene | `TOOLS-7` | None (post-release) | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **67** | **`TOOLS-3B`** | `BLOCKED` | Public Elephant-Ladder Architecture Reference & Neutral Starter Kit | `TOOLS-3` | `DOCS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)
 
