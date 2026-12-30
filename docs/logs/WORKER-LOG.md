@@ -1067,3 +1067,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** N/A.
 - **Proposed fix:** None.
 - **Status:** rejected: no friction reported (drift audit of UX-3)
+
+### 2026-12-30 | SCI-1 | none | other
+- **Agent:** worker · Antigravity
+- **Task:** Execute Phase SCI-1 (7 scientific transparency and lesson-copy calibrations, typed `PIC_SCALING_ROWS`/`MODEL_BOUNDARY_SUMMARY` exports, DOM-safe phone-ready `#dialog-why-world`, `#dialog-world-settings` sync, closed 7-file stale comment sweep, and full verification/CDP closeout).
+- **Friction:** None; every gate passed on the first run (`export:lessons`, `graph:docs --check`, `headers:audit`, `wgsl-check`, `typecheck`, `npm test` 67/67 files / 1341 tests, `test:gpu:ci` 21/21 / 156, `bash scripts/test-gpu.sh` 34/34 / 260, `lessons` key-diff OK, 25-spec snippet baseline 0 regressions across 273 mutants, 20/20 `mutation:verify` specs OK, `cdp-visual-check.mjs --audit-layout` 5 viewports / 0 errors, `/tmp/ec-sci1-why-world-cdp.mjs` 5 viewports ok with 48x48 px phone touch targets, `build` and `build:pages --check`). Note: `src/ui/app.ts:3566-3580` replacement and `#dialog-why-world[open]` specificity override on phone (`width: calc(100vw - 16px)`) worked cleanly without touching `index.html:1827-1844`.
+- **Impact:** None.
+- **Workaround:** None.
+- **Suspected cause:** N/A.
+- **Proposed fix:** None.
+- **Status:** open

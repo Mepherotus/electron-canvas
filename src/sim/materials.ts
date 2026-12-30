@@ -39,7 +39,7 @@ export interface Material {
   bondSlots: number;
   bondStiffness: number;
   freeingEnergy: number;
-  /** Energy threshold required to liberate a bound electron into the conduction band (`0` for metals, `0.8` for semiconductors, `5.0` for insulators). */
+  /** Energy threshold required to liberate a bound electron into the conduction band (`0` for metals, `2.70` for semiconductors, `22.0` for insulators). */
   bindingEnergy: number;
   energyOffset: number;
 }

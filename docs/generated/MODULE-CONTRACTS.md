@@ -230,7 +230,7 @@ Defines simulation world physical parameters, default constants, and the triple 
 
 ## Module `src/ui/app.ts`
 
-Coordinates the browser application shell, dual-engine animation loop, pointer/touch gestures, progressive disclosure, and oscilloscope rendering.
+Coordinates the browser application shell, WebGPU simulation animation loop, pointer/touch gestures, progressive disclosure, and oscilloscope rendering.
 - **Scope:** Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, `showToastMessage`, `syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `syncVoltageSliderBounds`, `applyVoltageSliderInput`, `clampSessionVoltageToEffectiveRange`, `syncGuidedDesktopChrome`, `syncDockTabControls`, `syncPredictionPlacement`, `markAppReady`, `stripGpuHoverPlaceholder`, `syncGridBadges`, `shouldPollHover`, `formatSaveJsonToast`, `formatAcFrequencyLabel`, `evaluateShareLink`, `formatShareLinkToast`, `renderScopeLegend`, `MOBILE_BREAKPOINT_PX`, `TABLET_MAX_PX`, `ResponsiveTier`, `MobileSheetTab`, `resolveResponsiveTier`, `clampCanvasDevicePixelRatio`, `syncMobileTabBar`, `toggleMobileSheet`, `toggleMobileOverflowMenu`, `syncMobileStepBar`, `syncMobileGuideSheet`, `applyMobileDefaultScopeCollapse`, `toggleTabletDrawer`, `MAX_IN_FLIGHT_GPU_FRAMES`, `SCOPE_LEGEND_SYNC_INTERVAL_MS`, `FramePacer`, `createFramePacer`, `ElectrodeGpuUploadInput`, `ElectrodeGpuUploadTracker`, `createElectrodeGpuUploadTracker`, `renderPredictionOptions`, `renderPredictionExplanation`, `createGpuRecoveryController`, `GPU_RECOVERY_BANNER_ID`, `renderGpuRecoveryBanner`, `hideGpuRecoveryBanner`, and `mountApp` DOM controller bindings.
 - **Anti-scope:** Must never perform GPU-to-CPU staging buffer readbacks (`readSnapshot`) inside the `requestAnimationFrame` loop; must never import the Node-only `webgpu` npm package; must never allow probe handle touch radii below 24 CSS pixels (`48x48` px target).
 
@@ -240,7 +240,7 @@ Coordinates the browser application shell, dual-engine animation loop, pointer/t
 - WHEN `refreshGpuElectrodes` or the animation frame loop pushes GPU electrode state, THE ui/app module SHALL call `updatePumpContacts` when `hasActiveAcElectrode(session.state.pump.electrodes)` differs from `gpuEngine.state.params.hasAcElectrode` as well as when the pin flag or active terminals change.
 - WHEN a user paints material strokes on the canvas that change scene materials (excluding live Switch and PSU electrode taps, and when `session.allowBrushes().length > 0`), THE ui/app module SHALL pause the simulation (`running = false`), mark `dirtyScene = true`, and rebuild the engines upon the next Run or Reset; strokes that produce no material change SHALL NOT pause the simulation.
 - WHILE the user drags or hovers over probe handles on `#sim-canvas`, THE ui/app module SHALL enforce a hit-test radius of `24 / Math.max(1, camera.pixelsPerSite())` world sites (`>= 48x48` CSS px).
-- WHEN `rebuildEngines` rebuilds CPU and WebGPU simulation engines, THE ui/app module SHALL reset probe ring buffers (`probeRings.clear()`) and reset simulation time (`simTime = 0`) after awaiting any active `pendingLessonPreparation`.
+- WHEN `rebuildEngines` rebuilds the solver-free SimState and WebGPUEngine, THE ui/app module SHALL reset probe ring buffers (`probeRings.clear()`) and reset simulation time (`simTime = 0`) after awaiting any active `pendingLessonPreparation`.
 - WHEN Teacher Unlock is activated, THE ui/app module SHALL open `#teacher-drawer` on the `steps` tab by default while keeping `#material-editor-drawer` collapsed (`aria-expanded="false"` on `#btn-edit-material`, `hidden = true` on `#material-editor-drawer`) until `#btn-edit-material` or the `material` tab is explicitly activated.
 - WHEN scalar material sliders (`#mat-binding-energy`, `#mat-bond-stiffness`, `#mat-energy-offset`) are adjusted, THE ui/app module SHALL apply live reset-free updates via `session.updateMaterialParameters` and `gpuEngine.updateMaterialTable()` without invoking `rebuildEngines`.
 - WHEN the active scene contains zero `MaterialCode.Switch` cells, THE ui/app module SHALL disable `#btn-switch` (`disabled = true`, `title = "No Switch tiles in this circuit"`).
@@ -409,11 +409,12 @@ DOM injection, event wiring, and telemetry synchronization for the Teacher Mater
 ## Module `src/ui/modals.ts`
 
 Dialog handlers, form bindings, and live numerical stability telemetry for World Settings, Lesson Authoring, and WebGPU diagnostics.
-- **Scope:** Owns `populateWorldSettingsModal`, `updateWorldSettingsLiveStatus`, `applyWorldSettingsModal`, `resetWorldSettingsModal`, `closeWorldSettingsModal`, `populateAuthoringModal`, `applyAuthoringModal`, `closeAuthoringModal`, `hideBootLoadingOverlay`, `renderWebGpuDiagnostic`, `GPU_RECOVERY_BANNER_ID`, `renderGpuRecoveryBanner`, and `hideGpuRecoveryBanner`.
+- **Scope:** Owns `populateWhyWorldDialog`, `populateWorldSettingsModal`, `updateWorldSettingsLiveStatus`, `applyWorldSettingsModal`, `resetWorldSettingsModal`, `closeWorldSettingsModal`, `populateAuthoringModal`, `applyAuthoringModal`, `closeAuthoringModal`, `hideBootLoadingOverlay`, `renderWebGpuDiagnostic`, `GPU_RECOVERY_BANNER_ID`, `renderGpuRecoveryBanner`, and `hideGpuRecoveryBanner`.
 - **Anti-scope:** Must never mutate physics state without stability validation (`checkStability`); must never bypass modal accessibility contracts (`aria-expanded`, `.showModal()`).
 
 **Invariants:**
 
+- WHEN `populateWhyWorldDialog` populates `#dialog-why-world`, THE modals module SHALL clear existing children on `#liberties-list`, `#pic-scaling-body`, and `#model-boundary-lists` before appending via `createElement` and `textContent` (`0` `innerHTML` writes), skipping any `null` container safely.
 - WHEN applying world settings, THE modals module SHALL reject numerical stability violations (`!report.ok`) before mutating `session.world`.
 - WHEN `dx` changes in world settings, THE modals module SHALL trigger engine rebuilding rather than in-place uniform synchronization.
 - WHEN `populateWorldSettingsModal` binds `#setting-dx` (`HTMLSelectElement`), THE modals module SHALL include `<option value="0.125">` iff `session.world.dx === 0.125`.
@@ -610,6 +611,8 @@ Centralized English didactic copy, UI labels, layer descriptions, brush tooltips
 
 - `UI_STRINGS` constant dictionary containing all user-facing labels, layer descriptions, brush descriptions, probe descriptions, tooltip entries (`UI_STRINGS.tooltips`), and "Under the Hood" simulation disclosures (`UI_STRINGS.liberties`).
 - `WORLD_SETTINGS_DESCRIPTIONS` dictionary containing structured educational descriptions, effect summaries, and numerical stability bounds for all physical constants.
+- `PIC_SCALING_ROWS` (`PicScalingRow[]`) normalized 2D PIC parameter scaling table matching canonical `DEFAULT_WORLD` defaults.
+- `MODEL_BOUNDARY_SUMMARY` (`ModelBoundarySummary`, `ModelBoundaryItem`) separating directly integrated physical laws from effective 2D mesoscopic closures.
 
 **Anti-scope:**
 
@@ -618,8 +621,10 @@ Centralized English didactic copy, UI labels, layer descriptions, brush tooltips
 
 **Invariants:**
 
-- THE strings module SHALL expose all user-facing UI copy and tooltip definitions as pure, immutable static constants.
-- THE strings module SHALL document deliberate 2D PIC physical approximations (such as slowed speed of light and scaled carrier densities) transparently inside `UI_STRINGS.liberties`.
+- THE strings module SHALL expose all user-facing UI copy, tooltip definitions, `PIC_SCALING_ROWS`, and `MODEL_BOUNDARY_SUMMARY` as pure, immutable static constants.
+- THE strings module SHALL document deliberate 2D PIC physical approximations (such as slowed speed of light and scaled carrier densities) transparently inside `UI_STRINGS.liberties` and `MODEL_BOUNDARY_SUMMARY`, using normalized 2D PIC units (`sites / t_sim`, `sites / Yee cell`, `t_sim`) rather than misleading SI units.
+- THE strings module SHALL keep `PIC_SCALING_ROWS` (`13` rows) aligned with canonical `DEFAULT_WORLD` defaults and `coreRepulsion.stability.safeRange` (`0.2 – 6.0`) covering `DEFAULT_WORLD.coreRepulsion`.
+- THE strings module SHALL keep student-facing copy free of internal phase IDs, ADR numbers, and internal code/shader identifiers.
 - WHEN a UI control defines a `data-tooltip` attribute key THE strings module SHALL provide a corresponding `{ title, body }` entry in `UI_STRINGS.tooltips`, and the `slider-temp` tooltip SHALL describe lattice thermal vibrations (covalent-bond breaking in semiconductors, classical thermal speed in metals) and the dynamic Debye stability-floor minimum.
 - **See:** [docs/adr/0015-stationary-hover-tooltips-for-didactic-clarity.md](../adr/0015-stationary-hover-tooltips-for-didactic-clarity.md)
 

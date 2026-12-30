@@ -840,7 +840,7 @@ describe('Paint Guard, Conditional Pause & Scope Reset', () => {
   it('scope/simTime reset: calling rebuildEngines clears probe rings and resets simulation time to 0', () => {
     // 1. Verify module invariant in src/ui/app.ts header
     expect(appTs).toMatch(
-      /WHEN `rebuildEngines` rebuilds CPU and WebGPU simulation engines, THE ui\/app module SHALL reset probe ring buffers \(`probeRings\.clear\(\)`\) and reset simulation time \(`simTime = 0`\)/,
+      /WHEN `rebuildEngines` rebuilds the solver-free SimState and WebGPUEngine, THE ui\/app module SHALL reset probe ring buffers \(`probeRings\.clear\(\)`\) and reset simulation time \(`simTime = 0`\)/,
     );
 
     // 2. Verify rebuildEngines implementation resets probe rings and simTime

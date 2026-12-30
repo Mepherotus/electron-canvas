@@ -653,9 +653,9 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
   {
     id: 'f1-materials-first-principles',
     title: '0. Conductors, Insulators, Semiconductors & Semimetals',
-    subtitle: 'How covalent bond slots and binding energy alone govern electrical conduction',
+    subtitle: 'How covalent bond slots, binding energy, lattice scattering, carrier density, and temperature co-govern electrical conduction',
     guidance:
-      'Compare how the same 2D crystal lattice behaves when only two microscopic parameters change: covalent bond slots (bondSlots) and binding energy (E_b = E_C − E_V). In a Metal (bondSlots = 0, E_b = 0), unbound conduction electrons roam freely. In an Insulator (bondSlots = 1, E_b = 4.50 eV), electrons are locked in stiff covalent springs across a wide energy gap. In a Semimetal (E_b = 0.04 eV), conduction and valence bands nearly touch so mobile electrons and holes coexist at the simulated temperature T = 0.25 eV. Because the simulation compresses energies onto a coarse scale, the thermal ratio E_b / k_B T is tiny here (0.04 / 0.25 ≈ 0.16) at the same T = 0.25 eV where a Semiconductor (E_b = 1.10 eV) remains nearly frozen out (E_b / k_B T ≈ 4.4).',
+      'At fixed temperature and lattice geometry, compare how two microscopic bond parameters — covalent bond slots (bondSlots) and binding energy (E_b = E_C − E_V) — govern conduction alongside lattice scattering, carrier density, and temperature. In a Metal (bondSlots = 0, E_b = 0), unbound conduction electrons roam freely. In an Insulator (bondSlots = 1, E_b = 4.50 eV), electrons are locked in deep smooth Gaussian covalent orbital wells across a wide energy gap. In a Semimetal (E_b = 0.04 eV), conduction and valence bands nearly touch so mobile electrons and holes coexist at the simulated temperature T = 0.25 eV. Because the simulation compresses energies onto a coarse scale, the thermal ratio E_b / k_B T is tiny here (0.04 / 0.25 ≈ 0.16) at the same T = 0.25 eV where a Semiconductor (E_b = 1.10 eV) remains nearly frozen out (E_b / k_B T ≈ 4.4).',
     prediction: {
       prompt:
         'What distinguishes a semimetal (E_b → 0 with covalent bond slots) from both a wide-gap insulator and an ordinary-gap semiconductor at the same temperature?',
@@ -762,7 +762,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
             id: 'c2-insulator',
             title: '2. Inside an Insulator (Wide Bandgap)',
             bodyHtml:
-              'Morphing the bar to an <b>Insulator</b> (<code>bondSlots = 1, E<sub>b</sub> = 4.50 eV</code>) locks electrons into stiff covalent springs across a wide <b>4.50 eV</b> energy gap, blocking steady current (<b>I ≈ 0.00 A</b>).',
+              'Morphing the bar to an <b>Insulator</b> (<code>bondSlots = 1, E<sub>b</sub> = 4.50 eV</code>) locks electrons into deep smooth Gaussian covalent orbital wells across a wide <b>4.50 eV</b> energy gap, blocking steady current (<b>I ≈ 0.00 A</b>).',
             targetCell: { x: 35, y: 26 },
           },
         ],
@@ -908,7 +908,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
             id: 'c1-thermal',
             title: '1. Thermal Motion vs. Net Current (0 V)',
             bodyHtml:
-              'At <b>0 V</b>, conduction electrons zip around at high random thermal speed (<code>v<sub>th</sub></code>), but leftward and rightward motions cancel so net current is <b>I = 0.00 A</b>.',
+              'At <b>0 V</b>, conduction electrons zip around at high random thermal speed (<code>v<sub>th</sub></code>). Short time windows show random zero-bias Johnson–Nyquist thermal fluctuations, while leftward and rightward motions cancel so the long-time average net current approaches zero (<b>⟨I⟩ → 0</b>).',
             targetCell: { x: 35, y: 23 },
           },
         ],
@@ -965,7 +965,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
             id: 'c3-drift',
             title: '3. Slow Electron Drift Inside a Fast Field',
             bodyHtml:
-              'While electromagnetic energy (<b>Poynting S = E × B</b>) races through the field at speed <code>c</code>, <b>E</b> arrows show fields in gaps, insulators, semiconductors, and surrounding space while <b>J</b> streamlines and free electrons show the wire response: smooth drift from <b>left (−) to right (+)</b> at a much slower drift speed <code>v<sub>d</sub></code>.',
+              'While electromagnetic energy (<b>Poynting S = (E × B) / μ₀</b>) races through the field at speed <code>c</code>, <b>E</b> arrows show fields in gaps, insulators, semiconductors, and surrounding space while <b>J</b> streamlines and free electrons show the wire response: smooth drift from <b>left (−) to right (+)</b> at a much slower drift speed <code>v<sub>d</sub></code>.',
             targetCell: { x: 35, y: 23 },
           },
         ],
@@ -1180,7 +1180,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '3. Energy Travels Through the Field (Poynting Flow)',
     subtitle: 'Energy flows through the surrounding electromagnetic field into the conductor',
     guidance:
-      'Follow the glowing Poynting flux arrows (S = E × B) between the battery and the top resistor. Electromagnetic energy flows outward from the battery through the empty space between the leads—guided by the surface charges and magnetic field—and dives radially inward through the wire walls where lattice scattering converts it into thermal vibration.',
+      'Follow the glowing Poynting flux arrows (S = (E × B) / μ₀, with 1 / μ₀ = ε₀ c²) between the battery and the top resistor. Electromagnetic energy flows outward from the battery through the exterior electromagnetic fields in the empty space between the leads—guided by surface charges and the magnetic field—and enters radially inward across the conductor surfaces to supply interior J · E Joule dissipation where lattice scattering converts it into thermal vibration.',
     prediction: {
       prompt: 'Where does electrical energy travel from the battery to the resistive wire?',
       options: [
@@ -1226,7 +1226,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '4. Capacitor & Dielectric Polarization',
     subtitle: 'Charge separation on parallel plates and dielectric bound charge shift',
     guidance:
-      'Watch conduction electrons surge onto the left negative plate while leaving uncompensated positive nuclei on the right positive plate, building a strong horizontal electric field across the gap. Inside the insulating dielectric slab, bound electrons stretch on their harmonic springs toward the positive plate. Use the Eraser or Insulator brushes to remove or restore the dielectric and compare the stored plate charge and gap voltage (V_cap).',
+      'Watch conduction electrons surge onto the left negative plate while leaving uncompensated positive nuclei on the right positive plate, building a strong horizontal electric field across the gap. Inside the insulating dielectric slab, bound electrons displace toward the positive plate in the small-displacement linear limit (|d| ≪ √(2 E_b / k), acting like harmonic springs) of smooth saturating Gaussian valence-bond orbital wells (bulk zero-field permittivity ε_r(0) = 1 + q² / (ε₀ k) = 1.741). Use the Eraser or Insulator brushes to remove or restore the dielectric and compare the stored plate charge and gap voltage (V_cap).',
     prediction: {
       prompt:
         'What happens to the stored charge on the plates when an insulating dielectric slab is placed in the gap?',
@@ -1629,7 +1629,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '7. Intrinsic Silicon & Temperature (Thermistor)',
     subtitle: 'Thermal energy breaks valence bonds to generate electron-hole carrier pairs',
     guidance:
-      'At low temperature, pure intrinsic Silicon has all four valence electrons per atom locked inside covalent bond springs, leaving almost no free carriers to conduct current. Slide the temperature up to heat the Silicon bar: watch thermal lattice vibrations stretch and snap covalent bonds, releasing mobile conduction electrons and leaving behind empty bond vacancies (holes) that dramatically boost current (I_silicon).',
+      'In this reduced 1-active-shell 2D model (1 active-shell valence electron per atom standing in for Silicon’s four bonding valence electrons), cold pure intrinsic Silicon keeps its active-shell valence electrons locked inside deep smooth Gaussian orbital wells, leaving almost no free carriers to conduct current. Slide the temperature up to heat the Silicon bar: watch thermal lattice vibrations supply enough energy to liberate electrons from these orbital wells, releasing mobile conduction electrons and leaving behind empty bond vacancies (holes) that dramatically boost current (I_silicon).',
     prediction: {
       prompt:
         'When semiconductor silicon is heated, how does its electrical conductivity behave compared to a metal?',
@@ -1694,7 +1694,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
             id: 'c1-cold-si',
             title: '1. Cold Silicon: Few Free Carriers (T = 0.25 eV)',
             bodyHtml:
-              'At <b>T = 0.25 eV</b> (the Debye stability floor on the simulation’s compressed energy scale, <code>E<sub>b</sub> / k<sub>B</sub>T = 10.8</code> at <code>E<sub>b</sub> = 2.70 eV</code>), almost all valence electrons remain locked in covalent bond springs, leaving virtually no free carriers and a tiny <b>I<sub>silicon</sub></b>.',
+              'At <b>T = 0.25 eV</b> (the Debye stability floor on the simulation’s compressed energy scale, <code>E<sub>b</sub> / k<sub>B</sub>T = 10.8</code> at <code>E<sub>b</sub> = 2.70 eV</code>), almost all active-shell valence electrons remain locked in smooth Gaussian orbital wells, leaving virtually no free carriers and a tiny <b>I<sub>silicon</sub></b>.',
             targetCell: { x: 35, y: 26 },
           },
         ],
@@ -1791,7 +1791,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
     title: '8. N-Type vs. P-Type Doping (Majority Carriers)',
     subtitle: 'Donor impurities contribute mobile electrons; acceptor impurities create mobile bond vacancies (holes)',
     guidance:
-      'Both parallel silicon bars begin as pure intrinsic Silicon on Step 1. On Step 2 the top bar is surgically doped to N-type with 18 5-valence Donor atoms (stride-2 on 3 even rows) that release abundant free conduction electrons, while the bottom bar remains intrinsic. On Step 3 the bottom bar is doped to P-type with 24 3-valence Acceptor atoms (stride-2 on 4 even rows) that create unfilled covalent bond slots (holes) alongside the 18-Donor top bar—the two bars intentionally carry different dopant site counts (18 Donors vs 24 Acceptors). Watch how free electrons drift directly through the N-bar (I_n), whereas in the P-bar (I_p) bound valence electrons hop from bond to bond into adjacent vacancies—making the empty holes migrate in the opposite direction!',
+      'Both parallel silicon bars begin as pure intrinsic Silicon on Step 1. On Step 2 the top bar is surgically doped to N-type with 18 active-shell Donor dopant ions (stride-2 on 3 even rows; reduced 1-active-shell stand-ins for pentavalent Group-V atoms, each supplying 1 bound plus 1 donated free electron) that release abundant free conduction electrons, while the bottom bar remains intrinsic. On Step 3 the bottom bar is doped to P-type with 24 active-shell Acceptor dopant ions (stride-2 on 4 even rows; reduced 1-active-shell stand-ins for trivalent Group-III atoms, each leaving an unfilled orbital slot that captures a neighbor Silicon valence electron to form a mobile hole) alongside the 18-Donor top bar—the two bars intentionally carry different dopant site counts (18 Donors vs 24 Acceptors). Watch how free electrons drift directly through the N-bar (I_n), whereas in the P-bar (I_p) bound valence electrons hop from orbital slot to orbital slot into adjacent vacancies—making the empty holes propagate in the opposite direction!',
     prediction: {
       prompt:
         'In the bottom P-type semiconductor bar, positive "holes" carry electric current. How does current flow through the crystal without positive nuclei moving?',
@@ -1802,7 +1802,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
       ],
       correctIndex: 0,
       explanation:
-        'A hole is not a separate positive particle—it is an empty covalent bond slot in the crystal lattice. Under an electric field, a neighboring bound valence electron hops into the vacant slot, filling it and leaving a new vacancy behind at its previous bond site. As electrons step leftward from bond to bond, the vacancy propagates rightward just like a positive charge carrier.',
+        'In solid-state physics, a hole is a collective quasiparticle describing the absence of a valence electron in a nearly filled band; in this 2D model it is represented directly as an empty on-site covalent valence orbital slot in the crystal lattice. Under the +6 V bias from the right (+ Contact) to the left (− Contact), a neighboring bound valence electron steps rightward into the vacant slot, filling it and leaving a new vacancy behind at its previous site. As valence electrons step rightward from slot to slot toward the positive contact, the empty slot (hole) propagates leftward toward the negative contact just like a positive charge carrier.',
     },
     buildScene: () => buildF7bScene(1, 6.0),
     worldOverrides: { ...CANONICAL_LESSON_WORLD },
@@ -1916,7 +1916,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
             id: 'c2-ntype',
             title: '2. N-Type Doping: Donor Ions (+) & Majority Electrons',
             bodyHtml:
-              'Substituting <b>18</b> 5-valence <b>Donor</b> atoms into the top bar releases mobile free electrons and drives a large <b>I<sub>n</sub></b> surge, while the undoped bottom Silicon bar remains insulating.',
+              'Substituting <b>18</b> Group-V <b>Donor</b> ions (modeled with 1 bound + 1 donated free electron each in our reduced 1-active-shell lattice) into the top bar releases mobile free electrons and drives a large <b>I<sub>n</sub></b> surge, while the undoped bottom Silicon bar remains insulating.',
             targetCell: { x: 35, y: 30 },
           },
         ],
@@ -1956,7 +1956,7 @@ export const STAGE1_EXPERIMENTS: readonly ExperimentPreset[] = [
             id: 'c3-ptype',
             title: '3. P-Type Doping: Acceptor Ions (-) & Majority Holes',
             bodyHtml:
-              'Substituting <b>24</b> 3-valence <b>Acceptor</b> atoms into the bottom bar creates mobile covalent-bond vacancies (holes) carrying <b>I<sub>p</sub></b> alongside the <b>18</b>-Donor N-bar (<b>I<sub>n</sub></b>).',
+              'Substituting <b>24</b> Group-III <b>Acceptor</b> ions (modeled as empty active-shell orbital slots capturing a neighbor electron) into the bottom bar creates mobile covalent-bond vacancies (holes) carrying <b>I<sub>p</sub></b> alongside the <b>18</b>-Donor N-bar (<b>I<sub>n</sub></b>).',
             targetCell: { x: 35, y: 19 },
           },
         ],

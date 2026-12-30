@@ -5,7 +5,7 @@
     {
       "id": "f1-materials-first-principles",
       "title": "0. Conductors, Insulators, Semiconductors & Semimetals",
-      "subtitle": "How covalent bond slots and binding energy alone govern electrical conduction",
+      "subtitle": "How covalent bond slots, binding energy, lattice scattering, carrier density, and temperature co-govern electrical conduction",
       "file": "f1-materials-first-principles.json",
       "hasPrediction": true,
       "probesCount": 2

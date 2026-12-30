@@ -1,7 +1,7 @@
 ## Phase `UX-4`: Read-Only Fallback Explorer, Pathways & Accessibility
 
 * **Phase ID:** `UX-4`
-* **Status:** BLOCKED (SEC-1, SCI-1, UX-2, UX-3)
+* **Status:** READY
 * **Release:** v2.2
 * **Roadmap:** Read-only WebGPU fallback explorer, progressive lesson pathways, and accessibility polish
 * **Depends On (Upstream):** `SEC-1`, `SCI-1`, `UX-2`, `UX-3`

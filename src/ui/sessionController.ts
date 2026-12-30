@@ -397,7 +397,7 @@ export interface ElectrodeConfigUIFeedback {
 }
 
 /**
- * Applies a partial configuration patch to an electrode, synchronizes CPU/GPU potential,
+ * Applies a partial configuration patch to an electrode, synchronizes GPU electrode drive state,
  * recalculates effective PSU voltage across terminals, updates UI controls, and saves state.
  */
 export function applyElectrodeConfigPatch(
@@ -3038,12 +3038,12 @@ export class SimulationController {
   }
 
   /**
-   * Pushes the CPU-evaluated electrode drive to the GPU without touching the
-   * GPU's live interior potential: `setSource` (clears the pinned flag) →
-   * `uploadPhi(phi, true)` (electrode pin targets only, re-arms the flag) →
-   * optional `updatePumpContacts` (packs the active pinned terminals and the
-   * pump topology). The GPU applies the pins in `snapshotPhi` after
-   * `phiPrev = phi`, so the voltage increment is coupled into E.
+   * Pushes the host-evaluated electrode drive targets to the GPU without touching
+   * the GPU's live read-only diagnostic potential: `setSource` (clears the
+   * pinned flag) → `uploadPhi(phi, true)` (writes `electrodeState[0..16)`
+   * Dirichlet targets only, re-arms the flag) → optional `updatePumpContacts`
+   * (packs active contact pads and terminal metadata for the continuous
+   * Thevenin boundary closure).
    */
   private pushGpuElectrodeState(updateContacts: boolean): void {
     if (!this.gpuEngine) return;
@@ -3059,9 +3059,10 @@ export class SimulationController {
   }
 
   /**
-   * Re-evaluates electrode voltages at the current CPU clock (pinning only the
-   * electrode nodes of the CPU grid) and pushes them to the GPU, repacking
-   * the pump terminals when the active low/high electrodes changed.
+   * Re-evaluates electrode drive targets at the current simulation clock
+   * (updating only electrode target values in the host `SimState` mirror) and
+   * pushes them to the GPU, repacking contact pads when active low/high
+   * electrodes or AC status changed.
    */
   private refreshGpuElectrodes(): void {
     const wasPinned = this.gpuEngine?.state.params.usePinnedPhi === 1;
@@ -3109,7 +3110,7 @@ export class SimulationController {
     this.session.setSwitchOpen(open);
     setSwitchOpen(this.state, open);
     this.gpuEngine?.setSwitchOpen(open);
-    // Switch state changes contact boundary edges and lead reachability.
+    // Switch state changes contact boundary edges and active terminal masks.
     this.pushGpuElectrodeState(true);
   }
 
@@ -3124,9 +3125,9 @@ export class SimulationController {
 
   private advanceGpuFrame(): void {
     if (!this.gpuEngine) return;
-    // CPU rho is frozen while the GPU steps, so the CPU only evaluates the
-    // electrode drive (DC ramp / AC / gate / polarity) at the frame's first
-    // sub-step time; the GPU keeps its own interior phi.
+    // The host SimState holds no particle/field solver; it evaluates only the
+    // electrode drive targets (DC ramp / AC / gate / polarity) at the frame's
+    // first sub-step time while the GPU advances all fields and particles.
     this.refreshGpuElectrodes();
     this.gpuEngine.step(this.session.stepsPerFrame);
 

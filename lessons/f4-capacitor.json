@@ -34,7 +34,7 @@
       "y1": 22
     }
   ],
-  "guidance": "Watch conduction electrons surge onto the left negative plate while leaving uncompensated positive nuclei on the right positive plate, building a strong horizontal electric field across the gap. Inside the insulating dielectric slab, bound electrons stretch on their harmonic springs toward the positive plate. Use the Eraser or Insulator brushes to remove or restore the dielectric and compare the stored plate charge and gap voltage (V_cap).",
+  "guidance": "Watch conduction electrons surge onto the left negative plate while leaving uncompensated positive nuclei on the right positive plate, building a strong horizontal electric field across the gap. Inside the insulating dielectric slab, bound electrons displace toward the positive plate in the small-displacement linear limit (|d| ≪ √(2 E_b / k), acting like harmonic springs) of smooth saturating Gaussian valence-bond orbital wells (bulk zero-field permittivity ε_r(0) = 1 + q² / (ε₀ k) = 1.741). Use the Eraser or Insulator brushes to remove or restore the dielectric and compare the stored plate charge and gap voltage (V_cap).",
   "prediction": {
     "prompt": "What happens to the stored charge on the plates when an insulating dielectric slab is placed in the gap?",
     "options": [

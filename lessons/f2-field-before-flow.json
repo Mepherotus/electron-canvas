@@ -92,7 +92,7 @@
         {
           "id": "c1-thermal",
           "title": "1. Thermal Motion vs. Net Current (0 V)",
-          "bodyHtml": "At <b>0 V</b>, conduction electrons zip around at high random thermal speed (<code>v<sub>th</sub></code>), but leftward and rightward motions cancel so net current is <b>I = 0.00 A</b>.",
+          "bodyHtml": "At <b>0 V</b>, conduction electrons zip around at high random thermal speed (<code>v<sub>th</sub></code>). Short time windows show random zero-bias Johnson–Nyquist thermal fluctuations, while leftward and rightward motions cancel so the long-time average net current approaches zero (<b>⟨I⟩ → 0</b>).",
           "targetCell": {
             "x": 35,
             "y": 23
@@ -182,7 +182,7 @@
         {
           "id": "c3-drift",
           "title": "3. Slow Electron Drift Inside a Fast Field",
-          "bodyHtml": "While electromagnetic energy (<b>Poynting S = E × B</b>) races through the field at speed <code>c</code>, <b>E</b> arrows show fields in gaps, insulators, semiconductors, and surrounding space while <b>J</b> streamlines and free electrons show the wire response: smooth drift from <b>left (−) to right (+)</b> at a much slower drift speed <code>v<sub>d</sub></code>.",
+          "bodyHtml": "While electromagnetic energy (<b>Poynting S = (E × B) / μ₀</b>) races through the field at speed <code>c</code>, <b>E</b> arrows show fields in gaps, insulators, semiconductors, and surrounding space while <b>J</b> streamlines and free electrons show the wire response: smooth drift from <b>left (−) to right (+)</b> at a much slower drift speed <code>v<sub>d</sub></code>.",
           "targetCell": {
             "x": 35,
             "y": 23

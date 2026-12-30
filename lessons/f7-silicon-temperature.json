@@ -43,7 +43,7 @@
       "ry": 3
     }
   ],
-  "guidance": "At low temperature, pure intrinsic Silicon has all four valence electrons per atom locked inside covalent bond springs, leaving almost no free carriers to conduct current. Slide the temperature up to heat the Silicon bar: watch thermal lattice vibrations stretch and snap covalent bonds, releasing mobile conduction electrons and leaving behind empty bond vacancies (holes) that dramatically boost current (I_silicon).",
+  "guidance": "In this reduced 1-active-shell 2D model (1 active-shell valence electron per atom standing in for Silicon’s four bonding valence electrons), cold pure intrinsic Silicon keeps its active-shell valence electrons locked inside deep smooth Gaussian orbital wells, leaving almost no free carriers to conduct current. Slide the temperature up to heat the Silicon bar: watch thermal lattice vibrations supply enough energy to liberate electrons from these orbital wells, releasing mobile conduction electrons and leaving behind empty bond vacancies (holes) that dramatically boost current (I_silicon).",
   "prediction": {
     "prompt": "When semiconductor silicon is heated, how does its electrical conductivity behave compared to a metal?",
     "options": [
@@ -120,7 +120,7 @@
         {
           "id": "c1-cold-si",
           "title": "1. Cold Silicon: Few Free Carriers (T = 0.25 eV)",
-          "bodyHtml": "At <b>T = 0.25 eV</b> (the Debye stability floor on the simulation’s compressed energy scale, <code>E<sub>b</sub> / k<sub>B</sub>T = 10.8</code> at <code>E<sub>b</sub> = 2.70 eV</code>), almost all valence electrons remain locked in covalent bond springs, leaving virtually no free carriers and a tiny <b>I<sub>silicon</sub></b>.",
+          "bodyHtml": "At <b>T = 0.25 eV</b> (the Debye stability floor on the simulation’s compressed energy scale, <code>E<sub>b</sub> / k<sub>B</sub>T = 10.8</code> at <code>E<sub>b</sub> = 2.70 eV</code>), almost all active-shell valence electrons remain locked in smooth Gaussian orbital wells, leaving virtually no free carriers and a tiny <b>I<sub>silicon</sub></b>.",
           "targetCell": {
             "x": 35,
             "y": 26

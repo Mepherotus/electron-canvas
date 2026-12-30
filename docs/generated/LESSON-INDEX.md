@@ -23,7 +23,7 @@ Every shipped preset and storyboard step as the app applies it: scene, world ove
 
 ## Lesson `f1-materials-first-principles` — 0. Conductors, Insulators, Semiconductors & Semimetals
 
-- Subtitle: How covalent bond slots and binding energy alone govern electrical conduction
+- Subtitle: How covalent bond slots, binding energy, lattice scattering, carrier density, and temperature co-govern electrical conduction
 - Scene: 70×40, preset source 6 V (on), field boundary `absorbing`, switch closed
 - Materials: Metal 210, Contact 56, ContactMinus 56
 - World overrides: `c=5`, `epsilon0=1`, `latticeScattering=displacementOnly`, `coreRepulsion=0.45`, `coreRadius=0.5`, `heatExchangeRate=0.1`

@@ -1,7 +1,7 @@
 ## Phase `SCI-1`: Scientific Transparency, Lesson Language & Comment Sweep
 
 * **Phase ID:** `SCI-1`
-* **Status:** READY
+* **Status:** DONE
 * **Release:** v2.2
 * **Roadmap:** Scientific language calibration, PIC scaling table, and model-boundary transparency
 * **Depends On (Upstream):** `6C`, `UX-3`
@@ -119,3 +119,4 @@
   * **[Handoff Note]:** UX-3 DONE: 3-tier responsive layout landed with 0 physics/lesson diffs; #dialog-why-world is opened from #mobile-overflow-menu (#mobile-menu-why-world) on phones (<=768px) and keeps 48px touch targets on #agpl-source-notice and modal controls.
   * **[Handoff Note]:** Code-fit pass 2026-12-30: re-anchored all 7 copy calibrations & stale comment targets at HEAD d153b5c; Checkpoint SCI-1-1 verified L10 f9-mosfet-transistor (experiments.ts:2162-2375) clean; aligned 1-active-shell tooltips to live DEFAULT_MATERIALS (Si 1/1, Donor 2/1, Acceptor 0/1, Insulator 1/1); caught tests/ui/app.test.ts:843 header-regex pin, index.html:3255 coreRepulsion Safe range, and index.html:1827 AGPL first-match touch-CSS guard; verified 25/25 mutant specs (273 total, 53 in touched files, 0 overlaps) and Mutation Regression: none gate; quota agy window5h/heliumWindow5h 100%, claude weekly 100%, deepseek_api pending replenishment check.
   * **[Handoff Note]:** Goldfish resolved: FIX G1-1, G1-2, G1-3, G1-4, G1-5, G1-6, G1-7, G1-8, G1-9, G1-10, G2-1, G2-2, G2-3, G2-4, G2-5, G2-6, G2-7, G2-8, G3-1, G3-2, G3-3, G3-4, G3-5, G3-6, G3-7, G3-8, G3-9, G3-10, G3-11, G3-12, G3-13, G4-1, G4-2, G4-3, G4-4, G4-5, G5-1, G5-2, G5-3, G5-4, G5-5, G5-6
+  * **[Handoff Note]:** SCI-1 complete at BASE_HEAD 16c611c: 0 physics/runtime diffs (src/sim/ + src/webgpu/ comment-only; lessons JSON key-diff OK; G1-10 0 matches). Gates: export:lessons (14), graph:docs --check, headers:audit, wgsl-check, typecheck, npm test 67/67 (1341/1341), test:gpu:ci 21/21 (156/156) & test-gpu.sh 34/34 (260/260) at loadavg 4.94 2.51 1.05, 25-spec snippet baseline 0 regressions across 273 mutants, 20/20 mutation:verify OK, build + build:pages --check ok. Visual/CDP (Intel 9222, 8124): cdp-visual-check --audit-layout --label sci1-after PASS (5 viewports, 0 errors); /tmp/ec-sci1-why-world-cdp.mjs ok (5 viewports, 6 liberties, 13 scaling rows, 4+9 boundary items, doc/body overflow 0, 390x844 close/AGPL/support >= 48px tall & >= 55.47px wide); screenshots visually inspected.

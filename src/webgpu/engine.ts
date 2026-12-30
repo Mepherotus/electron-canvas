@@ -396,11 +396,11 @@ export class WebGPUEngine {
    * Uploads a host potential and enables pinned-electrode mode.
    *
    * @param electrodesOnly When `false` (default; cold start and tests),
-   *   overwrites the live `phi`, `phiPrev` and electrode pin targets. When
-   *   `true` (per-frame UI path), only the electrode pin targets (`pinPhi`) are
-   *   written; the GPU's live interior `phi` is preserved and the pins are
-   *   applied in `snapshotPhi` after `phiPrev = phi`, so `couplePhiToE` couples
-   *   exactly the electrode voltage increment.
+   *   overwrites the live read-only diagnostic `phi` and electrode Dirichlet
+   *   targets. When `true` (per-frame UI path), only the electrode Dirichlet
+   *   targets in `electrodeState[0..16)` are updated for the continuous
+   *   Thevenin boundary closure while the GPU's live diagnostic `phi` stays
+   *   untouched.
    */
   uploadPhi(phi: ArrayLike<number>, electrodesOnly = false): void {
     if (electrodesOnly) {

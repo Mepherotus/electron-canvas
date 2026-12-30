@@ -385,8 +385,8 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 - `pos: vec2<f32>, // offset 0, size 8`
 - `vel: vec2<f32>, // offset 8, size 8`
 - `oldPos: vec2<f32>, // offset 16, size 8 (position before this step's push)`
-- `bound: u32, // offset 24, size 4 (0: free, 1: bound)`
-- `slot: i32, // offset 28, size 4 (-1 when free) -> total stride: 32 bytes`
+- `bound: u32, // offset 24, size 4 (0: free, 1: bound, 2: inactive pad reservoir)`
+- `slot: i32, // offset 28, size 4 (-1 when free or inactive) -> total stride: 32 bytes`
 
 ### Struct `Nucleus` (in `WGSL_STRUCTS`)
 
@@ -403,8 +403,8 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 ### Struct `Spot` (in `WGSL_STRUCTS`)
 
 - `a: i32, // offset 0, size 4 (nucleus A)`
-- `b: i32, // offset 4, size 4 (nucleus B, -1 dangling)`
-- `dir: u32, // offset 8, size 4 (0:+x, 1:+y, 2:-x, 3:-y)`
+- `b: i32, // offset 4, size 4 (nucleus B, -1 on-site / dangling)`
+- `dir: u32, // offset 8, size 4 (0:+x, 1:+y, 2:-x, 3:-y, 4: on-site host orbital)`
 - `capacity: u32, // offset 12, size 4`
 - `stiffness: f32, // offset 16, size 4`
 - `freeingEnergy: f32, // offset 20, size 4`
@@ -413,12 +413,12 @@ Neither CodeGraph nor Graphify parses WGSL inside TypeScript template literals, 
 
 ### Struct `StepState` (in `WGSL_STRUCTS`)
 
-- `step: u32, // offset 0, size 4 (completed steps, CPU Engine.stepCount)`
-- `transfers: u32, // offset 4, size 4 (pump transfers so far)`
-- `lastTransferStep: i32, // offset 8, size 4 (initial -999)`
-- `hasSmoothed: u32, // offset 12, size 4`
-- `smoothedVoltage: f32, // offset 16, size 4`
-- `lastVMeas: f32, // offset 20, size 4 (last pump voltage measurement)`
+- `step: u32, // offset 0, size 4 (completed GPU steps)`
+- `transfers: u32, // offset 4, size 4 (pad-reservoir swap counter)`
+- `lastTransferStep: i32, // offset 8, size 4 (pad-reservoir / legacy 32-byte layout slot, initial -999)`
+- `hasSmoothed: u32, // offset 12, size 4 (legacy 32-byte layout slot)`
+- `smoothedVoltage: f32, // offset 16, size 4 (legacy 32-byte layout slot)`
+- `lastVMeas: f32, // offset 20, size 4 (legacy 32-byte layout slot)`
 - `_pad0: u32, // offset 24, size 4`
 - `_pad1: u32, // offset 28, size 4 -> total stride: 32 bytes`
 

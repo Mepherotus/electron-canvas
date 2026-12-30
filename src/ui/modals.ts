@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/modals.ts — Dialog handlers, form bindings, and live numerical stability telemetry for World Settings, Lesson Authoring, and WebGPU diagnostics.
- * @scope Owns `populateWorldSettingsModal`, `updateWorldSettingsLiveStatus`, `applyWorldSettingsModal`, `resetWorldSettingsModal`, `closeWorldSettingsModal`, `populateAuthoringModal`, `applyAuthoringModal`, `closeAuthoringModal`, `hideBootLoadingOverlay`, `renderWebGpuDiagnostic`, `GPU_RECOVERY_BANNER_ID`, `renderGpuRecoveryBanner`, and `hideGpuRecoveryBanner`.
+ * @scope Owns `populateWhyWorldDialog`, `populateWorldSettingsModal`, `updateWorldSettingsLiveStatus`, `applyWorldSettingsModal`, `resetWorldSettingsModal`, `closeWorldSettingsModal`, `populateAuthoringModal`, `applyAuthoringModal`, `closeAuthoringModal`, `hideBootLoadingOverlay`, `renderWebGpuDiagnostic`, `GPU_RECOVERY_BANNER_ID`, `renderGpuRecoveryBanner`, and `hideGpuRecoveryBanner`.
  * @anti-scope Must never mutate physics state without stability validation (`checkStability`); must never bypass modal accessibility contracts (`aria-expanded`, `.showModal()`).
  * @invariants
+ * - WHEN `populateWhyWorldDialog` populates `#dialog-why-world`, THE modals module SHALL clear existing children on `#liberties-list`, `#pic-scaling-body`, and `#model-boundary-lists` before appending via `createElement` and `textContent` (`0` `innerHTML` writes), skipping any `null` container safely.
  * - WHEN applying world settings, THE modals module SHALL reject numerical stability violations (`!report.ok`) before mutating `session.world`.
  * - WHEN `dx` changes in world settings, THE modals module SHALL trigger engine rebuilding rather than in-place uniform synchronization.
  * - WHEN `populateWorldSettingsModal` binds `#setting-dx` (`HTMLSelectElement`), THE modals module SHALL include `<option value="0.125">` iff `session.world.dx === 0.125`.
@@ -29,7 +30,7 @@ import type {
   PredictionQuestion,
   ExperimentUIProfile,
 } from './experiments.js';
-import { UI_STRINGS } from './strings.js';
+import { MODEL_BOUNDARY_SUMMARY, PIC_SCALING_ROWS, UI_STRINGS } from './strings.js';
 import { MAX_LABEL_CHARS, MAX_TEXT_FIELD_CHARS } from './share.js';
 
 export interface WorldSettingsAppLike {
@@ -44,6 +45,153 @@ export interface AuthoringAppLike {
   session: SimulationSession;
   closeAuthoringModal: (doc?: Document | { getElementById(id: string): HTMLElement | null } | null) => void;
   applyUIProfile: (profile?: ExperimentUIProfile, doc?: Document | { getElementById(id: string): HTMLElement | null } | null) => void;
+}
+
+type WhyWorldElementLike = {
+  className?: string;
+  textContent?: string | null;
+  firstChild?: unknown;
+  setAttribute?: (name: string, value: string) => void;
+  appendChild?: (child: unknown) => unknown;
+  removeChild?: (child: unknown) => unknown;
+  replaceChildren?: () => void;
+};
+
+type WhyWorldDocumentLike = {
+  getElementById(id: string): unknown;
+  createElement?(tag: string): unknown;
+};
+
+function clearElementChildren(el: WhyWorldElementLike): void {
+  if (typeof el.replaceChildren === 'function') {
+    el.replaceChildren();
+    return;
+  }
+  while (el.firstChild && typeof el.removeChild === 'function') {
+    el.removeChild(el.firstChild);
+  }
+}
+
+/**
+ * Populates `#dialog-why-world` sections (`#liberties-list`, `#pic-scaling-body`,
+ * and `#model-boundary-lists`) idempotently using strictly DOM element creation
+ * and `textContent` (`0` `innerHTML` writes).
+ */
+export function populateWhyWorldDialog(
+  doc?: Document | WhyWorldDocumentLike | null,
+): void {
+  const targetDoc =
+    (doc as WhyWorldDocumentLike | null | undefined) ??
+    ((typeof document !== 'undefined' ? document : null) as Document | null);
+  if (!targetDoc || typeof targetDoc.createElement !== 'function') return;
+
+  const createEl = (tag: string): WhyWorldElementLike =>
+    targetDoc.createElement!(tag) as WhyWorldElementLike;
+
+  const libertiesList = targetDoc.getElementById('liberties-list') as WhyWorldElementLike | null;
+  if (libertiesList && typeof libertiesList.appendChild === 'function') {
+    clearElementChildren(libertiesList);
+    for (const liberty of UI_STRINGS.liberties) {
+      const card = createEl('div');
+      card.className = 'liberty-card';
+
+      const heading = createEl('h4');
+      heading.textContent = liberty.title;
+
+      const summary = createEl('p');
+      summary.className = 'liberty-summary';
+      const summaryStrong = createEl('strong');
+      summaryStrong.textContent = liberty.summary;
+      summary.appendChild?.(summaryStrong);
+
+      const detail = createEl('p');
+      detail.className = 'liberty-detail';
+      detail.textContent = liberty.detail;
+
+      card.appendChild?.(heading);
+      card.appendChild?.(summary);
+      card.appendChild?.(detail);
+      libertiesList.appendChild(card);
+    }
+  }
+
+  const scalingBody = targetDoc.getElementById('pic-scaling-body') as WhyWorldElementLike | null;
+  if (scalingBody && typeof scalingBody.appendChild === 'function') {
+    clearElementChildren(scalingBody);
+    for (const row of PIC_SCALING_ROWS) {
+      const tr = createEl('tr');
+
+      const paramCell = createEl('td');
+      const symbolEl = createEl('code');
+      symbolEl.className = 'pic-param-symbol';
+      symbolEl.textContent = row.symbol;
+      const labelEl = createEl('span');
+      labelEl.className = 'pic-param-label';
+      labelEl.textContent = ` ${row.label}`;
+      paramCell.appendChild?.(symbolEl);
+      paramCell.appendChild?.(labelEl);
+
+      const valueCell = createEl('td');
+      valueCell.className = 'pic-param-value';
+      valueCell.textContent = row.displayValue;
+
+      const unitCell = createEl('td');
+      unitCell.className = 'pic-param-unit';
+      unitCell.textContent = row.unit;
+
+      const noteCell = createEl('td');
+      noteCell.className = 'pic-param-note';
+      noteCell.textContent = row.note;
+
+      tr.appendChild?.(paramCell);
+      tr.appendChild?.(valueCell);
+      tr.appendChild?.(unitCell);
+      tr.appendChild?.(noteCell);
+      scalingBody.appendChild(tr);
+    }
+  }
+
+  const boundaryLists = targetDoc.getElementById('model-boundary-lists') as WhyWorldElementLike | null;
+  if (boundaryLists && typeof boundaryLists.appendChild === 'function') {
+    clearElementChildren(boundaryLists);
+    const groups = [
+      {
+        id: 'directly-integrated',
+        heading: 'Directly Integrated Laws',
+        items: MODEL_BOUNDARY_SUMMARY.directlyIntegrated,
+      },
+      {
+        id: 'mesoscopic-closures',
+        heading: 'Effective 2D Mesoscopic Closures',
+        items: MODEL_BOUNDARY_SUMMARY.mesoscopicClosures,
+      },
+    ];
+    for (const group of groups) {
+      const groupEl = createEl('div');
+      groupEl.className = 'model-boundary-group';
+      groupEl.setAttribute?.('data-boundary-group', group.id);
+
+      const heading = createEl('h4');
+      heading.textContent = group.heading;
+
+      const list = createEl('ul');
+      list.className = 'model-boundary-list';
+      for (const item of group.items) {
+        const li = createEl('li');
+        const titleEl = createEl('strong');
+        titleEl.textContent = item.title;
+        const detailEl = createEl('span');
+        detailEl.textContent = `: ${item.detail}`;
+        li.appendChild?.(titleEl);
+        li.appendChild?.(detailEl);
+        list.appendChild?.(li);
+      }
+
+      groupEl.appendChild?.(heading);
+      groupEl.appendChild?.(list);
+      boundaryLists.appendChild(groupEl);
+    }
+  }
 }
 
 export function populateWorldSettingsModal(

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * @module src/ui/app.ts — Coordinates the browser application shell, dual-engine animation loop, pointer/touch gestures, progressive disclosure, and oscilloscope rendering.
+ * @module src/ui/app.ts — Coordinates the browser application shell, WebGPU simulation animation loop, pointer/touch gestures, progressive disclosure, and oscilloscope rendering.
  * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, `showToastMessage`, `syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `syncVoltageSliderBounds`, `applyVoltageSliderInput`, `clampSessionVoltageToEffectiveRange`, `syncGuidedDesktopChrome`, `syncDockTabControls`, `syncPredictionPlacement`, `markAppReady`, `stripGpuHoverPlaceholder`, `syncGridBadges`, `shouldPollHover`, `formatSaveJsonToast`, `formatAcFrequencyLabel`, `evaluateShareLink`, `formatShareLinkToast`, `renderScopeLegend`, `MOBILE_BREAKPOINT_PX`, `TABLET_MAX_PX`, `ResponsiveTier`, `MobileSheetTab`, `resolveResponsiveTier`, `clampCanvasDevicePixelRatio`, `syncMobileTabBar`, `toggleMobileSheet`, `toggleMobileOverflowMenu`, `syncMobileStepBar`, `syncMobileGuideSheet`, `applyMobileDefaultScopeCollapse`, `toggleTabletDrawer`, `MAX_IN_FLIGHT_GPU_FRAMES`, `SCOPE_LEGEND_SYNC_INTERVAL_MS`, `FramePacer`, `createFramePacer`, `ElectrodeGpuUploadInput`, `ElectrodeGpuUploadTracker`, `createElectrodeGpuUploadTracker`, `renderPredictionOptions`, `renderPredictionExplanation`, `createGpuRecoveryController`, `GPU_RECOVERY_BANNER_ID`, `renderGpuRecoveryBanner`, `hideGpuRecoveryBanner`, and `mountApp` DOM controller bindings.
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks (`readSnapshot`) inside the `requestAnimationFrame` loop; must never import the Node-only `webgpu` npm package; must never allow probe handle touch radii below 24 CSS pixels (`48x48` px target).
  * @invariants
@@ -8,7 +8,7 @@
  * - WHEN `refreshGpuElectrodes` or the animation frame loop pushes GPU electrode state, THE ui/app module SHALL call `updatePumpContacts` when `hasActiveAcElectrode(session.state.pump.electrodes)` differs from `gpuEngine.state.params.hasAcElectrode` as well as when the pin flag or active terminals change.
  * - WHEN a user paints material strokes on the canvas that change scene materials (excluding live Switch and PSU electrode taps, and when `session.allowBrushes().length > 0`), THE ui/app module SHALL pause the simulation (`running = false`), mark `dirtyScene = true`, and rebuild the engines upon the next Run or Reset; strokes that produce no material change SHALL NOT pause the simulation.
  * - WHILE the user drags or hovers over probe handles on `#sim-canvas`, THE ui/app module SHALL enforce a hit-test radius of `24 / Math.max(1, camera.pixelsPerSite())` world sites (`>= 48x48` CSS px).
- * - WHEN `rebuildEngines` rebuilds CPU and WebGPU simulation engines, THE ui/app module SHALL reset probe ring buffers (`probeRings.clear()`) and reset simulation time (`simTime = 0`) after awaiting any active `pendingLessonPreparation`.
+ * - WHEN `rebuildEngines` rebuilds the solver-free SimState and WebGPUEngine, THE ui/app module SHALL reset probe ring buffers (`probeRings.clear()`) and reset simulation time (`simTime = 0`) after awaiting any active `pendingLessonPreparation`.
  * - WHEN Teacher Unlock is activated, THE ui/app module SHALL open `#teacher-drawer` on the `steps` tab by default while keeping `#material-editor-drawer` collapsed (`aria-expanded="false"` on `#btn-edit-material`, `hidden = true` on `#material-editor-drawer`) until `#btn-edit-material` or the `material` tab is explicitly activated.
  * - WHEN scalar material sliders (`#mat-binding-energy`, `#mat-bond-stiffness`, `#mat-energy-offset`) are adjusted, THE ui/app module SHALL apply live reset-free updates via `session.updateMaterialParameters` and `gpuEngine.updateMaterialTable()` without invoking `rebuildEngines`.
  * - WHEN the active scene contains zero `MaterialCode.Switch` cells, THE ui/app module SHALL disable `#btn-switch` (`disabled = true`, `title = "No Switch tiles in this circuit"`).
@@ -254,6 +254,7 @@ import {
   syncMaterialEditorUI,
 } from './materialEditor.js';
 import {
+  populateWhyWorldDialog,
   populateWorldSettingsModal,
   updateWorldSettingsLiveStatus,
   applyWorldSettingsModal,
@@ -1846,7 +1847,7 @@ export function createGpuRecoveryController(
 
 /**
  * Application controller managing browser DOM bindings, UI profile progressive disclosure,
- * and dual CPU/GPU simulation engine synchronization.
+ * and WebGPU simulation engine synchronization.
  */
 export class BrowserApp {
   session: SimulationSession;
@@ -3564,20 +3565,7 @@ export async function initApp(): Promise<void> {
   }
 
   // Render "Why this world different" modal content
-  const libertiesList = document.getElementById('liberties-list');
-  if (libertiesList) {
-    libertiesList.innerHTML = UI_STRINGS.liberties
-      .map(
-        (l) => `
-        <div class="liberty-card">
-          <h4>${l.title}</h4>
-          <p class="liberty-summary"><strong>${l.summary}</strong></p>
-          <p class="liberty-detail">${l.detail}</p>
-        </div>
-      `,
-      )
-      .join('');
-  }
+  populateWhyWorldDialog(document);
 
   // Populate experiment presets dropdown
   if (experimentSelect) {

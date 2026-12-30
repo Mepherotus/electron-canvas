@@ -33,17 +33,16 @@ import { Rng } from './rng.js';
 export interface BondTopology {
   spotCount: number;
   spotA: Int32Array;
-  spotB: Int32Array; /* −1 dangling */
-  spotDir: Uint8Array; /* 0:+x 1:+y 2:−x 3:−y relative to A */
+  spotB: Int32Array; /* −1 on-site / dangling */
+  spotDir: Uint8Array; /* 0:+x 1:+y 2:−x 3:−y relative to A; 4: on-site host orbital */
   spotCapacity: Uint8Array;
   spotStiffness: Float64Array;
   spotFreeingEnergy: Float64Array;
   slotOccupant: Int32Array; /* 2 per spot, −1 empty */
   spotsOfNucleus: Int32Array; /* 4 per nucleus, −1 none */
   /**
-   * Optional site -> nucleus index map (−1 none), populated by `populate` and
-   * lazily rebuilt by `applyCapture` when absent. Used to find the lattice
-   * partner that absorbs capture binding energy as a momentum-free pair kick.
+   * Optional site -> nucleus index map (−1 none), populated by `populate`.
+   * Used by setup and diagnostic tools to look up the lattice nucleus at a site.
    */
   nucleusOfSite?: Int32Array;
 }

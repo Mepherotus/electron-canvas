@@ -2,7 +2,7 @@
   "v": 1,
   "presetId": "f1-materials-first-principles",
   "title": "0. Conductors, Insulators, Semiconductors & Semimetals",
-  "subtitle": "How covalent bond slots and binding energy alone govern electrical conduction",
+  "subtitle": "How covalent bond slots, binding energy, lattice scattering, carrier density, and temperature co-govern electrical conduction",
   "scene": {
     "w": 70,
     "h": 40,
@@ -34,7 +34,7 @@
       "y1": 30
     }
   ],
-  "guidance": "Compare how the same 2D crystal lattice behaves when only two microscopic parameters change: covalent bond slots (bondSlots) and binding energy (E_b = E_C − E_V). In a Metal (bondSlots = 0, E_b = 0), unbound conduction electrons roam freely. In an Insulator (bondSlots = 1, E_b = 4.50 eV), electrons are locked in stiff covalent springs across a wide energy gap. In a Semimetal (E_b = 0.04 eV), conduction and valence bands nearly touch so mobile electrons and holes coexist at the simulated temperature T = 0.25 eV. Because the simulation compresses energies onto a coarse scale, the thermal ratio E_b / k_B T is tiny here (0.04 / 0.25 ≈ 0.16) at the same T = 0.25 eV where a Semiconductor (E_b = 1.10 eV) remains nearly frozen out (E_b / k_B T ≈ 4.4).",
+  "guidance": "At fixed temperature and lattice geometry, compare how two microscopic bond parameters — covalent bond slots (bondSlots) and binding energy (E_b = E_C − E_V) — govern conduction alongside lattice scattering, carrier density, and temperature. In a Metal (bondSlots = 0, E_b = 0), unbound conduction electrons roam freely. In an Insulator (bondSlots = 1, E_b = 4.50 eV), electrons are locked in deep smooth Gaussian covalent orbital wells across a wide energy gap. In a Semimetal (E_b = 0.04 eV), conduction and valence bands nearly touch so mobile electrons and holes coexist at the simulated temperature T = 0.25 eV. Because the simulation compresses energies onto a coarse scale, the thermal ratio E_b / k_B T is tiny here (0.04 / 0.25 ≈ 0.16) at the same T = 0.25 eV where a Semiconductor (E_b = 1.10 eV) remains nearly frozen out (E_b / k_B T ≈ 4.4).",
   "prediction": {
     "prompt": "What distinguishes a semimetal (E_b → 0 with covalent bond slots) from both a wide-gap insulator and an ordinary-gap semiconductor at the same temperature?",
     "options": [
@@ -185,7 +185,7 @@
         {
           "id": "c2-insulator",
           "title": "2. Inside an Insulator (Wide Bandgap)",
-          "bodyHtml": "Morphing the bar to an <b>Insulator</b> (<code>bondSlots = 1, E<sub>b</sub> = 4.50 eV</code>) locks electrons into stiff covalent springs across a wide <b>4.50 eV</b> energy gap, blocking steady current (<b>I ≈ 0.00 A</b>).",
+          "bodyHtml": "Morphing the bar to an <b>Insulator</b> (<code>bondSlots = 1, E<sub>b</sub> = 4.50 eV</code>) locks electrons into deep smooth Gaussian covalent orbital wells across a wide <b>4.50 eV</b> energy gap, blocking steady current (<b>I ≈ 0.00 A</b>).",
           "targetCell": {
             "x": 35,
             "y": 26

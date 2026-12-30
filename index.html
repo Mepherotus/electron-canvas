@@ -1468,6 +1468,128 @@
       line-height: 1.45;
     }
 
+    #dialog-why-world[open] {
+      display: flex;
+      flex-direction: column;
+      box-sizing: border-box;
+      max-width: 780px;
+      width: 92%;
+      max-height: min(90dvh, 90vh);
+      overflow: hidden;
+    }
+
+    #dialog-why-world .dialog-header {
+      flex: 0 0 auto;
+    }
+
+    #dialog-why-world .why-world-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding-right: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    #dialog-why-world .liberties-container {
+      max-height: none;
+      overflow-y: visible;
+      padding-right: 0;
+    }
+
+    .why-world-section h3 {
+      font-size: 1rem;
+      color: var(--accent-cyan);
+      margin-bottom: 4px;
+    }
+
+    .why-world-caption {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      line-height: 1.4;
+      margin-bottom: 8px;
+    }
+
+    .pic-table-scroll {
+      overflow-x: auto;
+      max-width: 100%;
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      background: var(--bg-card);
+    }
+
+    #pic-scaling-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.78rem;
+      line-height: 1.35;
+      min-width: 520px;
+    }
+
+    #pic-scaling-table th,
+    #pic-scaling-table td {
+      padding: 8px 10px;
+      text-align: left;
+      border-bottom: 1px solid var(--border-color);
+      vertical-align: top;
+    }
+
+    #pic-scaling-table thead th {
+      color: var(--accent-cyan);
+      font-weight: 600;
+      white-space: nowrap;
+      background: rgba(15, 23, 42, 0.6);
+    }
+
+    #pic-scaling-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    #pic-scaling-table .pic-param-symbol {
+      color: var(--accent-cyan);
+      font-weight: 600;
+    }
+
+    #pic-scaling-table .pic-param-value,
+    #pic-scaling-table .pic-param-unit {
+      white-space: nowrap;
+    }
+
+    .model-boundary-lists {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+
+    .model-boundary-group {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+
+    .model-boundary-group h4 {
+      font-size: 0.92rem;
+      color: var(--accent-cyan);
+      margin-bottom: 6px;
+    }
+
+    .model-boundary-list {
+      margin: 0;
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    .model-boundary-list strong {
+      color: var(--text-main);
+    }
+
     /* World Settings Dialog & Educational Cards */
     #dialog-world-settings {
       max-width: 720px;
@@ -2234,10 +2356,19 @@
         width: 24px;
         height: 24px;
       }
+      dialog .btn-close-dialog {
+        min-height: var(--touch-min);
+        min-width: var(--touch-min);
+      }
     }
 
     /* Phone Tier (<= 768px) */
     @media (max-width: 768px) {
+      #dialog-why-world[open] {
+        width: calc(100vw - 16px);
+        max-width: calc(100vw - 16px);
+        padding: 14px;
+      }
       #workspace-shell {
         display: flex;
         flex-direction: column;
@@ -3075,17 +3206,41 @@
         <h2>Why Is This World Different?</h2>
         <p style="font-size: 0.85rem; color: var(--text-muted);">The 6 plain-language physical liberties of our classroom simulation</p>
       </div>
-      <button class="btn-close-dialog btn-secondary">✕</button>
+      <button type="button" class="btn-close-dialog btn-secondary" aria-label="Close">✕</button>
     </div>
-    <div class="liberties-container" id="liberties-list"></div>
-    <div id="agpl-source-notice">
-      <p>Copyright © 2026 Electron Canvas Contributors</p>
-      <p><a id="agpl-license-link" href="https://github.com/Mepherotus/electron-canvas/blob/main/LICENSE">GNU AGPL-3.0-only</a> · Provided "AS IS" without warranty of any kind · <a id="agpl-source-link" href="https://github.com/Mepherotus/electron-canvas">Corresponding Source</a> · Build commit <code id="agpl-build-sha">dev</code></p>
+    <div class="why-world-body">
+      <div class="liberties-container" id="liberties-list"></div>
+      <section id="pic-scaling-section" class="why-world-section" aria-labelledby="pic-scaling-heading">
+        <h3 id="pic-scaling-heading">Normalized 2D PIC Scaling Table</h3>
+        <p class="why-world-caption">Canonical DEFAULT_WORLD defaults (some lessons, such as Wide vs. Narrow Wire, override select thermal/scattering constants).</p>
+        <div class="pic-table-scroll">
+          <table id="pic-scaling-table">
+            <thead>
+              <tr>
+                <th>Parameter</th>
+                <th>Value</th>
+                <th>Unit</th>
+                <th>Physical Role</th>
+              </tr>
+            </thead>
+            <tbody id="pic-scaling-body"></tbody>
+          </table>
+        </div>
+      </section>
+      <section id="model-boundary-section" class="why-world-section" aria-labelledby="model-boundary-heading">
+        <h3 id="model-boundary-heading">Model-Boundary Transparency Summary</h3>
+        <p class="why-world-caption">Separating directly integrated field-and-particle laws from effective 2D mesoscopic closures.</p>
+        <div id="model-boundary-lists" class="model-boundary-lists"></div>
+      </section>
+      <div id="agpl-source-notice">
+        <p>Copyright © 2026 Electron Canvas Contributors</p>
+        <p><a id="agpl-license-link" href="https://github.com/Mepherotus/electron-canvas/blob/main/LICENSE">GNU AGPL-3.0-only</a> · Provided "AS IS" without warranty of any kind · <a id="agpl-source-link" href="https://github.com/Mepherotus/electron-canvas">Corresponding Source</a> · Build commit <code id="agpl-build-sha">dev</code></p>
+      </div>
+      <section id="support-project-notice" class="modal-legal-note" aria-label="Support Electron Canvas">
+        <p><strong>Support Electron Canvas</strong> — Independent, ad-free, open-source educational physics. Help fund future modules and mobile support:</p>
+        <p><a id="support-bmc-link" href="https://buymeacoffee.com/mepherotus" target="_blank" rel="noopener noreferrer">Buy Me a Coffee</a> · <a id="support-patreon-link" href="https://www.patreon.com/c/PrzemyslawDrewnowski" target="_blank" rel="noopener noreferrer">Patreon</a></p>
+      </section>
     </div>
-    <section id="support-project-notice" class="modal-legal-note" aria-label="Support Electron Canvas">
-      <p><strong>Support Electron Canvas</strong> — Independent, ad-free, open-source educational physics. Help fund future modules and mobile support:</p>
-      <p><a id="support-bmc-link" href="https://buymeacoffee.com/mepherotus" target="_blank" rel="noopener noreferrer">Buy Me a Coffee</a> · <a id="support-patreon-link" href="https://www.patreon.com/c/PrzemyslawDrewnowski" target="_blank" rel="noopener noreferrer">Patreon</a></p>
-    </section>
   </dialog>
 
   <!-- World Settings Modal Dialog -->
@@ -3149,7 +3304,7 @@
             <button type="button" class="btn-reset-setting" data-setting="heatExchangeRate" title="Reset to default (0.1)" aria-label="Reset heatExchangeRate to default" style="min-width: 48px; min-height: 48px;">↺</button>
           </div>
         </div>
-        <p class="setting-description">Coupling coefficient of the Langevin thermostat transferring kinetic energy between the electron gas and the substrate lattice thermal reservoir.</p>
+        <p class="setting-description">Global carrier-and-lattice optical-phonon/Umklapp thermal bath coupling rate transferring kinetic energy between electrons, spring-tethered lattice nuclei, and the ambient surroundings alongside electron–lattice dipole scattering.</p>
         <div class="setting-effects">
           <div class="effect-item effect-increase"><span class="effect-cue">▲ Increase:</span> Accelerates thermal equilibration and Joule heat dissipation into the substrate lattice; strongly damps thermal carrier velocity excursions.</div>
           <div class="effect-item effect-decrease"><span class="effect-cue">▼ Decrease:</span> Slows thermalization; carriers retain thermal kinetic energy longer, creating localized thermal hotspots.</div>
@@ -3246,13 +3401,13 @@
             <button type="button" class="btn-reset-setting" data-setting="coreRepulsion" title="Reset to default (0.45)" aria-label="Reset coreRepulsion to default" style="min-width: 48px; min-height: 48px;">↺</button>
           </div>
         </div>
-        <p class="setting-description">Short-range soft-core repulsive barrier preventing conduction electrons from falling directly into fixed atomic nuclei and donor ions.</p>
+        <p class="setting-description">Amplitude of the short-range soft-core Gaussian nuclear potential whose thermal-displacement difference (default displacement-only mode) produces electron–lattice dipole scattering.</p>
         <div class="setting-effects">
           <div class="effect-item effect-increase"><span class="effect-cue">▲ Increase:</span> Stiffens the repulsive core; widens electron scattering angles off lattice nuclei and increases macroscopic electrical resistivity.</div>
           <div class="effect-item effect-decrease"><span class="effect-cue">▼ Decrease:</span> Softens the nuclear core; electrons penetrate closer to lattice ions, decreasing scattering cross-section and lowering resistivity.</div>
         </div>
         <div class="setting-stability">
-          <div class="stability-badge"><strong>Stability:</strong> <code>k_core · Δt² / (m_e · r_core) &lt; 1.0</code> &bull; Safe: 0.5 – 6.0</div>
+          <div class="stability-badge"><strong>Stability:</strong> <code>k_core · Δt² / (m_e · r_core) &lt; 1.0</code> &bull; Safe: 0.2 – 6.0</div>
           <p class="stability-warning">Excessive pinball scattering, spurious carrier acceleration, and breakdown of symplectic energy conservation.</p>
         </div>
       </article>

@@ -113,7 +113,7 @@ export function hasActiveAcElectrode(
 /**
  * Bit layout of the `SimParams._pad0` word (byte offset 136), a.k.a. the
  * regime/pin flag word. Regime bits are absolute, not overrides.
- * - bit 0: `usePinnedPhi` (electrode Dirichlet targets come from `pinPhi`).
+ * - bit 0: `usePinnedPhi` (electrode Dirichlet targets come from `electrodeState[0..16)`).
  * - bit 1: `dampedWall`.
  * - bit 2: `mirrorBoundaryCore`.
  * - bits 3..5: reserved `0`.

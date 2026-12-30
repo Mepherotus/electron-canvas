@@ -33,7 +33,7 @@
       "radius": 2
     }
   ],
-  "guidance": "Follow the glowing Poynting flux arrows (S = E × B) between the battery and the top resistor. Electromagnetic energy flows outward from the battery through the empty space between the leads—guided by the surface charges and magnetic field—and dives radially inward through the wire walls where lattice scattering converts it into thermal vibration.",
+  "guidance": "Follow the glowing Poynting flux arrows (S = (E × B) / μ₀, with 1 / μ₀ = ε₀ c²) between the battery and the top resistor. Electromagnetic energy flows outward from the battery through the exterior electromagnetic fields in the empty space between the leads—guided by surface charges and the magnetic field—and enters radially inward across the conductor surfaces to supply interior J · E Joule dissipation where lattice scattering converts it into thermal vibration.",
   "prediction": {
     "prompt": "Where does electrical energy travel from the battery to the resistive wire?",
     "options": [
