@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/camera.ts — Manages viewport pan/zoom state, screen-to-world coordinate transforms, safe-rect framing, WebGPU NDC matrices, and high-DPI render buffer clamping.
- * @scope Owns `CameraState`, `GridRect`, `ScreenRect`, `GridPointResult`, `MIN_ZOOM`, `MAX_ZOOM`, `computeSafeRect`, `fitZoomForRect`, `screenToGrid`, `gridToScreen`, `wheelZoomFactor`, `ViewportCamera` (`setViewport`, `fitToScene`, `fitToRect`, `visibleGridRect`, `zoomRel`, `animateToRect`, `stepAnimation`, `cancelAnimation`, `resizeViewport`, `screenToWorld`, `worldToScreen`, `screenToGrid`, `gridToScreen`, `worldToSite`, `panByScreenDelta`, `zoomAtScreenPoint`, `toNdcTransform`), and re-exports `CameraTransform`.
+ * @scope Owns `CameraState`, `GridRect`, `ScreenRect`, `GridPointResult`, `MIN_ZOOM`, `MAX_ZOOM`, `computeSafeRect`, `fitZoomForRect`, `screenToGrid`, `gridToScreen`, `wheelZoomFactor`, `ViewportCamera` (`setViewport`, `fitToScene`, `fitToRect`, `visibleGridRect`, `zoomRel`, `setReducedMotion`, `isReducedMotion`, `animateToRect`, `stepAnimation`, `cancelAnimation`, `resizeViewport`, `screenToWorld`, `worldToScreen`, `screenToGrid`, `gridToScreen`, `worldToSite`, `panByScreenDelta`, `zoomAtScreenPoint`, `toNdcTransform`), and re-exports `CameraTransform`.
  * @anti-scope Must never query or mutate DOM elements directly; must never allow `dpr` to exceed `2.0`; must never allow camera center coordinates to pan outside `[0, sceneW] x [0, sceneH]`.
  * @invariants
  * - THE ui/camera module SHALL clamp device pixel ratio to `dpr = Math.min(Math.max(rawDpr || 1, 0.5), 2.0)` to prevent mobile GPU fill-rate throttling on 3x/4x Retina displays.
  * - WHEN `screenToWorld` / `screenToGrid` and `worldToScreen` / `gridToScreen` are composed for any point, THE ui/camera module SHALL invert coordinates losslessly (`error < 1e-9`) with world `(0, 0)` at bottom-left and `(sceneW, sceneH)` at top-right.
  * - WHEN `zoomAtScreenPoint` scales zoom within `[4, 200]`, THE ui/camera module SHALL keep the world coordinate under `(clientX, clientY)` stationary.
  * - WHEN `fitToRect` or `animateToRect` frames a `GridRect` inside a `ScreenRect` (`safeRect`), THE ui/camera module SHALL align the world rectangle center with `(safeRect.cx, safeRect.cy)` and scale zoom to `clamp(0.94 * min(safeRect.width / rectW, safeRect.height / rectH), 4, 200)`.
+ * - WHEN `setReducedMotion(true)` is active or `reducedMotion` is passed to `animateToRect`, THE ui/camera module SHALL snap immediately to the target camera state with `animation === null` without reading DOM or `window` APIs.
  * - WHEN `resizeViewport` resizes the viewport or toggles drawers, THE ui/camera module SHALL preserve `zoomRel` and keep the world coordinate under `(safeRect.cx, safeRect.cy)` stationary.
  * - WHEN computing `wheelZoomFactor`, THE ui/camera module SHALL normalize deltaMode line/page units to pixel equivalents and clamp the per-event zoom multiplier to `[0.5, 2.0]`.
  * @see ../../docs/adr/0014-high-dpi-clamping-and-viewport-locked-relative-packaging.md
@@ -200,6 +201,7 @@ export class ViewportCamera implements CameraTransform {
   viewportHeight: number; // CSS px
   dpr: number;            // clamped: Math.min(rawDpr || 1, 2.0)
   private animation: CameraAnimation | null = null;
+  private reducedMotion: boolean = false;
 
   constructor(
     sceneW: number,
@@ -359,6 +361,30 @@ export class ViewportCamera implements CameraTransform {
   }
 
   /**
+   * Configures reduced-motion instant camera snapping without touching DOM or `window`.
+   * Enabling reduced motion while an animation is active snaps immediately to its target.
+   */
+  setReducedMotion(enabled: boolean): void {
+    this.reducedMotion = Boolean(enabled);
+    if (this.reducedMotion && this.animation) {
+      const anim = this.animation;
+      this.animation = null;
+      this.state = {
+        centerX: clampVal(anim.toCenterX, 0, Math.max(0, anim.sceneW)),
+        centerY: clampVal(anim.toCenterY, 0, Math.max(0, anim.sceneH)),
+        zoom: clampVal(Math.exp(anim.toLnZ), MIN_ZOOM, MAX_ZOOM),
+      };
+    }
+  }
+
+  /**
+   * Returns true when reduced-motion instant camera snapping is enabled.
+   */
+  isReducedMotion(): boolean {
+    return this.reducedMotion;
+  }
+
+  /**
    * Starts a smooth cubic-out camera animation in `(centerX, centerY, ln(zoom))` space to frame `worldRect`.
    */
   animateToRect(
@@ -368,11 +394,12 @@ export class ViewportCamera implements CameraTransform {
     startTimeMs: number = 0,
     sceneW: number = this.sceneWidth,
     sceneH: number = this.sceneHeight,
+    reducedMotion: boolean = false,
   ): void {
     this.sceneWidth = sceneW;
     this.sceneHeight = sceneH;
     const target = this.computeFitRectTarget(worldRect, safeRect, sceneW, sceneH);
-    if (durationMs <= 0) {
+    if (durationMs <= 0 || reducedMotion || this.reducedMotion) {
       this.animation = null;
       this.state = target;
       return;

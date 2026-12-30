@@ -49,6 +49,7 @@ export interface VisualCheckOptions {
   reload?: boolean;
   session?: 'nvidia' | 'intel';
   auditLayout?: boolean;
+  auditFallback?: boolean;
   presets?: readonly string[];
 }
 
@@ -61,6 +62,7 @@ export interface ParsedCliArgs {
   settleMs: number;
   session: 'nvidia' | 'intel';
   auditLayout: boolean;
+  auditFallback: boolean;
   presets: string[];
 }
 

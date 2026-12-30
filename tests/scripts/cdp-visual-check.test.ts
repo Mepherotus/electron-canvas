@@ -188,6 +188,7 @@ describe('cdp-visual-check: contract header & CLI parsing', () => {
       settleMs: 0,
       session: 'intel',
       auditLayout: false,
+      auditFallback: false,
       presets: [...DEFAULT_AUDIT_PRESETS],
     });
 
@@ -216,8 +217,12 @@ describe('cdp-visual-check: contract header & CLI parsing', () => {
       settleMs: 1200,
       session: 'intel',
       auditLayout: false,
+      auditFallback: false,
       presets: [...DEFAULT_AUDIT_PRESETS],
     });
+
+    expect(parseArgs(['--audit-fallback'])).toMatchObject({ auditFallback: true });
+    expect(parseArgs(['--audit-fallback=false'])).toMatchObject({ auditFallback: false });
 
     expect(
       parseArgs(['--audit-layout', '--presets', 'f2-field-before-flow, f4-capacitor']),
@@ -800,6 +805,22 @@ describe('cdp-visual-check: --audit-layout checks and JSON output', () => {
       if (expression.includes("const selector = 'button, select, a[href]")) {
         return { checked: 13, offenders: [] };
       }
+      if (expression.includes("getElementById('entry-banner')")) {
+        return {
+          present: true,
+          visibleBefore: true,
+          heightBefore: 32,
+          scrollW: 1200,
+          clientW: 1200,
+          scopeBottom: 719,
+          tabBarBottom: 0,
+          vh: 720,
+          storageBefore: null,
+          dismissedVal: '1',
+          storageAfter: null,
+          hiddenAfter: true,
+        };
+      }
       if (expression.includes("const tabBar = document.getElementById('mobile-tab-bar');")) {
         return {
           canvasWidth: 390,
@@ -940,6 +961,18 @@ describe('cdp-visual-check: --audit-layout checks and JSON output', () => {
       if (expression.includes('const selectors = ')) {
         return { checked: 4, offenders: [] };
       }
+      if (expression.includes("getElementById('scope-avg-select')")) {
+        return {
+          present: true,
+          labelText: 'Smooth (512 steps)',
+          width: 170,
+          requiredWidth: 152,
+          textWidth: 108,
+          padL: 14,
+          padR: 32,
+          pass: true,
+        };
+      }
       return undefined;
     };
     return { handler, presetIds: Object.keys(presetHashes) };
@@ -997,6 +1030,8 @@ describe('cdp-visual-check: --audit-layout checks and JSON output', () => {
       'callout-no-circuit-overlap',
       'no-gpu-status-placeholder',
       'no-text-clipping',
+      'entry-banner-and-viewport-fit',
+      'scope-avg-select-unclipped',
       'tablet-overlay-drawers',
       'phone-layout-and-touch',
       'mobile-touch-gestures',

@@ -8,7 +8,7 @@
  * - WHEN applying world settings, THE modals module SHALL reject numerical stability violations (`!report.ok`) before mutating `session.world`.
  * - WHEN `dx` changes in world settings, THE modals module SHALL trigger engine rebuilding rather than in-place uniform synchronization.
  * - WHEN `populateWorldSettingsModal` binds `#setting-dx` (`HTMLSelectElement`), THE modals module SHALL include `<option value="0.125">` iff `session.world.dx === 0.125`.
- * - WHEN `renderWebGpuDiagnostic` shows the WebGPU fallback, THE modals module SHALL call `hideBootLoadingOverlay(doc)` so the boot overlay never covers it.
+ * - WHEN `renderWebGpuDiagnostic` shows the WebGPU fallback, THE modals module SHALL call `hideBootLoadingOverlay(doc)`, set `document.documentElement.dataset.webgpuFallback = '1'` without setting `dataset.appReady`, and invoke `mountFallbackExplorer(targetDoc)`.
  * - WHEN `applyAuthoringModal` reads authored fields, THE modals module SHALL slice `title` to `MAX_LABEL_CHARS` and `guidance`, prediction `prompt`, `options`, and `explanation` to `MAX_TEXT_FIELD_CHARS`.
  * - WHEN `renderGpuRecoveryBanner` renders `#gpu-recovery-banner`, THE modals module SHALL set `role="alert"`, `aria-live="assertive"`, reuse the banner DOM node with the latest callback stored per button in a `WeakMap`, and keep `#btn-rebuild-gpu-engine` at `minHeight`/`minWidth` `48px`.
  */
@@ -32,6 +32,7 @@ import type {
 } from './experiments.js';
 import { MODEL_BOUNDARY_SUMMARY, PIC_SCALING_ROWS, UI_STRINGS } from './strings.js';
 import { MAX_LABEL_CHARS, MAX_TEXT_FIELD_CHARS } from './share.js';
+import { mountFallbackExplorer } from './fallbackExplorer.js';
 
 export interface WorldSettingsAppLike {
   session: SimulationSession;
@@ -837,6 +838,9 @@ export function renderWebGpuDiagnostic(
   if (!targetDoc) return;
 
   hideBootLoadingOverlay(targetDoc);
+  if (targetDoc.documentElement?.dataset) {
+    targetDoc.documentElement.dataset.webgpuFallback = '1';
+  }
   const fallbackEl = targetDoc.getElementById('webgpu-fallback');
   if (!fallbackEl) return;
   fallbackEl.style.display = 'flex';
@@ -907,4 +911,5 @@ export function renderWebGpuDiagnostic(
 
     boxEl.appendChild(diagEl);
   }
+  mountFallbackExplorer(targetDoc);
 }

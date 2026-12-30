@@ -11,7 +11,7 @@
  * - WHEN `callout.cardPos` is omitted, THE ui/storyboard module SHALL evaluate the 12 candidate slots (`{left, center, right} x {top, 1/3, 2/3, bottom}` of `safeRect`, inset `8px`) and select the slot minimizing `sum(overlapArea) + 0.002 * leaderLength`.
  * - WHEN Teacher Mode (`session.unlockAllControls`) is active, THE ui/storyboard module SHALL allow dragging callout headers (`cardPos` normalized to `[0, 1]`), dragging `↘` resize grips (`cardWidth` clamped to `[220, 360]`), and dragging `🎯` target pins (`targetCell` snapped to `camera.screenToGrid().cell`), highlighting cards overlapping a `protectRect` with `⚠ covers circuit`.
  * - WHEN `layoutCalloutsAndLeaders` places a callout, THE ui/storyboard module SHALL stamp `el.dataset.overlapsProtect` with `'1'` or `'0'` so protect-rect overlap is observable in Student Mode as well as Teacher Mode.
- * - WHEN `renderStepScrubber` renders step pills, THE ui/storyboard module SHALL display `step.shortLabel || step.label || `${idx + 1}`` while keeping the full `step.label` in `pill.title`.
+ * - WHEN `renderStepScrubber` renders step pills, THE ui/storyboard module SHALL display `step.shortLabel || step.label || `${idx + 1}``, keep the full `step.label` in `pill.title`, and set `aria-current="step"` on the active step pill.
  * - WHEN `shouldShowPredictionCard` evaluates a session, THE ui/storyboard module SHALL return false without a prediction, true for a stepless lesson, and otherwise `Boolean(step.showPrediction)` or an undismissed guided Student-Mode Step 1 card.
  * - WHEN `renderCalloutCards` renders callout bodies, THE ui/storyboard module SHALL sanitize every callout `bodyHtml` with `sanitizeInlineHtml` before writing `innerHTML`, cap `+ Record Step` at `MAX_STEPS` and `+ Callout` at `MAX_CALLOUTS_PER_STEP` with an `onNotice` message, and clamp step label edits to `MAX_LABEL_CHARS`.
  * @see ../../docs/UI-UX-SPEC.md
@@ -497,6 +497,9 @@ export class StoryboardUI {
       pill.dataset.stepIndex = String(idx);
       pill.textContent = step.shortLabel || step.label || `${idx + 1}`;
       pill.title = step.label || `Step ${idx + 1}`;
+      if (idx === activeIdx) {
+        pill.setAttribute('aria-current', 'step');
+      }
       pill.addEventListener('click', (e) => {
         e.stopPropagation();
         this.callbacks.onSelectStep(idx);

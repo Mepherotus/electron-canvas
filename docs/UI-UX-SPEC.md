@@ -445,7 +445,43 @@ Desktop checks `1`–`8` are implemented by **`UX-1`**; tablet/phone checks `9`�
 | 8 | `tests/ui/lessons.test.ts:16,705` | Header & assertion rejecting `shortLabel` on `L12`/`L13` | **Update in `UX-1`** alongside `src/ui/experiments.ts:10` |
 | 9 | `tests/ui/overlay.test.ts:528` | `⚡ PSU #2: 3.0V~ 0.25 Hz` | **Updated in `UX-1`** to spaced `Hz` via leaf `formatAcFrequencyLabel` + `overlay.ts` `@invariants` |
 | 10 | `tests/ui/bandProfile.test.ts:77-99` | Uniform Silicon bar `depletionSpans` fallback | **Preserve** by gating render-only in `renderBandProfile` (or amend with `KNOWN-INCONSISTENCIES.md:76`) |
-| 11 | `tests/scripts/cdp-visual-check.test.ts:142-186,252,308` | `parseArgs` default shape, `--settle-ms` retained, `DEFAULT_VIEWPORTS`, header audit | **Preserve** `--settle-ms` and header; extend default shape tests for `--audit-layout` in `UX-1`/`UX-3` |
+| 11 | `tests/scripts/cdp-visual-check.test.ts:142-186,252,308` | `parseArgs` default shape, `--settle-ms` retained, `DEFAULT_VIEWPORTS`, header audit | **Preserve** `--settle-ms` and header; extend default shape tests for `--audit-layout` in `UX-1`/`UX-3` and `--audit-fallback` in `UX-4` |
+
+---
+
+### 4.4 Accessibility, Reduced Motion, Read-Only Fallback Explorer & CVD Contrast Audit (`UX-4`)
+
+- **Read-Only `#webgpu-fallback` Curriculum Explorer (`src/ui/fallbackExplorer.ts`, `ADR-0021` zero-CPU-solver boundary):**
+  - On any WebGPU startup failure (`!navigator.gpu`, `requestSimDevice` rejection, or null `canvas.getContext('webgpu')`), `renderWebGpuDiagnostic` hides `#boot-loading-overlay`, sets `document.documentElement.dataset.webgpuFallback = '1'` (**never** `dataset.appReady = '1'`), displays `#webgpu-fallback` as a fixed scrollable overlay (`overflow-y: auto`), keeps `.fallback-box` / `#webgpu-fallback-legal` free of nested `<div>` tags before the legal notice (`scripts/audit-release.mjs`), and mounts `<section id="fallback-explorer">` as a sibling after `.fallback-box`.
+  - Initializes at `'f2-field-before-flow'` step `0` (ignoring `localStorage` and `#e=` URL hashes), clones fresh `Scene` objects via `preset.buildScene()`, applies cumulative `steps[0..activeStepIndex].cellPatches` via `applyPatchMaterials`, carries `sourceVoltage` and boolean `switchClosed` safely, renders a static y-up (`j = 0` bottom) 2D Canvas preview (`DPR` clamped to `[0.5, 2.0]`) with signed contact polarity, switch open/closed styling, ordinal probe overlays, and badge `"Static Circuit Preview (WebGPU required for live particle simulation)"`.
+  - Sanitizes every callout `bodyHtml` through `sanitizeInlineHtml`; renders titles, guidance, and prediction cards (`textContent`-only) on every step and stepless preset whenever `preset.prediction` exists.
+- **Progressive `<optgroup>` Pathways & Dismissible `#entry-banner`:**
+  - Both `#experiment-select` and `#fallback-preset-select` group all `14` `STAGE1_EXPERIMENTS` presets into `5` ordered `<optgroup>` tiers (`Foundations`, `Passives & Fields`, `Semiconductors & Devices`, `Filters`, `Open Sandbox`), appending `Other Experiments` only for unlisted/custom preset IDs.
+  - `#entry-banner` sits between `#canvas-diff-popover` and `#workspace-shell` (`<= 36 px` desktop fine pointer, `<= 104 px` wrapped phone with `>= 48 × 48 px` touch targets) and persists dismissal exclusively in dedicated `ENTRY_BANNER_DISMISSED_KEY = 'electron-canvas:entry-banner-dismissed:v1'` (leaving `STORAGE_KEY`, `LAST_PRESET_KEY`, and `createPreviewStoragePlugin` untouched; cross-channel sharing of this boolean onboarding flag across `/` and `/preview/` on the same origin is intentional). Always hidden when dismissed or `session.snapshotDetached === true`.
+- **Reduced Motion, Polite `aria-live` & `#scope-avg-select` Polish:**
+  - `ViewportCamera` stays pure (`0` DOM/`window` reads) with `setReducedMotion(enabled)` / `isReducedMotion()` and instant snap inside `animateToRect`; `src/ui/app.ts` binds `prefersReducedMotion(window)` and live `matchMedia('(prefers-reduced-motion: reduce)')` change events, paired with `@media (prefers-reduced-motion: reduce)` in `index.html`.
+  - `#a11y-live-announcer` (`role="status"`, `aria-live="polite"`, `aria-atomic="true"`, `.sr-only`) announces user-initiated step transitions (`formatStepAnnouncement`) and prediction selections (`formatPredictionAnnouncement`) only (never startup, preset switches, resets, or per-frame ticks); active `.step-pill` elements set `aria-current="step"`.
+  - `#scope-avg-select` is widened from `100px` to `170px` (`769–1599 px`) and `180px` (`<= 768 px`) so verbatim `'Smooth (512 steps)'` renders unclipped across `1366×768`, `1280×720`, `1024×768`, and expanded `390×844` (`scope-avg-select-unclipped`).
+- **Verified Two-Background WCAG 2.1 & Machado (2009) CVD Contrast Matrix (severity `1.0`):**
+  - All `8` test-pinned probe hexes (`src/ui/probes.ts:74-76`) and all `4` 1D Band curve hexes (`src/ui/bandProfile.ts:550-620`) remain unchanged and exceed WCAG AA `>= 4.5:1` across Normal, Deuteranopia (D), Protanopia (P), and Tritanopia (T) against `#0B1020` and `#0F172A`:
+
+| Channel / Layer | Hex | vs `#0B1020` | vs `#0F172A` | D vs `#0B1020` | P vs `#0B1020` | T vs `#0B1020` | Non-Color Encoding |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
+| `V_1` | `#38bdf8` | `8.84:1` | `8.33:1` | `8.17:1` | `9.81:1` | `9.60:1` | Twin `+/-` leads, `V` unit, `probe.label` / `V_1` badge |
+| `V_2` | `#34d399` | `9.85:1` | `9.29:1` | `9.26:1` | `10.61:1` | `10.01:1` | Twin `+/-` leads, `V` unit, `probe.label` / `V_2` badge |
+| `V_3+` | `#818cf8` | `6.35:1` | `5.98:1` | `6.13:1` | `6.71:1` | `6.57:1` | Twin `+/-` leads, `V` unit, `probe.label` / `V_3` badge |
+| `I_1` | `#fb7185` | `7.03:1` | `6.63:1` | `7.98:1` | `5.58:1` | `6.42:1` | Cross-section + sense arrow, `A` unit, `probe.label` / `I_1` |
+| `I_2` | `#f59e0b` | `8.82:1` | `8.31:1` | `9.62:1` | `7.51:1` | `8.22:1` | Cross-section + sense arrow, `A` unit, `probe.label` / `I_2` |
+| `I_3+` | `#f472b6` | `7.15:1` | `6.74:1` | `7.92:1` | `5.95:1` | `7.08:1` | Cross-section + sense arrow, `A` unit, `probe.label` / `I_3` |
+| `T_1` | `#a855f7` | `4.78:1` | `4.51:1` | `4.91:1` | `4.81:1` | `5.04:1` | Dashed sampling box, `°` unit, `probe.label` / `T_1` |
+| `T_2+` | `#eab308` | `9.87:1` | `9.31:1` | `10.46:1` | `8.91:1` | `9.74:1` | Dashed sampling box, `°` unit, `probe.label` / `T_2` |
+| Band `E_C` | `#38bdf8` | `8.84:1` | `8.33:1` | `8.17:1` | `9.81:1` | `9.60:1` | Solid upper band line |
+| Band `E_V` | `#fb7185` | `7.03:1` | `6.63:1` | `7.98:1` | `5.58:1` | `6.42:1` | Solid lower band line |
+| Band `E_F` | `#fbbf24` | `11.34:1` | `10.69:1` | `12.09:1` | `10.17:1` | `10.53:1` | Dotted `[2, 3]` line |
+| Band `-qφ(x)` | `#E2E8F0` | `15.36:1` | `14.48:1` | `15.37:1` | `15.28:1` | `15.40:1` | Dashed `[5, 4]` line |
+
+  - **WGSL canvas layers (`src/webgpu/wgsl/renderShaders.ts`, non-text UI `>= 3.0:1` across all 4 profiles):** `Free e- #00E5FF` (`11.31–13.65`), `Hole #FB7185` (`5.58–7.98`), `E #FFD600` (`12.37–14.02`), `S #FF9100` (`6.90–9.31`), `J #34D399` (`9.26–10.61`), `Bz + #00D9BF` (`9.80–11.54`, `⊙` dot), `Bz - #D91ABF` (`3.40–5.05`, `⊗` cross), `V/rho + #F24026` (`3.45–5.99`) vs `- #2673F2` (`4.09–5.11`, $\Delta E_{76} = 108.8\text{–}133.9$), `Donor + #7CD4FD` (`10.79–12.29`) vs `Acceptor - #FD7C8F` (`6.18–8.55`, `⊕`/`⊖` glyphs at `zoomRel >= 2.5`).
+  - **Tightest secondary multi-probe CVD pairs ($\Delta E_{76}$) & mandatory redundancy:** Deuteranopia `I_2`/`T_2+` (`3.0`), Deuteranopia `V_2`/`I_1` (`9.3`), Tritanopia `I_1`/`I_3+` (`9.0`), and Tritanopia `V_1`/`V_2` (`11.8`) are disambiguated by explicit `probe.label` & ordinal fallback badges (`V_1`/`I_1`/`T_1`), `#scope-legend` units (`V`, `A`, `°`), and distinct voltmeter/ammeter/thermometer geometries.
 
 ---
 

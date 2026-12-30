@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/cdp-visual-check.mjs — Reusable Chrome DevTools Protocol (CDP) visual check helper for clean-origin dual-viewport screenshot verification with on-demand Chrome session and local dev server management.
- * @scope Owns `DEFAULT_VIEWPORTS`, `DEFAULT_AUDIT_PRESETS`, `AUDIT_LAYOUT_VIEWPORTS`, `assertLoopback127`, `parseArgs`, `waitForAppReady`, `createDefaultTransport`, `startOnDemandServer`, `runVisualCheck`, and `runCli`, including the 5-viewport desktop/tablet/phone `--audit-layout` matrix and CDP touch-emulation gesture checks.
+ * @scope Owns `DEFAULT_VIEWPORTS`, `DEFAULT_AUDIT_PRESETS`, `AUDIT_LAYOUT_VIEWPORTS`, `assertLoopback127`, `parseArgs`, `waitForAppReady`, `createDefaultTransport`, `startOnDemandServer`, `runVisualCheck`, and `runCli`, including the 5-viewport desktop/tablet/phone `--audit-layout` matrix, CDP touch-emulation gesture checks, and `--audit-fallback` no-WebGPU explorer verification.
  * @anti-scope Must never clear storage on `localhost` or any non-`127.0.0.1` origin, must never stop the operator's Chrome on port 9222 or a pre-existing dev server, must never add third-party npm dependencies (uses Node built-in `fetch` and `WebSocket`), and must never modify application source code.
  * @invariants
  * - WHEN `--url`, `--cdp`, or target `webSocketDebuggerUrl` does not have hostname `127.0.0.1`, THE helper SHALL refuse and throw before sending any request to that endpoint.
  * - WHEN running a visual check, THE helper SHALL open `about:blank` via `PUT /json/new?about:blank`, activate the tab via `GET /json/activate/<id>`, clear origin storage via `Storage.clearDataForOrigin` while still on `about:blank`, and only then navigate to `--url`.
  * - AFTER `Page.navigate` or `Page.reload`, THE helper SHALL poll until `#experiment-select` has options AND `document.documentElement.dataset.appReady === '1'` or `getComputedStyle(#webgpu-fallback).display` is not `none`, failing the run if the fallback overlay is shown or if `--timeout-ms` expires, and WHEN `--settle-ms` / `settleMs > 0` is given SHALL wait `settleMs` after readiness so async startup steps (such as `cellPatches` GPU sync) finish before `Page.captureScreenshot`.
- * - WHEN `--audit-layout` is enabled, THE helper SHALL audit the 5 viewports `1920x1080`, `1366x768`, `1280x720`, `1024x768`, and `390x844` across the requested `--presets` with the per-viewport check matrix (including `no-text-clipping`, `tablet-overlay-drawers`, `phone-layout-and-touch`, and `mobile-touch-gestures`), write `${outDir}/${label}-audit.json`, print `{ ok, viewports, checks }` JSON to stdout, and exit non-zero if any check fails or any console error occurs.
+ * - WHEN `--audit-layout` is enabled, THE helper SHALL audit the 5 viewports `1920x1080`, `1366x768`, `1280x720`, `1024x768`, and `390x844` across the requested `--presets` with the per-viewport check matrix (including `no-text-clipping`, `entry-banner-and-viewport-fit`, `scope-avg-select-unclipped`, `tablet-overlay-drawers`, `phone-layout-and-touch`, and `mobile-touch-gestures`), write `${outDir}/${label}-audit.json`, print `{ ok, viewports, checks }` JSON to stdout, and exit non-zero if any check fails or any console error occurs.
+ * - WHEN `--audit-fallback` is enabled, THE helper SHALL inject `Navigator.prototype.gpu = undefined` before navigation, wait for `dataset.webgpuFallback === '1'` without `dataset.appReady`, verify `fallback-ready`, `fallback-pathways`, `fallback-canvas-preview`, `fallback-interaction`, and `fallback-layout-and-touch` at `1920x1080` and `390x844`, write `${outDir}/${label}-fallback-audit.json` plus PNG captures, and exit non-zero on any error or failed check.
  * - WHEN `--audit-layout` drives Check 7, THE helper SHALL read `dataset.presetHash`, fetch `/lessons/f2-field-before-flow.json`, inject `STORAGE_KEY` `v: 2` edited/outdated and `v: 1` unknown payloads from the lesson JSON page, reload `/` with `waitForAppReady` per state, measure every visible descendant `button, select` in `#top-bar` for overlap, containment, and touch sizes, and clear origin storage on `about:blank` afterward.
  * - WHEN `--audit-layout` runs at phone `390x844` or coarse-pointer `1024x768`, THE helper SHALL enable CDP touch emulation, verify every visible enabled in-viewport interactive control is at least `47.5 x 47.5 px`, verify the 5-tab `#mobile-tab-bar`, 60vh sheets, overflow menu, and Teacher sheet, and verify touch pinch-zoom plus single-touch probe drag via `Input.dispatchTouchEvent` on `f4-capacitor`.
  * - WHILE the session is active, THE helper SHALL collect `Runtime.exceptionThrown`, `console.error`, and `Log.entryAdded` (`level: 'error'`) events and exit non-zero if any occurred, while listing warnings without failing the run.
@@ -58,6 +59,7 @@ const AUDIT_CALLOUT_PRESETS = Object.freeze([
 ]);
 const STORAGE_KEY = 'electron-canvas:experiment-state:v2';
 const LAST_PRESET_KEY = 'electron-canvas:last-preset';
+const ENTRY_BANNER_DISMISSED_KEY = 'electron-canvas:entry-banner-dismissed:v1';
 
 const DEFAULT_URL = 'http://127.0.0.1:8124/';
 const DEFAULT_CDP = 'http://127.0.0.1:9222';
@@ -103,7 +105,7 @@ export function assertLoopback127(rawUrl, flagName = '--url', allowWs = false) {
 }
 
 /**
- * Parses CLI flags (`--url`, `--cdp`, `--out`, `--label`, `--timeout-ms`, `--settle-ms`, `--session`, `--adapter`, `--audit-layout`, `--presets`).
+ * Parses CLI flags (`--url`, `--cdp`, `--out`, `--label`, `--timeout-ms`, `--settle-ms`, `--session`, `--adapter`, `--audit-layout`, `--audit-fallback`, `--presets`).
  */
 export function parseArgs(argv = []) {
   const out = {
@@ -115,6 +117,7 @@ export function parseArgs(argv = []) {
     settleMs: DEFAULT_SETTLE_MS,
     session: DEFAULT_SESSION_ADAPTER,
     auditLayout: false,
+    auditFallback: false,
     presets: [...DEFAULT_AUDIT_PRESETS],
   };
 
@@ -164,6 +167,16 @@ export function parseArgs(argv = []) {
         out.auditLayout = val === 'true';
       } else {
         out.auditLayout = true;
+      }
+    } else if (key === '--audit-fallback') {
+      if (eqIdx >= 0) {
+        const val = arg.slice(eqIdx + 1);
+        if (val !== 'true' && val !== 'false') {
+          throw new Error(`Invalid --audit-fallback value: ${val} (expected true or false)`);
+        }
+        out.auditFallback = val === 'true';
+      } else {
+        out.auditFallback = true;
       }
     } else if (key === '--presets') {
       const parsed = nextVal()
@@ -2004,6 +2017,118 @@ async function runLayoutAudit(session, options) {
       }
     }
 
+    if (vp.width === 1920 || vp.width === 1280 || vp.width === 390) {
+      const maxBannerHeight = vp.width === 390 ? 104 : 36;
+      const entryVal = await evaluateAuditExpression(
+        session,
+        `(() => {
+          const banner = document.getElementById('entry-banner');
+          const dismissBtn = document.getElementById('btn-entry-dismiss');
+          const scopeDock = document.getElementById('scope-dock');
+          const tabBar = document.getElementById('mobile-tab-bar');
+          if (!banner || !dismissBtn) {
+            return { present: false, visibleBefore: false };
+          }
+          const rectBefore = banner.getBoundingClientRect();
+          const visibleBefore = banner.hidden === false && rectBefore.height > 0;
+          const heightBefore = rectBefore.height;
+          const scrollW = banner.scrollWidth;
+          const clientW = banner.clientWidth;
+          const scopeBottom = scopeDock ? scopeDock.getBoundingClientRect().bottom : 0;
+          const tabBarBottom = tabBar && getComputedStyle(tabBar).display !== 'none'
+            ? tabBar.getBoundingClientRect().bottom
+            : 0;
+          const vh = window.innerHeight;
+          const storageBefore = window.localStorage.getItem(${JSON.stringify(STORAGE_KEY)});
+          dismissBtn.click();
+          const dismissedVal = window.localStorage.getItem(${JSON.stringify(ENTRY_BANNER_DISMISSED_KEY)});
+          const storageAfter = window.localStorage.getItem(${JSON.stringify(STORAGE_KEY)});
+          const hiddenAfter = banner.hidden === true;
+          window.localStorage.removeItem(${JSON.stringify(ENTRY_BANNER_DISMISSED_KEY)});
+          banner.hidden = false;
+          return {
+            present: true,
+            visibleBefore,
+            heightBefore,
+            scrollW,
+            clientW,
+            scopeBottom,
+            tabBarBottom,
+            vh,
+            storageBefore,
+            dismissedVal,
+            storageAfter,
+            hiddenAfter,
+          };
+        })()`,
+      );
+      const entryPass =
+        entryVal?.present === true &&
+        entryVal.visibleBefore === true &&
+        entryVal.heightBefore <= maxBannerHeight &&
+        entryVal.scrollW <= entryVal.clientW + 1 &&
+        entryVal.scopeBottom <= entryVal.vh + 1 &&
+        entryVal.tabBarBottom <= entryVal.vh + 1 &&
+        entryVal.dismissedVal === '1' &&
+        entryVal.storageAfter === null &&
+        entryVal.hiddenAfter === true;
+      addCheck(
+        'entry-banner-and-viewport-fit',
+        vp,
+        undefined,
+        entryPass,
+        entryVal ?? null,
+        `#entry-banner visible on clean load, height <= ${maxBannerHeight}px, scrollWidth <= clientWidth + 1, dock/tabBar bottom <= innerHeight + 1, dismiss sets ENTRY_BANNER_DISMISSED_KEY='1' with STORAGE_KEY===null`,
+      );
+    }
+
+    if (vp.width === 1366 || vp.width === 1280 || vp.width === 1024 || vp.width === 390) {
+      const avgVal = await evaluateAuditExpression(
+        session,
+        `(() => {
+          const dock = document.getElementById('scope-dock');
+          const toggle = document.getElementById('btn-toggle-scope');
+          const sel = document.getElementById('scope-avg-select');
+          if (!sel) return { present: false, pass: false };
+          const wasCollapsed = Boolean(dock && dock.classList.contains('collapsed'));
+          if (wasCollapsed && toggle) toggle.click();
+          const rect = sel.getBoundingClientRect();
+          const cs = getComputedStyle(sel);
+          const padL = parseFloat(cs.paddingLeft) || 0;
+          const padR = parseFloat(cs.paddingRight) || 0;
+          const opt = sel.options && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
+          const labelText = opt ? (opt.textContent || '') : '';
+          const canvas = document.createElement('canvas');
+          const ctx = canvas.getContext('2d');
+          let textWidth = labelText.length * 7;
+          if (ctx) {
+            ctx.font = cs.font || (cs.fontWeight + ' ' + cs.fontSize + ' ' + cs.fontFamily);
+            textWidth = ctx.measureText(labelText).width;
+          }
+          const requiredWidth = textWidth + padL + padR - 2;
+          if (wasCollapsed && toggle) toggle.click();
+          return {
+            present: true,
+            labelText,
+            width: rect.width,
+            requiredWidth,
+            textWidth,
+            padL,
+            padR,
+            pass: rect.width >= requiredWidth,
+          };
+        })()`,
+      );
+      addCheck(
+        'scope-avg-select-unclipped',
+        vp,
+        undefined,
+        avgVal?.present === true && avgVal.pass === true,
+        avgVal ?? null,
+        '#scope-avg-select width >= canvasMeasureText(selectedOption) + paddingLeft + paddingRight - 2',
+      );
+    }
+
     if (isPhone) {
       if (currentPreset !== 'f4-capacitor') {
         await switchPreset('f4-capacitor');
@@ -2150,6 +2275,303 @@ export function createDefaultTransport() {
   };
 }
 
+async function waitForFallbackReady(session, { timeoutMs, pollIntervalMs, sleep, now }) {
+  const start = now();
+  while (true) {
+    const raw = await session.send('Runtime.evaluate', {
+      expression: `(() => {
+        const fallback = document.getElementById('webgpu-fallback');
+        const boot = document.getElementById('boot-loading-overlay');
+        const fallbackDisplay = fallback ? window.getComputedStyle(fallback).display : 'none';
+        const bootHidden = boot ? boot.hidden === true : false;
+        const webgpuFallback = document.documentElement.dataset.webgpuFallback === '1';
+        const appReady = document.documentElement.dataset.appReady === '1';
+        return { fallbackDisplay, bootHidden, webgpuFallback, appReady };
+      })()`,
+      returnByValue: true,
+    });
+    const value = raw?.result?.value;
+    if (
+      value?.webgpuFallback === true &&
+      value.fallbackDisplay !== 'none' &&
+      value.bootHidden === true &&
+      value.appReady !== true
+    ) {
+      return value;
+    }
+    if (now() - start >= timeoutMs) {
+      throw new Error(
+        `Timed out after ${timeoutMs} ms waiting for dataset.webgpuFallback === '1' and #webgpu-fallback visibility`,
+      );
+    }
+    await sleep(pollIntervalMs);
+  }
+}
+
+async function runFallbackAudit(session, options) {
+  const { outDir, label, viewports, settleMs, sleep, writeFile, errors } = options;
+  const checks = [];
+  const screenshots = [];
+  const addCheck = (id, vp, pass, measured, limit) => {
+    checks.push({
+      id,
+      viewport: `${vp.width}x${vp.height}`,
+      pass: Boolean(pass),
+      measured,
+      limit,
+    });
+  };
+
+  const desktopVp = viewports[0] ?? { width: 1920, height: 1080 };
+  const phoneVp = viewports[1] ?? { width: 390, height: 844 };
+
+  await session.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await session.send('Emulation.setDeviceMetricsOverride', {
+    width: desktopVp.width,
+    height: desktopVp.height,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  if (settleMs > 0) await sleep(settleMs);
+
+  const readyVal = await evaluateAuditExpression(
+    session,
+    `(() => {
+      const fb = document.getElementById('webgpu-fallback');
+      const boot = document.getElementById('boot-loading-overlay');
+      const legal = document.getElementById('webgpu-fallback-legal');
+      const legalRect = legal ? legal.getBoundingClientRect() : null;
+      return {
+        webgpuFallback: document.documentElement.dataset.webgpuFallback || null,
+        appReady: document.documentElement.dataset.appReady || null,
+        bootHidden: boot ? boot.hidden === true : false,
+        fallbackDisplay: fb ? getComputedStyle(fb).display : 'none',
+        legalVisible: Boolean(legalRect && legalRect.width > 0 && legalRect.height > 0),
+      };
+    })()`,
+  );
+  addCheck(
+    'fallback-ready',
+    desktopVp,
+    readyVal?.webgpuFallback === '1' &&
+      readyVal.appReady !== '1' &&
+      readyVal.bootHidden === true &&
+      readyVal.fallbackDisplay === 'flex' &&
+      readyVal.legalVisible === true,
+    readyVal ?? null,
+    "dataset.webgpuFallback==='1', dataset.appReady!=='1', #boot-loading-overlay hidden, #webgpu-fallback flex, #webgpu-fallback-legal visible",
+  );
+
+  const pathwaysVal = await evaluateAuditExpression(
+    session,
+    `(() => {
+      const sel = document.getElementById('fallback-preset-select');
+      if (!sel) return { present: false, optgroups: 0, options: 0 };
+      return {
+        present: true,
+        optgroups: sel.querySelectorAll('optgroup').length,
+        options: sel.querySelectorAll('option').length,
+      };
+    })()`,
+  );
+  addCheck(
+    'fallback-pathways',
+    desktopVp,
+    pathwaysVal?.present === true && pathwaysVal.optgroups === 5 && pathwaysVal.options === 14,
+    pathwaysVal ?? null,
+    '#fallback-preset-select has 5 <optgroup> and 14 <option> elements',
+  );
+
+  const previewVal = await evaluateAuditExpression(
+    session,
+    `(() => {
+      const canvas = document.getElementById('fallback-preview-canvas');
+      const badge = document.getElementById('fallback-preview-badge');
+      if (!canvas) return { present: false, width: 0, height: 0, distinctColors: 0, badgeText: '' };
+      const ctx = canvas.getContext('2d');
+      const colors = new Set();
+      if (ctx && canvas.width > 0 && canvas.height > 0) {
+        const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        for (let i = 0; i < data.length; i += 16) {
+          colors.add((data[i] << 24) | (data[i + 1] << 16) | (data[i + 2] << 8) | data[i + 3]);
+          if (colors.size >= 8) break;
+        }
+      }
+      return {
+        present: true,
+        width: canvas.width,
+        height: canvas.height,
+        distinctColors: colors.size,
+        badgeText: badge ? (badge.textContent || '') : '',
+      };
+    })()`,
+  );
+  addCheck(
+    'fallback-canvas-preview',
+    desktopVp,
+    previewVal?.present === true &&
+      previewVal.width > 0 &&
+      previewVal.height > 0 &&
+      previewVal.distinctColors >= 4 &&
+      String(previewVal.badgeText || '').includes('Static Circuit Preview'),
+    previewVal ?? null,
+    'canvas width/height > 0, >= 4 distinct RGBA colors, badge contains Static Circuit Preview',
+  );
+
+  const interactVal = await evaluateAuditExpression(
+    session,
+    `(() => {
+      const sel = document.getElementById('fallback-preset-select');
+      const canvas = document.getElementById('fallback-preview-canvas');
+      const callouts = document.getElementById('fallback-callouts');
+      const stepBar = document.getElementById('fallback-step-bar');
+      const guidance = document.getElementById('fallback-guidance');
+      if (!sel || !canvas) return { present: false };
+      const hashCanvas = () => {
+        const ctx = canvas.getContext('2d');
+        if (!ctx || canvas.width === 0 || canvas.height === 0) return 0;
+        const d = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        let h = 2166136261;
+        for (let i = 0; i < d.length; i += 8) {
+          h = Math.imul(h ^ d[i], 16777619) >>> 0;
+        }
+        return h;
+      };
+      sel.value = 'f1-materials-first-principles';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      const hash0 = hashCanvas();
+      const callout0 = callouts ? callouts.textContent || '' : '';
+      const nextBtn = document.getElementById('btn-fallback-step-next');
+      if (nextBtn) nextBtn.click();
+      const hash1 = hashCanvas();
+      const callout1 = callouts ? callouts.textContent || '' : '';
+      const scriptTags = callouts ? callouts.querySelectorAll('script').length : 0;
+
+      sel.value = 'f3-energy-through-field';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      const steplessHidden = stepBar ? stepBar.hidden === true : false;
+      const steplessGuidanceLen = guidance ? (guidance.textContent || '').trim().length : 0;
+
+      sel.value = 'f8-pn-diode';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      const predCard = document.getElementById('fallback-prediction-card');
+      const predVisible = predCard ? predCard.hidden === false : false;
+      const opt = document.querySelector('.fallback-prediction-opt');
+      if (opt) opt.click();
+      const expl = document.getElementById('fallback-prediction-explanation');
+      const explRevealed = expl ? expl.hidden === false && (expl.textContent || '').trim().length > 0 : false;
+
+      sel.value = 'f2-field-before-flow';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+      return {
+        present: true,
+        hashChanged: hash0 !== hash1,
+        calloutChanged: callout0 !== callout1,
+        scriptTags,
+        steplessHidden,
+        steplessGuidanceLen,
+        predVisible,
+        explRevealed,
+      };
+    })()`,
+  );
+  addCheck(
+    'fallback-interaction',
+    desktopVp,
+    interactVal?.present === true &&
+      interactVal.hashChanged === true &&
+      interactVal.calloutChanged === true &&
+      interactVal.scriptTags === 0 &&
+      interactVal.steplessHidden === true &&
+      interactVal.steplessGuidanceLen > 0 &&
+      interactVal.predVisible === true &&
+      interactVal.explRevealed === true,
+    interactVal ?? null,
+    'f1 step next changes pixel hash and callouts with 0 <script> tags; f3 hides step bar with guidance; f8 reveals prediction explanation',
+  );
+
+  for (const vp of [desktopVp, phoneVp]) {
+    const isMobile = vp.width < 769;
+    await session.send('Emulation.setTouchEmulationEnabled', {
+      enabled: isMobile,
+      ...(isMobile ? { maxTouchPoints: 5 } : {}),
+    });
+    await session.send('Emulation.setDeviceMetricsOverride', {
+      width: vp.width,
+      height: vp.height,
+      deviceScaleFactor: 1,
+      mobile: isMobile,
+    });
+    await evaluateAuditExpression(session, "window.dispatchEvent(new Event('resize'));");
+    if (settleMs > 0) await sleep(Math.min(settleMs, 250));
+
+    const layoutVal = await evaluateAuditExpression(
+      session,
+      `(() => {
+        const fb = document.getElementById('webgpu-fallback');
+        const small = [];
+        let controlCount = 0;
+        if (fb) {
+          for (const el of fb.querySelectorAll('button, select, a')) {
+            if (el.disabled || el.closest('[hidden]')) continue;
+            const r = el.getBoundingClientRect();
+            const cs = getComputedStyle(el);
+            if (cs.display === 'none' || cs.visibility === 'hidden' || r.width === 0 || r.height === 0) continue;
+            controlCount++;
+            if (r.width < 47.5 || r.height < 47.5) {
+              small.push({ id: el.id || el.tagName, width: r.width, height: r.height });
+            }
+          }
+        }
+        return {
+          fbScrollW: fb ? fb.scrollWidth : 0,
+          fbClientW: fb ? fb.clientWidth : 0,
+          docScrollW: document.documentElement.scrollWidth,
+          innerW: window.innerWidth,
+          controlCount,
+          small,
+        };
+      })()`,
+    );
+    const overflowOk =
+      layoutVal &&
+      layoutVal.fbScrollW <= layoutVal.fbClientW + 1 &&
+      layoutVal.docScrollW <= layoutVal.innerW + 1;
+    const touchOk = !isMobile || (layoutVal && layoutVal.small.length === 0 && layoutVal.controlCount > 0);
+    addCheck(
+      'fallback-layout-and-touch',
+      vp,
+      Boolean(overflowOk && touchOk),
+      layoutVal ?? null,
+      isMobile
+        ? 'no horizontal overflow and 0 visible enabled #webgpu-fallback controls < 47.5 x 47.5 px'
+        : 'no horizontal overflow on #webgpu-fallback or documentElement',
+    );
+
+    const shotRes = await session.send('Page.captureScreenshot', { format: 'png' });
+    const b64 = shotRes?.data;
+    if (typeof b64 !== 'string' || b64.length === 0) {
+      throw new Error(`Page.captureScreenshot returned empty data for ${vp.width}x${vp.height}`);
+    }
+    const outPath = path.posix.join(
+      outDir.replace(/\\/g, '/'),
+      `${label}-${vp.width}x${vp.height}.png`,
+    );
+    await writeFile(outPath, Buffer.from(b64, 'base64'));
+    screenshots.push(outPath);
+  }
+
+  const ok = checks.every((c) => c.pass) && errors.length === 0;
+  return {
+    audit: {
+      ok,
+      viewports: [desktopVp, phoneVp].map((v) => ({ width: v.width, height: v.height })),
+      checks,
+    },
+    screenshots,
+  };
+}
+
 /**
  * Runs the reusable CDP visual check sequence against a clean `127.0.0.1` origin.
  */
@@ -2166,6 +2588,7 @@ export async function runVisualCheck(options = {}, transport = createDefaultTran
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const viewports = options.viewports ?? DEFAULT_VIEWPORTS;
   const auditLayout = Boolean(options.auditLayout);
+  const auditFallback = Boolean(options.auditFallback);
   const auditPresets =
     Array.isArray(options.presets) && options.presets.length > 0
       ? options.presets.map(String)
@@ -2244,23 +2667,56 @@ export async function runVisualCheck(options = {}, transport = createDefaultTran
     await session.send('Log.enable', {});
     await session.send('Page.enable', {});
 
+    if (auditFallback) {
+      await session.send('Page.addScriptToEvaluateOnNewDocument', {
+        source:
+          "Object.defineProperty(Navigator.prototype, 'gpu', { configurable: true, get: () => undefined });",
+      });
+    }
+
     const navRes = await session.send('Page.navigate', { url: targetUrl.href });
     if (navRes && typeof navRes.errorText === 'string' && navRes.errorText.length > 0) {
       throw new Error(`Page.navigate failed: ${navRes.errorText}`);
     }
 
-    readiness = await waitForAppReady(session, { timeoutMs, pollIntervalMs, sleep, now });
+    if (auditFallback) {
+      const fbState = await waitForFallbackReady(session, { timeoutMs, pollIntervalMs, sleep, now });
+      readiness = {
+        optionCount: 0,
+        selectedPreset: '',
+        fallbackDisplay: fbState.fallbackDisplay,
+        appReady: false,
+      };
+    } else {
+      readiness = await waitForAppReady(session, { timeoutMs, pollIntervalMs, sleep, now });
+    }
 
     if (options.reload) {
       await session.send('Page.reload', {});
-      readiness = await waitForAppReady(session, { timeoutMs, pollIntervalMs, sleep, now });
+      if (auditFallback) {
+        await waitForFallbackReady(session, { timeoutMs, pollIntervalMs, sleep, now });
+      } else {
+        readiness = await waitForAppReady(session, { timeoutMs, pollIntervalMs, sleep, now });
+      }
     }
 
     if (settleMs > 0) {
       await sleep(settleMs);
     }
 
-    if (auditLayout) {
+    if (auditFallback) {
+      const fallbackRun = await runFallbackAudit(session, {
+        outDir,
+        label,
+        viewports,
+        settleMs,
+        sleep,
+        writeFile,
+        errors,
+      });
+      audit = fallbackRun.audit;
+      screenshots.push(...fallbackRun.screenshots);
+    } else if (auditLayout) {
       const auditRun = await runLayoutAudit(session, {
         origin,
         targetUrl,
@@ -2313,8 +2769,9 @@ export async function runVisualCheck(options = {}, transport = createDefaultTran
     }
   }
 
-  if (auditLayout && audit) {
-    const auditPath = path.posix.join(outDir.replace(/\\/g, '/'), `${label}-audit.json`);
+  if ((auditLayout || auditFallback) && audit) {
+    const fileSuffix = auditFallback ? 'fallback-audit.json' : 'audit.json';
+    const auditPath = path.posix.join(outDir.replace(/\\/g, '/'), `${label}-${fileSuffix}`);
     await writeFile(auditPath, `${JSON.stringify(audit, null, 2)}\n`);
   }
   const ok = errors.length === 0 && (!audit || audit.ok);

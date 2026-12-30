@@ -2147,7 +2147,7 @@
         gap: 4px;
       }
       #scope-avg-select {
-        max-width: 100px;
+        max-width: 170px;
       }
     }
 
@@ -2519,7 +2519,7 @@
         gap: 4px;
       }
       #scope-avg-select {
-        max-width: 100px;
+        max-width: 180px;
       }
       .scope-dock.collapsed .scope-legend,
       .scope-dock.collapsed #scope-controls > :not(#btn-toggle-scope) {
@@ -2564,10 +2564,397 @@
       line-height: 1.4;
       color: #E2E8F0;
     }
+
+    /* UX-4: Visually hidden polite live region, entry banner, scrollable WebGPU fallback explorer & reduced motion */
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .entry-banner {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 8px 10px;
+      padding: 3px 12px;
+      background: rgba(12, 74, 110, 0.34);
+      border-bottom: 1px solid rgba(56, 189, 248, 0.35);
+      color: #E2E8F0;
+      font-size: 0.79rem;
+      line-height: 1.25;
+      z-index: 25;
+      max-width: 100%;
+    }
+
+    .entry-banner[hidden] {
+      display: none !important;
+    }
+
+    #entry-banner-text {
+      min-width: 0;
+    }
+
+    .entry-banner-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    @media (min-width: 769px) and (pointer: fine) {
+      #entry-banner button {
+        min-height: 26px;
+        height: 26px;
+        min-width: 26px;
+        padding: 0 9px;
+        font-size: 0.76rem;
+        border-radius: 6px;
+      }
+
+      #btn-entry-dismiss {
+        width: 26px;
+        padding: 0;
+      }
+    }
+
+    @media (min-width: 1600px) and (pointer: fine) {
+      .callout-card {
+        width: 360px;
+      }
+    }
+
+    .webgpu-fallback-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      overflow-y: auto;
+      overflow-x: hidden;
+      justify-content: flex-start;
+      align-items: center;
+      gap: 16px;
+      padding: 16px;
+      box-sizing: border-box;
+    }
+
+    .webgpu-fallback-overlay > .fallback-box {
+      width: 100%;
+      max-width: 960px;
+      flex-shrink: 0;
+    }
+
+    #fallback-explorer {
+      width: 100%;
+      max-width: 1120px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 16px;
+      text-align: left;
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    #fallback-explorer[hidden] {
+      display: none !important;
+    }
+
+    .fallback-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 14px;
+    }
+
+    .fallback-select-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 1 1 280px;
+      min-width: 0;
+    }
+
+    .fallback-select-label {
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    #fallback-preset-select {
+      flex: 1 1 auto;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .fallback-preview-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid rgba(245, 158, 11, 0.55);
+      background: rgba(120, 53, 15, 0.35);
+      color: #FDE68A;
+      font-size: 0.76rem;
+      font-weight: 600;
+      line-height: 1.3;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+    }
+
+    .fallback-step-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .fallback-step-bar[hidden] {
+      display: none !important;
+    }
+
+    .fallback-step-pill.active {
+      border-color: var(--accent-cyan);
+      background: #0C4A6E;
+      color: #FFFFFF;
+    }
+
+    .fallback-explorer-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+      gap: 16px;
+      align-items: start;
+      min-width: 0;
+    }
+
+    .fallback-preview-pane,
+    .fallback-info-pane,
+    .fallback-canvas-wrap {
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    .fallback-canvas-wrap {
+      width: 100%;
+      background: #0B1020;
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+
+    #fallback-preview-canvas {
+      display: block;
+      width: 100%;
+      max-width: 100%;
+      height: auto;
+    }
+
+    .fallback-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px 10px;
+      margin-top: 8px;
+      font-size: 0.74rem;
+      color: #CBD5E1;
+    }
+
+    .fallback-legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .fallback-legend-swatch {
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 700;
+      color: #F8FAFC;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      flex-shrink: 0;
+    }
+
+    .fallback-info-pane {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    #fallback-lesson-title {
+      font-size: 1.05rem;
+      color: #F8FAFC;
+      margin: 0;
+    }
+
+    .fallback-lesson-subtitle {
+      font-size: 0.84rem;
+      color: var(--accent-cyan);
+      margin: 0;
+    }
+
+    .fallback-guidance {
+      font-size: 0.85rem;
+      line-height: 1.5;
+      color: #CBD5E1;
+      margin: 0;
+    }
+
+    .fallback-callouts {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .fallback-callout-card,
+    .fallback-prediction-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 10px 12px;
+      overflow-wrap: anywhere;
+    }
+
+    .fallback-callout-card h4,
+    .fallback-prediction-card h4 {
+      font-size: 0.84rem;
+      color: var(--accent-cyan);
+      margin: 0 0 6px 0;
+    }
+
+    .fallback-callout-card p,
+    #fallback-prediction-prompt {
+      font-size: 0.82rem;
+      line-height: 1.45;
+      color: #E2E8F0;
+      margin: 0;
+    }
+
+    .fallback-prediction-options {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .fallback-prediction-opt {
+      justify-content: flex-start;
+      text-align: left;
+      white-space: normal;
+      line-height: 1.3;
+      padding: 8px 10px;
+      width: 100%;
+    }
+
+    .fallback-prediction-opt.selected {
+      border-color: var(--accent-cyan);
+      background: #0C4A6E;
+      color: #FFFFFF;
+    }
+
+    .fallback-prediction-explanation {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border-color);
+      font-size: 0.82rem;
+      line-height: 1.45;
+      color: #E2E8F0;
+    }
+
+    .fallback-prediction-status.correct strong {
+      color: #34D399;
+    }
+
+    .fallback-prediction-status.incorrect strong {
+      color: #F59E0B;
+    }
+
+    @media (max-width: 768px), (pointer: coarse) {
+      #entry-banner button {
+        min-height: var(--touch-min);
+        min-width: var(--touch-min);
+        height: auto;
+        padding: 0 10px;
+        font-size: 0.78rem;
+      }
+
+      #btn-entry-dismiss {
+        width: var(--touch-min);
+        padding: 0;
+      }
+
+      #fallback-explorer button,
+      #fallback-explorer select {
+        min-height: var(--touch-min);
+        min-width: var(--touch-min);
+        height: auto;
+      }
+    }
+
+    @media (max-width: 768px) {
+      .entry-banner {
+        padding: 4px 8px;
+        gap: 4px 6px;
+        font-size: 0.72rem;
+        line-height: 1.2;
+        text-align: center;
+      }
+
+      #entry-banner-text {
+        flex: 1 1 100%;
+      }
+
+      .entry-banner-actions {
+        justify-content: center;
+        flex-wrap: nowrap;
+      }
+
+      .webgpu-fallback-overlay {
+        padding: 10px;
+        gap: 12px;
+      }
+
+      #fallback-explorer {
+        padding: 12px;
+      }
+
+      .fallback-explorer-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #workspace-shell,
+      button,
+      select,
+      .ui-hover-tooltip {
+        transition: none !important;
+      }
+
+      html {
+        scroll-behavior: auto !important;
+      }
+    }
   </style>
 </head>
 <body>
   <div id="boot-loading-overlay" role="status" aria-live="polite">Preparing GPU…</div>
+  <div id="a11y-live-announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 
   <!-- Single-Row 44px Top Application Bar -->
   <header class="app-bar" id="top-bar">
@@ -2632,6 +3019,15 @@
     <div class="canvas-diff-popover-actions">
       <button type="button" id="btn-diff-reset" class="btn-secondary">Reset to the shipped lesson</button>
       <button type="button" id="btn-diff-keep" class="btn-primary">Keep my version</button>
+    </div>
+  </div>
+
+  <div id="entry-banner" class="entry-banner" role="region" aria-label="Choose your learning mode" hidden>
+    <span id="entry-banner-text">New here? Start with a guided lesson or explore freely in the Open Lab:</span>
+    <div class="entry-banner-actions">
+      <button type="button" id="btn-entry-guided" class="btn-primary">Guided Lessons</button>
+      <button type="button" id="btn-entry-sandbox" class="btn-secondary">Open Lab</button>
+      <button type="button" id="btn-entry-dismiss" class="btn-secondary" aria-label="Dismiss welcome banner" title="Dismiss welcome banner">✕</button>
     </div>
   </div>
 
@@ -2965,6 +3361,7 @@
           <p class="fallback-msg">WebGPU is not supported in this browser. Please use Chrome / Edge 113+, Safari 26+, or Firefox with WebGPU enabled.</p>
           <p id="webgpu-fallback-legal">GNU AGPL-3.0-only · No warranty · <a href="https://github.com/Mepherotus/electron-canvas">https://github.com/Mepherotus/electron-canvas</a></p>
         </div>
+        <section id="fallback-explorer" class="fallback-explorer" aria-label="Read-Only Curriculum Explorer" hidden></section>
       </div>
 
       <!-- Bottom Oscilloscope Dock -->

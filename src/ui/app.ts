@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module src/ui/app.ts — Coordinates the browser application shell, WebGPU simulation animation loop, pointer/touch gestures, progressive disclosure, and oscilloscope rendering.
- * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, `showToastMessage`, `syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `syncVoltageSliderBounds`, `applyVoltageSliderInput`, `clampSessionVoltageToEffectiveRange`, `syncGuidedDesktopChrome`, `syncDockTabControls`, `syncPredictionPlacement`, `markAppReady`, `stripGpuHoverPlaceholder`, `syncGridBadges`, `shouldPollHover`, `formatSaveJsonToast`, `formatAcFrequencyLabel`, `evaluateShareLink`, `formatShareLinkToast`, `renderScopeLegend`, `MOBILE_BREAKPOINT_PX`, `TABLET_MAX_PX`, `ResponsiveTier`, `MobileSheetTab`, `resolveResponsiveTier`, `clampCanvasDevicePixelRatio`, `syncMobileTabBar`, `toggleMobileSheet`, `toggleMobileOverflowMenu`, `syncMobileStepBar`, `syncMobileGuideSheet`, `applyMobileDefaultScopeCollapse`, `toggleTabletDrawer`, `MAX_IN_FLIGHT_GPU_FRAMES`, `SCOPE_LEGEND_SYNC_INTERVAL_MS`, `FramePacer`, `createFramePacer`, `ElectrodeGpuUploadInput`, `ElectrodeGpuUploadTracker`, `createElectrodeGpuUploadTracker`, `renderPredictionOptions`, `renderPredictionExplanation`, `createGpuRecoveryController`, `GPU_RECOVERY_BANNER_ID`, `renderGpuRecoveryBanner`, `hideGpuRecoveryBanner`, and `mountApp` DOM controller bindings.
+ * @scope Owns `SimulationSession`, `flipBatteryPolarity`, `syncCanvasDiffBadge`, `resolveStartupSession`, `resolveLoadedSession`, `showToastMessage`, `syncTemperatureSliderBounds`, `applyTemperatureSliderInput`, `syncVoltageSliderBounds`, `applyVoltageSliderInput`, `clampSessionVoltageToEffectiveRange`, `syncGuidedDesktopChrome`, `syncDockTabControls`, `syncPredictionPlacement`, `markAppReady`, `stripGpuHoverPlaceholder`, `syncGridBadges`, `shouldPollHover`, `formatSaveJsonToast`, `formatAcFrequencyLabel`, `evaluateShareLink`, `formatShareLinkToast`, `renderScopeLegend`, `ENTRY_BANNER_DISMISSED_KEY`, `isEntryBannerDismissed`, `setEntryBannerDismissed`, `syncEntryBanner`, `dismissEntryBanner`, `prefersReducedMotion`, `announceLiveStatus`, `MOBILE_BREAKPOINT_PX`, `TABLET_MAX_PX`, `ResponsiveTier`, `MobileSheetTab`, `resolveResponsiveTier`, `clampCanvasDevicePixelRatio`, `syncMobileTabBar`, `toggleMobileSheet`, `toggleMobileOverflowMenu`, `syncMobileStepBar`, `syncMobileGuideSheet`, `applyMobileDefaultScopeCollapse`, `toggleTabletDrawer`, `MAX_IN_FLIGHT_GPU_FRAMES`, `SCOPE_LEGEND_SYNC_INTERVAL_MS`, `FramePacer`, `createFramePacer`, `ElectrodeGpuUploadInput`, `ElectrodeGpuUploadTracker`, `createElectrodeGpuUploadTracker`, `renderPredictionOptions`, `renderPredictionExplanation`, `createGpuRecoveryController`, `GPU_RECOVERY_BANNER_ID`, `renderGpuRecoveryBanner`, `hideGpuRecoveryBanner`, and `mountApp` DOM controller bindings, and re-exports pathway, fallback preview, and announcement formatter helpers from `fallbackExplorer.ts`.
  * @anti-scope Must never perform GPU-to-CPU staging buffer readbacks (`readSnapshot`) inside the `requestAnimationFrame` loop; must never import the Node-only `webgpu` npm package; must never allow probe handle touch radii below 24 CSS pixels (`48x48` px target).
  * @invariants
  * - WHEN the animation frame loop steps while `session.running === true` and `session.pendingLessonPreparation` is null, THE ui/app module SHALL run `gpuEngine.step(session.stepsPerFrame)`, `gpuEngine.pollDiagnostics()`, and `advanceClock(session.state, session.stepsPerFrame)` to maintain UI and AC phase synchronization on the GPU, with `#webgpu-fallback` shown when WebGPU is unavailable (ADR-0017 November 2026 amendment).
+ * - WHEN `canvas.getContext('webgpu')` returns `null`, THE ui/app module SHALL route startup failure through `showWebGpuDiagnostic` so `#webgpu-fallback` and the read-only curriculum explorer mount identically across all WebGPU failure paths.
+ * - WHEN `#experiment-select` is populated or `#entry-banner` is synchronized, THE ui/app module SHALL group presets into progressive `<optgroup>` tiers via `populateExperimentSelect`, persist `#entry-banner` dismissal exclusively under `ENTRY_BANNER_DISMISSED_KEY` (never `STORAGE_KEY` or `LAST_PRESET_KEY`), hide `#entry-banner` when dismissed or `session.snapshotDetached === true`, wire `camera.setReducedMotion` to `prefersReducedMotion(window)` and live `change` events, and write polite `#a11y-live-announcer` updates via `announceLiveStatus` strictly on user-initiated step transitions and prediction selections.
  * - WHEN `refreshGpuElectrodes` or the animation frame loop pushes GPU electrode state, THE ui/app module SHALL call `updatePumpContacts` when `hasActiveAcElectrode(session.state.pump.electrodes)` differs from `gpuEngine.state.params.hasAcElectrode` as well as when the pin flag or active terminals change.
  * - WHEN a user paints material strokes on the canvas that change scene materials (excluding live Switch and PSU electrode taps, and when `session.allowBrushes().length > 0`), THE ui/app module SHALL pause the simulation (`running = false`), mark `dirtyScene = true`, and rebuild the engines upon the next Run or Reset; strokes that produce no material change SHALL NOT pause the simulation.
  * - WHILE the user drags or hovers over probe handles on `#sim-canvas`, THE ui/app module SHALL enforce a hit-test radius of `24 / Math.max(1, camera.pixelsPerSite())` world sites (`>= 48x48` CSS px).
@@ -269,6 +271,33 @@ import {
   renderGpuRecoveryBanner,
   hideGpuRecoveryBanner,
 } from './modals.js';
+import {
+  EXPERIMENT_PATHWAY_GROUPS,
+  FALLBACK_PATHWAY_LABEL,
+  FALLBACK_PREVIEW_BADGE_TEXT,
+  resolveExperimentPathwayGroup,
+  populateExperimentSelect,
+  formatStepAnnouncement,
+  formatPredictionAnnouncement,
+  buildFallbackPreviewState,
+  renderFallbackCircuitCanvas,
+  mountFallbackExplorer,
+  type Canvas2DLike,
+} from './fallbackExplorer.js';
+
+export {
+  EXPERIMENT_PATHWAY_GROUPS,
+  FALLBACK_PATHWAY_LABEL,
+  FALLBACK_PREVIEW_BADGE_TEXT,
+  resolveExperimentPathwayGroup,
+  populateExperimentSelect,
+  formatStepAnnouncement,
+  formatPredictionAnnouncement,
+  buildFallbackPreviewState,
+  renderFallbackCircuitCanvas,
+  mountFallbackExplorer,
+  type Canvas2DLike,
+};
 
 export {
   MATERIAL_EDITOR_LABELS,
@@ -480,6 +509,102 @@ export function resolveLoadedSession(
   } catch {
     return null;
   }
+}
+
+export const ENTRY_BANNER_DISMISSED_KEY = 'electron-canvas:entry-banner-dismissed:v1';
+
+export function isEntryBannerDismissed(storage?: StorageLike | null): boolean {
+  const target =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined' && typeof window.localStorage !== 'undefined'
+        ? window.localStorage
+        : null;
+  if (!target) return false;
+  try {
+    return target.getItem(ENTRY_BANNER_DISMISSED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setEntryBannerDismissed(
+  dismissed: boolean,
+  storage?: StorageLike | null,
+): boolean {
+  const target =
+    storage !== undefined
+      ? storage
+      : typeof window !== 'undefined' && typeof window.localStorage !== 'undefined'
+        ? window.localStorage
+        : null;
+  if (!target) return false;
+  try {
+    if (dismissed) {
+      target.setItem(ENTRY_BANNER_DISMISSED_KEY, '1');
+    } else {
+      (target as { removeItem?: (key: string) => void }).removeItem?.(ENTRY_BANNER_DISMISSED_KEY);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function syncEntryBanner(
+  session: Pick<SimulationSession, 'snapshotDetached'>,
+  doc?: ToastDocument,
+  storage?: StorageLike | null,
+): boolean {
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+  if (!targetDoc) return false;
+  const banner = targetDoc.getElementById('entry-banner') as { hidden: boolean } | null;
+  if (!banner) return false;
+  const shouldHide = Boolean(session.snapshotDetached) || isEntryBannerDismissed(storage);
+  banner.hidden = shouldHide;
+  return !shouldHide;
+}
+
+export function dismissEntryBanner(
+  doc?: ToastDocument,
+  storage?: StorageLike | null,
+): boolean {
+  const saved = setEntryBannerDismissed(true, storage);
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+  if (targetDoc) {
+    const banner = targetDoc.getElementById('entry-banner') as { hidden: boolean } | null;
+    if (banner) {
+      banner.hidden = true;
+    }
+  }
+  return saved;
+}
+
+export function prefersReducedMotion(
+  win?: { matchMedia?: (query: string) => { matches: boolean } } | null,
+): boolean {
+  const targetWin = win !== undefined ? win : typeof window !== 'undefined' ? window : null;
+  if (!targetWin || typeof targetWin.matchMedia !== 'function') return false;
+  try {
+    return Boolean(targetWin.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  } catch {
+    return false;
+  }
+}
+
+export function announceLiveStatus(
+  message: string,
+  doc?: ToastDocument,
+): string {
+  const normalized = message.replace(/\s+/g, ' ').trim();
+  const targetDoc = doc ?? (typeof document !== 'undefined' ? document : null);
+  if (!targetDoc) return normalized;
+  const el = targetDoc.getElementById('a11y-live-announcer') as {
+    textContent: string | null;
+  } | null;
+  if (!el) return normalized;
+  el.textContent = normalized;
+  return normalized;
 }
 
 type ToastDocument = Document | { getElementById(id: string): unknown } | null;
@@ -1857,7 +1982,10 @@ export class BrowserApp {
   rebuildEnginesFn?: (fitCamera?: boolean) => Promise<void>;
   syncWorldParamsFn?: (world: WorldSettings) => void;
   updateUIFn?: () => void;
-  applyLessonStepFn?: (stepIndex: number) => Promise<LessonStep | null> | LessonStep | null;
+  applyLessonStepFn?: (
+    stepIndex: number,
+    options?: { announce?: boolean },
+  ) => Promise<LessonStep | null> | LessonStep | null;
   stepSingleFn?: () => Promise<boolean>;
   stepFrameFn?: () => boolean;
   spaceHeld: boolean = false;
@@ -2063,9 +2191,13 @@ export class BrowserApp {
     showToastMessage(notice, targetDoc);
   }
 
-  async applyLessonStep(stepIndex: number, doc?: ToastDocument): Promise<LessonStep | null> {
+  async applyLessonStep(
+    stepIndex: number,
+    doc?: ToastDocument,
+    options?: { announce?: boolean },
+  ): Promise<LessonStep | null> {
     if (this.applyLessonStepFn) {
-      return await this.applyLessonStepFn(stepIndex);
+      return await this.applyLessonStepFn(stepIndex, options);
     }
     if (this.session.pendingLessonPreparation) {
       return null;
@@ -2095,6 +2227,16 @@ export class BrowserApp {
         void this.rebuildEngines(false);
       }
       persistSession(this.session);
+      if (options?.announce) {
+        announceLiveStatus(
+          formatStepAnnouncement(
+            this.session.activeStepIndex,
+            this.session.getEffectiveSteps().length,
+            step.label,
+          ),
+          doc,
+        );
+      }
     }
     this.updateUI(doc);
     this.storyboard?.syncAll();
@@ -2129,7 +2271,7 @@ export class BrowserApp {
       Math.min(steps.length - 1, this.session.activeStepIndex + (isNext ? 1 : -1)),
     );
     if (nextIdx !== this.session.activeStepIndex) {
-      this.applyLessonStep(nextIdx);
+      this.applyLessonStep(nextIdx, undefined, { announce: true });
     }
     return true;
   }
@@ -2194,6 +2336,7 @@ export class BrowserApp {
     this.syncSwitchControlState(targetDoc as Document);
     syncGridBadges(this.session, targetDoc);
     syncCanvasDiffBadge(this.session, targetDoc);
+    syncEntryBanner(this.session, targetDoc);
     syncMobileTabBar(this.session, targetDoc as unknown as ResponsiveDocumentLike);
     syncMobileStepBar(this.session, targetDoc as unknown as ResponsiveDocumentLike);
     syncMobileGuideSheet(this.session, targetDoc as unknown as ResponsiveDocumentLike);
@@ -2819,7 +2962,6 @@ export async function initApp(): Promise<void> {
   let step0PredictionDismissed = false;
 
   // WebGPU availability check
-  const fallbackEl = document.getElementById('webgpu-fallback');
   const showWebGpuDiagnostic = (detailText: string) => renderWebGpuDiagnostic(detailText, document);
 
   if (!navigator.gpu) {
@@ -2864,8 +3006,7 @@ export async function initApp(): Promise<void> {
   // WebGPU canvas context setup
   const context = canvas.getContext('webgpu');
   if (!context) {
-    hideBootLoadingOverlay(document);
-    if (fallbackEl) fallbackEl.style.display = 'flex';
+    showWebGpuDiagnostic('Unable to acquire a WebGPU canvas context.');
     return;
   }
   const canvasFormat = navigator.gpu.getPreferredCanvasFormat();
@@ -2884,6 +3025,13 @@ export async function initApp(): Promise<void> {
     canvas.clientHeight || 600,
     dpr,
   );
+  camera.setReducedMotion(prefersReducedMotion(window));
+  if (typeof window.matchMedia === 'function') {
+    const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    reducedMotionQuery.addEventListener?.('change', (ev) => {
+      camera.setReducedMotion(Boolean(ev.matches));
+    });
+  }
 
   function fitCameraToSafeRect() {
     const safe = computeSafeRect(
@@ -3415,7 +3563,7 @@ export async function initApp(): Promise<void> {
     getSession: () => session,
     getCamera: () => camera,
     onSelectStep: (idx: number) => {
-      browserApp!.applyLessonStep(idx);
+      browserApp!.applyLessonStep(idx, undefined, { announce: true });
     },
     onStepsMutated: () => {
       persistSession(session);
@@ -3426,7 +3574,10 @@ export async function initApp(): Promise<void> {
     isStep0PredictionDismissed: () => step0PredictionDismissed,
   });
   browserApp.storyboard = storyboard;
-  browserApp.applyLessonStepFn = async (stepIndex: number) => {
+  browserApp.applyLessonStepFn = async (
+    stepIndex: number,
+    options?: { announce?: boolean },
+  ) => {
     if (session.pendingLessonPreparation) {
       return null;
     }
@@ -3494,6 +3645,16 @@ export async function initApp(): Promise<void> {
       recordScopeEvent(`Step ${stepIndex + 1}`, '#38bdf8');
       if (!suppressStartupPersist) {
         persistSession(session);
+      }
+      if (options?.announce) {
+        announceLiveStatus(
+          formatStepAnnouncement(
+            session.activeStepIndex,
+            session.getEffectiveSteps().length,
+            step.label,
+          ),
+          document,
+        );
       }
     }
     updateUI();
@@ -3569,16 +3730,43 @@ export async function initApp(): Promise<void> {
 
   // Populate experiment presets dropdown
   if (experimentSelect) {
-    experimentSelect.innerHTML = STAGE1_EXPERIMENTS.map(
-      (e) => `<option value="${e.id}">${e.title}</option>`,
-    ).join('');
-    experimentSelect.value = session.preset.id;
+    populateExperimentSelect(experimentSelect, STAGE1_EXPERIMENTS, session.preset.id, document);
     experimentSelect.addEventListener('change', async () => {
       if (popoverEl) popoverEl.style.display = 'none';
       step0PredictionDismissed = false;
       await browserApp!.handleExperimentSelectChange(experimentSelect.value, document);
     });
   }
+
+  // Wire dismissible Guided vs. Open Lab entry banner
+  const btnEntryGuided = document.getElementById('btn-entry-guided');
+  if (btnEntryGuided) {
+    btnEntryGuided.addEventListener('click', async () => {
+      dismissEntryBanner(document);
+      resizeCanvas();
+      if (session.preset.id === 'sandbox-editor') {
+        await browserApp!.handleExperimentSelectChange('f2-field-before-flow', document);
+      }
+    });
+  }
+  const btnEntrySandbox = document.getElementById('btn-entry-sandbox');
+  if (btnEntrySandbox) {
+    btnEntrySandbox.addEventListener('click', async () => {
+      dismissEntryBanner(document);
+      resizeCanvas();
+      if (session.preset.id !== 'sandbox-editor') {
+        await browserApp!.handleExperimentSelectChange('sandbox-editor', document);
+      }
+    });
+  }
+  const btnEntryDismiss = document.getElementById('btn-entry-dismiss');
+  if (btnEntryDismiss) {
+    btnEntryDismiss.addEventListener('click', () => {
+      dismissEntryBanner(document);
+      resizeCanvas();
+    });
+  }
+  syncEntryBanner(session, document);
 
   // Update full UI according to session and progressive disclosure state
   function updateUI() {
@@ -3589,6 +3777,7 @@ export async function initApp(): Promise<void> {
     syncScopeSelectValue(scopeTimeDivSelect, String(session.scopeTimePerDiv));
     document.documentElement.dataset.presetHash = computePresetHash(session.preset);
     syncGuidedDesktopChrome(session, document);
+    syncEntryBanner(session, document);
     syncDockTabControls(session, document as unknown as Parameters<typeof syncDockTabControls>[1]);
     syncMobileTabBar(session, document);
     syncMobileStepBar(session, document);
@@ -3651,6 +3840,13 @@ export async function initApp(): Promise<void> {
           session.predictionChoice,
           (idx) => {
             session.selectPrediction(idx);
+            announceLiveStatus(
+              formatPredictionAnnouncement(
+                idx === effectivePrediction.correctIndex,
+                effectivePrediction.explanation,
+              ),
+              document,
+            );
             updateUI();
           },
           document,
@@ -4931,13 +5127,13 @@ export async function initApp(): Promise<void> {
   const btnMobileStepPrev = document.getElementById('btn-mobile-step-prev');
   if (btnMobileStepPrev) {
     btnMobileStepPrev.addEventListener('click', () => {
-      void browserApp!.applyLessonStep(session.activeStepIndex - 1);
+      void browserApp!.applyLessonStep(session.activeStepIndex - 1, undefined, { announce: true });
     });
   }
   const btnMobileStepNext = document.getElementById('btn-mobile-step-next');
   if (btnMobileStepNext) {
     btnMobileStepNext.addEventListener('click', () => {
-      void browserApp!.applyLessonStep(session.activeStepIndex + 1);
+      void browserApp!.applyLessonStep(session.activeStepIndex + 1, undefined, { announce: true });
     });
   }
   const btnMobileUndo = document.getElementById('btn-mobile-undo');
