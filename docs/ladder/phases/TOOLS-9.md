@@ -1,7 +1,7 @@
 ## Phase `TOOLS-9`: Active/Solved Split for Known Inconsistencies, Tech-Debt Ledger & Friction Logs
 
 * **Phase ID:** `TOOLS-9`
-* **Status:** BLOCKED (TOOLS-3)
+* **Status:** READY
 * **Release:** internal
 * **Depends On (Upstream):** `TOOLS-3`
 * **Depended On By (Downstream):** `TOOLS-3B`
@@ -83,3 +83,4 @@
   * **Checkpoint `TOOLS-9-1`:** During `TOOLS-9`'s Claude Goldfish dispatch (first live review after `TOOLS-3` lands), confirm `--setting-sources project,local` suppresses user-global `UserPromptSubmit` CodeGraph injection, `G1`/`G5` read full `phase-TOOLS-9-slice.md`, `G2`/`G4` read cold `phase-TOOLS-9-slice-cold.md`, and `G3` alone is skipped while `G4` still runs. At Code-Fit Pass (once `TOOLS-3` is `DONE`), re-verify exact `TOOLS-3` symbol names/lines in `scripts/ladder.ts` (A4 cited-debt helper), `.agents/tools/repo-tools/src/core.mjs` (`verifyWorkerIntegrity` B7), and `scripts/goldfish-guard.mjs` (B6).
   * **Mutation Regression:** none
   * **Goldfish Focus:** G1, G2, G4, G5 (skip G3) — verify lossless migration boundaries (`KNOWN-INCONSISTENCIES.md` `<= 20 KB`, `0` dropped debt IDs or log entries including `ELEPHANT-LOG.md:836` `## 2026-11-19`), `0`-data-row active `§3` & cross-file uniqueness/non-`CLOSED` solved validation, idempotent `ladder archive [--check]`, `elephant_checkpoint` / `complete_worker` / `verifyWorkerIntegrity` solved-archive behavior, `goldfish-guard.mjs` solved-log exclusion vs. opt-in solved-ledger `Read`, `.graphifyignore` / `graph-refresh.sh` / `export-audit-artifacts.mjs` alignment, `audit-release.mjs` `isAllowedHomePath` migration with `0` findings, and `0` edits to `src/**`, `lessons/**`, or `_site/`.
+  * **[Handoff Note]:** TOOLS-3 landed symbols for TOOLS-9 alignment: scripts/ladder.ts Workstream A4 formatCitedDebtSections (L549-L635), wrapContinuationLines (L496-L526), extractCodeFitAppendix (L2215-L2405); .agents/tools/repo-tools/src/core.mjs Workstream B7 verifyWorkerIntegrity (L1265-L1401), resolveGoldfishStages (L835-L847), changedSnippetLines (L853-L871); scripts/goldfish-guard.mjs Workstream B6 FORBIDDEN_STEMS (L37-L49), SEARCHABLE_ROOT (L65), parseSafeGlob (L80-L148), goldfishDecision coldSlice & negated-glob rules (L211-L352). Checkpoint TOOLS-9-1 live check on first Claude Goldfish run: verify --setting-sources project,local yields auditEntries > 0, auditClean: true, and zero user-global UserPromptSubmit CodeGraph injection (rollback: drop --setting-sources and re-dispatch if auditEntries === 0).

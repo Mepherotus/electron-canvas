@@ -11,8 +11,8 @@
 #                the working tree stays clean. When the watch daemon (scripts/graphify-daemon.mjs)
 #                is running, graphify is left to the daemon, which sees the checkout's file events.
 #
-# Coordination: every graphify step is skipped while .mutation-lock.json exists (a mutation run
-# is rewriting src/), and `graphify update` blocks on graphify's own graphify-out/.rebuild.lock,
+# Coordination: every graphify step is skipped while .mutation-lock.json exists (Vite load()
+# overlay mutation run active), and `graphify update` blocks on graphify's own graphify-out/.rebuild.lock,
 # so the pre-commit rebuild and a daemon rebuild never write graph.json at the same time.
 #
 # When graphify-out/GRAPH_REPORT.md is staged and nothing staged that the graph indexes is newer

@@ -13,7 +13,8 @@
  * - WHEN started, or invoked with `--recover`, while `.mutation-lock.json` exists, THE runner SHALL restore every file a version 2 run backed up and remove the lock and backups, unless the lock names a live process, in which case it SHALL refuse with exit code 2.
  * - WHEN a child process times out or the runner receives SIGINT/SIGTERM, THE runner SHALL kill every child's entire process group.
  * - THE runner SHALL abort a stage before running any mutant if a target test fails, or is not collected by either Vitest config, on the unmutated tree.
- * - THE runner SHALL classify a mutant INVALID when the pre-check rejects it, the run times out, a WebGPU validation or compilation error appears that the control run did not show, or the failure is not an assertion; KILLED only when a test assertion fails; SURVIVED when every test passes.
+ * - THE runner SHALL classify a mutant INVALID when the pre-check rejects it, the run times out, a WebGPU validation or compilation error appears that the control run did not show, or the failure is not an assertion; KILLED only when a test assertion fails (recording `killKind: 'finite_assertion' | 'nonfinite_assertion'` across all assertion-matching failure messages, setting `'finite_assertion'` whenever any matched message is finite, and reclassifying as `INVALID` with `reason: 'nonfinite_collateral_kill'` when `mutant.requireFiniteKill === true` and `killKind === 'nonfinite_assertion'`); SURVIVED when every test passes.
+ * - THE runner SHALL record optional non-blocking `changedHunkMutantCoverage` (`{ baseRef, changedHunks, coveredHunks, fraction } | null`) under unchanged `schemaVersion: 2` in `*-mutation-report.json`.
  * - THE runner SHALL write `srcTreeClean` from a post-flight `git status --porcelain -- src/` and bind the report to the spec with `mutantsSha256`.
  * - THE runner SHALL record in each stage's `typecheckRan` whether the TypeScript pre-check ran, so `scripts/ladder.ts` never treats a `--skip-typecheck` report as proof that the tree compiles.
  * - WHEN a control run starts, THE runner SHALL use `resolveControlTimeoutMs(rawJson, opts)` (`--control-timeout` / per-spec `controlTimeoutMs` / `600_000` default, floored by `--timeout`) while mutant timeouts stay `resolveMutantTimeoutMs(opts, durationMs, pool)` with the `30_000` `--timeout` floor, and invalid timeout options SHALL log `[FATAL]` and exit `1`.
@@ -315,6 +316,9 @@ const LOAD_ERROR_PATTERNS = [/SyntaxError:/, /Transform failed with \d+ error/i,
 
 const ASSERTION_PATTERNS = [/AssertionError/, /expected .+ to (?:be|equal|match|strictly|satisfy|have|close|throw|contain|deep)/i, /Expected:\s*.+\n\s*Received:/i];
 
+const NONFINITE_ASSERTION_PATTERN =
+  /(?:\bexpected\s+(?:NaN|[+-]?Infinity)\b|\bReceived:\s*(?:NaN|[+-]?Infinity)\b)/i;
+
 const TEST_TIMEOUT_PATTERN = /Test timed out in \d+ms|Hook timed out in \d+ms/i;
 
 /** Runs the pre-check in its own process, so its TypeScript program is gone before any Vitest pool starts. */
@@ -426,7 +430,7 @@ function excerptAround(text, rx) {
 }
 
 /** Classifies a finished Vitest run of a mutant against the control run of the same file. */
-function classify(res, control) {
+function classify(res, control, mutant = null) {
   if (res.timedOut) return { status: 'INVALID', reason: 'timeout_exceeded', excerpt: oneLine(res.stderr.slice(-400)) };
   if (res.code === 0 && res.json?.success !== false) return { status: 'SURVIVED', reason: 'all_tests_passed' };
   if (res.code === 75 && !res.json) return { status: 'INVALID', reason: 'gpu_lock_timeout', excerpt: oneLine(res.stderr) };
@@ -445,10 +449,179 @@ function classify(res, control) {
   if (loadError && res.failureMessages.length === 0) return { status: 'INVALID', reason: `module_load_error (${loadError.rx.source})`, excerpt: excerptAround(loadError.text, loadError.rx) };
   const timeoutInTest = firstMatch(res.failureMessages, [TEST_TIMEOUT_PATTERN]);
   if (timeoutInTest && !firstMatch(res.failureMessages, ASSERTION_PATTERNS)) return { status: 'INVALID', reason: 'test_timeout', excerpt: excerptAround(timeoutInTest.text, TEST_TIMEOUT_PATTERN) };
-  const assertion = firstMatch(res.failureMessages, ASSERTION_PATTERNS);
-  if (assertion) return { status: 'KILLED', reason: 'assertion_error', failingAssertion: excerptAround(assertion.text, assertion.rx) };
+  const matchedAssertions = [];
+  for (const text of res.failureMessages) {
+    const rx = ASSERTION_PATTERNS.find((pattern) => pattern.test(text));
+    if (rx) matchedAssertions.push({ rx, text });
+  }
+  if (matchedAssertions.length > 0) {
+    const firstFinite = matchedAssertions.find((m) => !NONFINITE_ASSERTION_PATTERN.test(m.text));
+    const killKind = firstFinite ? 'finite_assertion' : 'nonfinite_assertion';
+    if (mutant?.requireFiniteKill === true && killKind === 'nonfinite_assertion') {
+      return {
+        status: 'INVALID',
+        reason: 'nonfinite_collateral_kill',
+        killKind,
+        excerpt: excerptAround(matchedAssertions[0].text, matchedAssertions[0].rx),
+      };
+    }
+    const chosen = firstFinite ?? matchedAssertions[0];
+    return {
+      status: 'KILLED',
+      reason: 'assertion_error',
+      killKind,
+      failingAssertion: excerptAround(chosen.text, chosen.rx),
+    };
+  }
   const any = failureTexts[0] ?? res.stderr;
   return { status: 'INVALID', reason: 'non_assertion_runtime_exception', excerpt: oneLine(String(any).slice(0, 500)) };
+}
+
+function isCodeLine(line) {
+  const trimmed = line.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('//') || trimmed.startsWith('/*') || trimmed.startsWith('*') || trimmed.startsWith('*/')) return false;
+  return true;
+}
+
+function snippetLineSpan(fileContent, originalSnippet) {
+  if (typeof fileContent !== 'string' || typeof originalSnippet !== 'string' || !originalSnippet) return null;
+  const normFile = fileContent.replace(/\r\n/g, '\n');
+  const normOrig = originalSnippet.replace(/\r\n/g, '\n');
+  const idx = normFile.indexOf(normOrig);
+  if (idx === -1) return null;
+  const startLine = normFile.slice(0, idx).split('\n').length;
+  const spanLines = normOrig.split('\n').length;
+  return [startLine, startLine + spanLines - 1];
+}
+
+/**
+ * Non-blocking diff-hunk mutant coverage telemetry for `*-mutation-report.json` (`schemaVersion: 2`).
+ * Resolves `baseRef` from `activeDispatches.worker.baseHead` in `.agent/tmp/model-registry.json`
+ * (when matching `phaseId` and valid in git), else `HEAD~1`, else `null`.
+ */
+function computeChangedHunkMutantCoverage({
+  root = REPO_ROOT,
+  phaseId = null,
+  mutants = [],
+  auditsDir = path.join(root, 'docs', 'audits'),
+} = {}) {
+  const gitOut = (...args) => {
+    const res = spawnSync('git', ['--no-optional-locks', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    return res.status === 0 ? res.stdout : null;
+  };
+  const validCommit = (ref) => typeof ref === 'string' && ref.trim() !== '' && gitOut('rev-parse', '--verify', `${ref.trim()}^{commit}`) !== null;
+
+  let baseRef = null;
+  const registry = readJson(path.join(root, '.agent', 'tmp', 'model-registry.json'));
+  const activeWorker = registry?.activeDispatches?.worker;
+  if (
+    activeWorker?.baseHead &&
+    (!phaseId || !activeWorker.phaseId || String(activeWorker.phaseId).toUpperCase() === String(phaseId).toUpperCase()) &&
+    validCommit(activeWorker.baseHead)
+  ) {
+    baseRef = String(activeWorker.baseHead).trim();
+  } else if (validCommit('HEAD~1')) {
+    baseRef = 'HEAD~1';
+  }
+  if (!baseRef) return null;
+
+  const diffOut = gitOut('diff', '--unified=0', baseRef, '--', 'src/');
+  if (diffOut === null) return null;
+
+  const hunksByFile = new Map();
+  let currentFile = null;
+  let currentHunk = null;
+  const flushHunk = () => {
+    if (!currentFile || !currentHunk) return;
+    if (currentHunk.firstCodeLine !== null && currentHunk.lastCodeLine !== null) {
+      if (!hunksByFile.has(currentFile)) hunksByFile.set(currentFile, []);
+      hunksByFile.get(currentFile).push([currentHunk.firstCodeLine, currentHunk.lastCodeLine]);
+    }
+    currentHunk = null;
+  };
+
+  for (const line of diffOut.split(/\r?\n/)) {
+    if (line.startsWith('+++ ')) {
+      flushHunk();
+      const target = line.slice(4).trim();
+      currentFile = target.startsWith('b/') ? target.slice(2) : null;
+      continue;
+    }
+    const hunkMatch = line.match(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/);
+    if (hunkMatch) {
+      flushHunk();
+      const newStart = Number(hunkMatch[1]);
+      const newCount = hunkMatch[2] === undefined ? 1 : Number(hunkMatch[2]);
+      currentHunk = newCount > 0 ? { nextLine: newStart, firstCodeLine: null, lastCodeLine: null } : null;
+      continue;
+    }
+    if (currentHunk && line.startsWith('+') && !line.startsWith('+++ ')) {
+      const lineNum = currentHunk.nextLine;
+      currentHunk.nextLine += 1;
+      if (isCodeLine(line.slice(1))) {
+        if (currentHunk.firstCodeLine === null) currentHunk.firstCodeLine = lineNum;
+        currentHunk.lastCodeLine = lineNum;
+      }
+    }
+  }
+  flushHunk();
+
+  let changedHunks = 0;
+  for (const list of hunksByFile.values()) changedHunks += list.length;
+  if (changedHunks === 0) {
+    return { baseRef, changedHunks: 0, coveredHunks: 0, fraction: null };
+  }
+
+  const allMutantsByFile = new Map();
+  const addMutant = (m) => {
+    if (!m || typeof m.targetFile !== 'string' || typeof m.originalSnippet !== 'string') return;
+    const normFile = path.posix.normalize(m.targetFile.split('\\').join('/'));
+    if (!hunksByFile.has(normFile)) return;
+    if (!allMutantsByFile.has(normFile)) allMutantsByFile.set(normFile, []);
+    allMutantsByFile.get(normFile).push(m);
+  };
+  for (const m of mutants) addMutant(m);
+  if (auditsDir && fs.existsSync(auditsDir)) {
+    try {
+      for (const name of fs.readdirSync(auditsDir).filter((f) => f.endsWith('-mutants.json')).sort()) {
+        const parsed = readJson(path.join(auditsDir, name));
+        const list = Array.isArray(parsed) ? parsed : (parsed?.mutants ?? []);
+        for (const m of list) addMutant(m);
+      }
+    } catch {
+      // Non-blocking telemetry
+    }
+  }
+
+  let coveredHunks = 0;
+  for (const [file, hunks] of hunksByFile.entries()) {
+    const abs = path.resolve(root, file);
+    if (!fs.existsSync(abs)) continue;
+    let content = '';
+    try {
+      content = fs.readFileSync(abs, 'utf8');
+    } catch {
+      continue;
+    }
+    const spans = [];
+    for (const m of allMutantsByFile.get(file) ?? []) {
+      const span = snippetLineSpan(content, m.originalSnippet);
+      if (span) spans.push(span);
+    }
+    for (const [hStart, hEnd] of hunks) {
+      if (spans.some(([sStart, sEnd]) => sStart <= hEnd && sEnd >= hStart)) {
+        coveredHunks += 1;
+      }
+    }
+  }
+
+  return {
+    baseRef,
+    changedHunks,
+    coveredHunks,
+    fraction: Number((coveredHunks / changedHunks).toFixed(4)),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -700,7 +873,7 @@ async function main() {
     const marker = path.join(overlayDir, mutant.id, '.overlay-loaded');
     const overlay = { target: path.resolve(REPO_ROOT, mutant.targetFile), file: pre.overlayFile, marker };
     const res = await runVitest(mutant.targetTest, info.config, info.timeoutMs, overlay);
-    let outcome = { ...classify(res, info.control), durationMs: res.durationMs };
+    let outcome = { ...classify(res, info.control, mutant), durationMs: res.durationMs };
     if (['KILLED', 'SURVIVED'].includes(outcome.status) && !fs.existsSync(marker)) outcome = { status: 'INVALID', reason: 'overlay_not_loaded', durationMs: res.durationMs };
     results.set(mutant.id, { ...baseOf(mutant), diffHash: pre.diffHash, ...outcome });
     console.log(`[${outcome.status}] ${mutant.id} (${outcome.reason})`);
@@ -743,6 +916,16 @@ async function main() {
   console.log(`\nSummary (${opts.stage.toUpperCase()}): ${counts.KILLED}/${counts.total} KILLED | ${counts.SURVIVED} SURVIVED | ${counts.INVALID} INVALID\n`);
 
   const now = new Date().toISOString();
+  let changedHunkMutantCoverage = null;
+  try {
+    changedHunkMutantCoverage = computeChangedHunkMutantCoverage({
+      root: REPO_ROOT,
+      phaseId: phaseIdFromSpec(opts.mutantsPath),
+      mutants,
+    });
+  } catch {
+    changedHunkMutantCoverage = null;
+  }
   const updatedReport = {
     schemaVersion: 2,
     runner: RUNNER_VERSION,
@@ -751,6 +934,7 @@ async function main() {
     gitHead: gitHead(),
     updatedAt: now,
     srcTreeClean,
+    changedHunkMutantCoverage,
     stages: { ...(existingReport.stages ?? {}), [opts.stage]: { timestamp: now, typecheckRan: !opts.skipTypecheck, counts, results: stageResults } },
   };
   fs.mkdirSync(path.dirname(reportAbs), { recursive: true });
@@ -779,6 +963,7 @@ export {
   DEFAULT_CONTROL_TIMEOUT_MS,
   buildMutatedFileContent,
   classify,
+  computeChangedHunkMutantCoverage,
   parseArgs,
   resolveControlTimeoutMs,
   resolveMutantTimeoutMs,

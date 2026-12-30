@@ -17,6 +17,7 @@ import { auditHeaderSource } from '../../scripts/audit-headers.js';
 import {
   assertLoopback127,
   AUDIT_LAYOUT_VIEWPORTS,
+  createDefaultTransport,
   DEFAULT_AUDIT_PRESETS,
   DEFAULT_VIEWPORTS,
   parseArgs,
@@ -1092,5 +1093,74 @@ describe('cdp-visual-check: --audit-layout checks and JSON output', () => {
     const failedIds = result.audit!.checks.filter((c) => !c.pass).map((c) => c.id);
     expect(failedIds).toContain('band-t1-inside-safe-rect');
     expect(failedIds).toContain('no-visible-hidden');
+  });
+});
+
+describe('C3: createDefaultTransport.connectWebSocket bounded pre-open startup retries', () => {
+  it('retries pre-open handshake error+close (1 attempt per socket) with [50, 100, 200] ms backoff and does 0 post-open retries', async () => {
+    const delays: number[] = [];
+    const sleepImpl = async (ms: number): Promise<void> => {
+      delays.push(ms);
+    };
+
+    const makeMockWsClass = (behaviors: Array<'error+close' | 'close' | 'open'>) => {
+      let idx = 0;
+      const constructed = { count: 0 };
+      class MockWS {
+        static OPEN = 1;
+        static CONNECTING = 0;
+        readyState = 0;
+        private map = new Map<string, Set<(ev?: unknown) => void>>();
+        constructor(_url: string) {
+          constructed.count += 1;
+          const mode = behaviors[Math.min(idx++, behaviors.length - 1)];
+          queueMicrotask(() => {
+            if (mode === 'error+close') {
+              this.emit('error', { message: 'ECONNREFUSED' });
+              this.emit('close');
+            } else if (mode === 'close') {
+              this.emit('close');
+            } else {
+              this.readyState = 1;
+              this.emit('open');
+            }
+          });
+        }
+        addEventListener(type: string, fn: (ev?: unknown) => void): void {
+          if (!this.map.has(type)) this.map.set(type, new Set());
+          this.map.get(type)!.add(fn);
+        }
+        removeEventListener(type: string, fn: (ev?: unknown) => void): void {
+          this.map.get(type)?.delete(fn);
+        }
+        emit(type: string, ev?: unknown): void {
+          for (const fn of [...(this.map.get(type) ?? [])]) fn(ev);
+        }
+        send(raw: string): void {
+          const parsed = JSON.parse(raw) as { id: number };
+          queueMicrotask(() => this.emit('message', { data: JSON.stringify({ id: parsed.id, result: { ok: true } }) }));
+        }
+        close(): void {
+          this.readyState = 3;
+          this.emit('close');
+        }
+      }
+      return { MockWS, constructed };
+    };
+
+    const { MockWS: FlakyWS, constructed: flakyCount } = makeMockWsClass(['error+close', 'close', 'open']);
+    const transport = createDefaultTransport({ WebSocketImpl: FlakyWS, sleepImpl });
+    const session = await transport.connectWebSocket('ws://127.0.0.1:9333/devtools/page/1');
+    expect(flakyCount.count).toBe(3);
+    expect(delays).toEqual([50, 100]);
+    expect(await session.send('Page.enable')).toEqual({ ok: true });
+    await session.close();
+
+    delays.length = 0;
+    const { MockWS: AlwaysFailWS, constructed: failCount } = makeMockWsClass(['close', 'close', 'close', 'close']);
+    const failTransport = createDefaultTransport({ WebSocketImpl: AlwaysFailWS, sleepImpl });
+    await expect(failTransport.connectWebSocket('ws://127.0.0.1:9333/devtools/page/1')).rejects.toThrow(/closed before opening/);
+    expect(failCount.count).toBe(4);
+    expect(delays).toEqual([50, 100, 200]);
   });
 });

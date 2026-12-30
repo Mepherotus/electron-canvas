@@ -1023,4 +1023,13 @@ describe('graphify daemon', () => {
     await new Promise((res) => setTimeout(res, 400));
     expect(updates()).toBe(2);
   }, 30_000);
+
+  it('C4: scripts/graph-refresh.sh and .graphifyignore reflect Vite overlay mutation runs instead of stale in-place src/ rewrites', () => {
+    const refresh = readFileSync(join(process.cwd(), 'scripts/graph-refresh.sh'), 'utf8');
+    const ignore = readFileSync(join(process.cwd(), '.graphifyignore'), 'utf8');
+    expect(refresh).not.toContain('rewriting src/');
+    expect(refresh).toContain('Vite load()');
+    expect(ignore).not.toContain('never index a mutated tree');
+    expect(ignore).toContain('pause indexing during mutation runs');
+  });
 });

@@ -1097,3 +1097,13 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Suspected cause:** N/A.
 - **Proposed fix:** None.
 - **Status:** rejected: no friction reported (drift audit of UX-4)
+
+### 2026-12-31 | TOOLS-3 | minor | tooling
+- **Agent:** worker · Antigravity
+- **Task:** Execute Phase TOOLS-3 across two green commits (Workstreams A + B + D contracts in Commit 1, Workstream C + closeout in Commit 2).
+- **Friction:** Running `npm run ladder start TOOLS-3 --no-clip` without `--` fails with npm `EUNKNOWNCONFIG` (`Unknown cli flag: --clip`) because npm parses `--no-clip` as its own flag before forwarding to `scripts/ladder.ts`.
+- **Impact:** One immediate retry (~5 s) switching to `npx tsx scripts/ladder.ts start TOOLS-3 --no-clip`.
+- **Workaround:** Invoked `npx tsx scripts/ladder.ts <subcommand> ... --no-clip` directly for all ladder transitions and notes.
+- **Suspected cause:** `worker-contract.md` and `AGENTS.md` show `npm run ladder ... --no-clip` without the npm `--` separator in a few places.
+- **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/worker-contract.md` → Consistently show `npx tsx scripts/ladder.ts <cmd> --no-clip` or `npm run ladder -- <cmd> --no-clip` whenever flags like `--no-clip` are passed.
+- **Status:** open

@@ -10,10 +10,11 @@
  * @see ../../scripts/mutation-precheck.mjs
  */
 
+import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CONFIG, maskWgslLiterals, phaseIdFromSpec, precheckSpec, testReadsTarget, validateSpec } from '../../scripts/mutation-precheck.mjs';
+import { CONFIG, maskWgslLiterals, phaseIdFromSpec, precheckSpec, precheckSpecs, testReadsTarget, validateSpec } from '../../scripts/mutation-precheck.mjs';
 import { makeTmpRepo, REPO_ROOT, type TmpRepo } from './helpers/tmpRepo.js';
 
 const FIXTURE = {
@@ -166,5 +167,89 @@ describe('precheckSpec', () => {
     expect(file).toBe(join(overlayDir, 'A', 'src/api.ts'));
     expect(file !== null && existsSync(file) && readFileSync(file, 'utf8').includes('x * 3')).toBe(true);
     expect(readFileSync(join(r0.root, 'src/api.ts'), 'utf8')).toBe(before);
+  }, 60_000);
+
+  it('C1/C2: validateSpec supports optional boolean requireFiniteKill and precheckSpecs keys shared M1 IDs per spec in one WGSL batch', () => {
+    expect(validateSpec([mutant('M1', 'x * 2', 'x * 3', { requireFiniteKill: true })])).toEqual([]);
+    expect(validateSpec([mutant('M1', 'x * 2', 'x * 3', { requireFiniteKill: 'yes' })]).join('\n')).toMatch(/requireFiniteKill must be a boolean/);
+
+    const r0 = setup();
+    const seenBatchIds: string[] = [];
+    const report = precheckSpecs(
+      [
+        { specPath: 'docs/audits/S0-mutants.json', mutants: [mutant('M1', 'let a = 1;', 'let a = 2;')] },
+        { specPath: 'docs/audits/S1-mutants.json', mutants: [mutant('M1', 'let a = 1;', 'let a = 999;')] },
+      ],
+      {
+        root: r0.root,
+        checks: ['snippet', 'typescript', 'wgsl'],
+        runWgslBatchImpl: (_root, items) => {
+          seenBatchIds.push(...items.map((i) => i.id));
+          return {
+            state: 'ok',
+            results: new Map([
+              ['__baseline__', { id: '__baseline__', ok: true, errors: [] }],
+              ['0:M1', { id: '0:M1', ok: true, errors: [] }],
+              ['1:M1', { id: '1:M1', ok: false, errors: [{ module: 'WGSL_DEMO', stage: 'compile', message: 'invalid wgsl' }] }],
+            ]),
+          };
+        },
+      },
+    );
+    expect(seenBatchIds).toEqual(['__baseline__', '0:M1', '1:M1']);
+    expect(report.ok).toBe(false);
+    expect(report.specs).toHaveLength(2);
+    expect(report.specs[0].ok).toBe(true);
+    expect(report.specs[0].mutants[0]).toMatchObject({ id: 'M1', status: 'OK' });
+    expect(report.specs[1].ok).toBe(false);
+    expect(report.specs[1].mutants[0]).toMatchObject({ id: 'M1', status: 'INVALID', reason: 'wgsl_invalid' });
+
+    expect(() =>
+      precheckSpecs([{ mutants: [mutant('M1', 'x * 2', 'x * 3')] }, { mutants: [mutant('M1', 'x * 2', 'x * 4')] }], {
+        root: r0.root,
+        checks: ['snippet'],
+        overlayDir: join(r0.root, '.overlay'),
+      }),
+    ).toThrow(/--overlay-dir/);
+
+    // CLI single-spec preserves { ok, baseline, mutants, timing }; multi-spec emits { ok, specs, baseline, timing } and rejects --overlay-dir.
+    const specA = join(r0.root, 'docs/audits/A-mutants.json');
+    const specB = join(r0.root, 'docs/audits/B-mutants.json');
+    r0.write('docs/audits/A-mutants.json', JSON.stringify([mutant('M1', 'x * 2', 'x * 3')]));
+    r0.write('docs/audits/B-mutants.json', JSON.stringify([mutant('M1', 'x * 2', 'x * 4')]));
+    const script = join(REPO_ROOT, 'scripts/mutation-precheck.mjs');
+    // Copy script into temp repo so REPO_ROOT resolves to r0.root
+    const rCli = makeTmpRepo({
+      scripts: ['scripts/mutation-precheck.mjs'],
+      files: {
+        ...FIXTURE,
+        'docs/audits/A-mutants.json': JSON.stringify([mutant('M1', 'x * 2', 'x * 3')]),
+        'docs/audits/B-mutants.json': JSON.stringify([mutant('M1', 'x * 2', 'x * 4')]),
+      },
+      nodeModules: true,
+    });
+    try {
+      const one = spawnSync(process.execPath, [join(rCli.root, 'scripts/mutation-precheck.mjs'), 'docs/audits/A-mutants.json', '--checks', 'snippet,typescript', '--json'], { cwd: rCli.root, encoding: 'utf8' });
+      expect(one.status, one.stderr).toBe(0);
+      const oneJson = JSON.parse(one.stdout);
+      expect(oneJson).toMatchObject({ ok: true });
+      expect(Array.isArray(oneJson.mutants)).toBe(true);
+      expect(oneJson.specs).toBeUndefined();
+
+      const two = spawnSync(process.execPath, [join(rCli.root, 'scripts/mutation-precheck.mjs'), 'docs/audits/A-mutants.json', 'docs/audits/B-mutants.json', '--checks', 'snippet,typescript', '--json'], { cwd: rCli.root, encoding: 'utf8' });
+      expect(two.status, two.stderr).toBe(0);
+      const twoJson = JSON.parse(two.stdout);
+      expect(twoJson).toMatchObject({ ok: true });
+      expect(twoJson.specs).toHaveLength(2);
+      expect(twoJson.mutants).toBeUndefined();
+
+      const badOverlay = spawnSync(process.execPath, [join(rCli.root, 'scripts/mutation-precheck.mjs'), 'docs/audits/A-mutants.json', 'docs/audits/B-mutants.json', '--overlay-dir', '.ov', '--checks', 'snippet'], { cwd: rCli.root, encoding: 'utf8' });
+      expect(badOverlay.status).toBe(2);
+      expect(specA).toContain('A-mutants.json');
+      expect(specB).toContain('B-mutants.json');
+    } finally {
+      rCli.cleanup();
+    }
+    expect(script).toContain('mutation-precheck.mjs');
   }, 60_000);
 });

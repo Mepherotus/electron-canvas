@@ -129,7 +129,14 @@ export function waitForAppReady(
     now: () => number;
   },
 ): Promise<ReadinessState>;
-export function createDefaultTransport(): VisualCheckTransport;
+export interface DefaultTransportOptions {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  WebSocketImpl?: new (url: string) => any;
+  sleepImpl?: (ms: number) => Promise<void>;
+  retryDelaysMs?: readonly number[];
+}
+
+export function createDefaultTransport(opts?: DefaultTransportOptions): VisualCheckTransport;
 export function startOnDemandServer(): Promise<OnDemandServerHandle>;
 export function runVisualCheck(
   options?: VisualCheckOptions,

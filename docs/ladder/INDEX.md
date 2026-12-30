@@ -101,7 +101,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **54** | **`CI-2`** | `DONE` | GitHub Pages Deployment Workflow & Preview Channel | `TOOLS-2` | `REL-0` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **55** | **`TOOLS-7`** | `DONE` | Split Monolithic Implementation Ladder into `docs/ladder/` | `TOOLS-6` | `DOCS-2`, `TOOLS-3`, `TOOLS-8` | Gemini Helium | `Normal` | `High` |
 | **56** | **`DOCS-2`** | `DONE` | Public Roadmap Generated from the Ladder | `TOOLS-2`, `TOOLS-7` | `REL-0`, `TOOLS-3` | Gemini Helium | `Normal` | `High` |
-| **57** | **`TOOLS-3`** | `READY` | In-Tree Harness Hardening, Cold-Start Goldfish Slicing, Mutation & CDP Retries | `TOOLS-2`, `DOCS-2`, `TOOLS-7`, `7A` | `TOOLS-3B`, `TOOLS-9` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **57** | **`TOOLS-3`** | `DONE` | In-Tree Harness Hardening, Cold-Start Goldfish Slicing, Mutation & CDP Retries | `TOOLS-2`, `DOCS-2`, `TOOLS-7`, `7A` | `TOOLS-3B`, `TOOLS-9` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **58** | **`TOOLS-6`** | `DONE` | Mechanical Tech-Debt Ledger Gate & Chrome Session Lock Cleanup | `TOOLS-2` | `REL-0`, `7A`, `TOOLS-7` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **59** | **`REL-0`** | `DONE` | Pre-Release AGPL Compliance & Public Hosting | `CI-2`, `DOCS-2`, `6B`, `6D`, `6A-R`, `PHYS-3`, `HOTFIX-3`, `TOOLS-6` | `7A` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **60** | **`7A`** | `DONE` | AGPL-3.0 Public Release, Section 13 Source Disclosure & Open-Source Packaging | `5A`–`5F`, `6.0`, `6A`, `6B`, `6D`, `PHYS-3`, `PHYS-0C`, `PARITY-1`, `UI-1`, `UX-1`, `CI-1`, `DOCS-1`, `HOTFIX-1`, `6A-R`, `VER-5F`, `FIX-5F`, `HOTFIX-2`, `TOOLS-1`, `UX-0`, `HOTFIX-3`, `PERF-1`, `REL-0`, `PHYS-0D`, `TOOLS-6` | `Release v2.0`, `DOCS-3`, `8.1`, `UX-2`, `UX-3`, `TOOLS-3`, `PHYS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
@@ -111,7 +111,7 @@ Done: `HOTFIX-1` through `PARITY-1`, the migration `GPU-ONLY-1` → `GPU-ONLY-6`
 | **64** | **`8.1B`** | `BLOCKED` | Cross-Coupled Multi-Stage Circuits: Bistable Flip-Flop (L14) & Astable Multivibrator (L15) | `8.1` | None (post-release) | Gemini Argon | `Normal` | `High` |
 | **65** | **`DOCS-3`** | `DONE` | Decide on GitHub Milestones & Issues Sync (Post-Release) | `7A` | None (post-release) | Claude Opus 5.6 | `Normal` | `High` |
 | **66** | **`TOOLS-8`** | `DONE` | Pluggable Graph Provider Gate, Graphify Auto-Refresh Guard & Claude Cache Hygiene | `TOOLS-7` | None (post-release) | DeepSeek 4.1 Flash | `Normal` | `Max` |
-| **67** | **`TOOLS-9`** | `BLOCKED` | Active/Solved Split for Known Inconsistencies, Tech-Debt Ledger & Friction Logs | `TOOLS-3` | `TOOLS-3B` | DeepSeek 4.1 Flash | `Normal` | `Max` |
+| **67** | **`TOOLS-9`** | `READY` | Active/Solved Split for Known Inconsistencies, Tech-Debt Ledger & Friction Logs | `TOOLS-3` | `TOOLS-3B` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 | **68** | **`TOOLS-3B`** | `BLOCKED` | Public Elephant-Ladder Architecture Reference & Neutral Starter Kit | `TOOLS-3`, `TOOLS-9` | `DOCS-4` | DeepSeek 4.1 Flash | `Normal` | `Max` |
 
 ## Phase Template (Copy-Paste for Future Phases `7A+`, `8.1`, `PERF-1`, etc.)

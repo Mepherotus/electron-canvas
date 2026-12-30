@@ -1,7 +1,7 @@
 ## Phase `TOOLS-3`: In-Tree Harness Hardening, Cold-Start Goldfish Slicing, Mutation & CDP Retries
 
 * **Phase ID:** `TOOLS-3`
-* **Status:** READY
+* **Status:** DONE
 * **Release:** internal
 * **Depends On (Upstream):** `TOOLS-2`, `DOCS-2`, `TOOLS-7`, `7A`
 * **Depended On By (Downstream):** `TOOLS-3B`, `TOOLS-9`

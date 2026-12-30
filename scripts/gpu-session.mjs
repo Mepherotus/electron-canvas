@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * @module scripts/gpu-session.mjs — Runs a command or async callback against an on-demand GPU: llvmpipe in place, or a headless Windows Chrome bound to the Intel iGPU or the RTX 3070, serialized per profile and torn down on exit.
- * @scope Owns `PortBusyError`, `ChromeNotReadyError`, `WrongAdapterError`, `ChromeLockTimeoutError`, `profileFor`, `lockFileFor`, `metaFileFor`, `getProcessStartTime`, `isProcessAlive`, `acquireChromeLock`, `registerCleanup`, `runCleanupStack`, `signalExitCode`, `handleSignal`, `parseSessionArgs`, `chromeArguments`, `runPowerShell`, `countChromeProcesses`, `stopChromeProcesses`, `withChromeSession`, `runSession`, and the `npm run gpu:session` entry point. Passes the session to child commands through `EC_GPU_ADAPTER` and `EC_GPU_SESSION_CDP`.
+ * @scope Owns `PortBusyError`, `ChromeNotReadyError`, `WrongAdapterError`, `ChromeLockTimeoutError`, `profileFor`, `lockFileFor`, `metaFileFor`, `getProcessStartTime`, `isProcessAlive`, `acquireChromeLock`, `registerCleanup`, `runCleanupStack`, `signalExitCode`, `handleSignal`, `parseSessionArgs`, `chromeArguments`, `cdpCall`, `runPowerShell`, `countChromeProcesses`, `stopChromeProcesses`, `withChromeSession`, `runSession`, and the `npm run gpu:session` entry point. Passes the session to child commands through `EC_GPU_ADAPTER` and `EC_GPU_SESSION_CDP`.
  * @anti-scope Must never attach to or stop an existing Chrome on port 9222 or the manual `C:\temp\agy-webgpu-profile` profile, never use `--gpu-preference` (it has no effect), never call `process.exit` inside `withChromeSession`, and never stop a process that does not carry the session's `--user-data-dir`.
  * @invariants
  * - IF the requested port is already serving, or is 9222 without `allowOperatorPort`, THEN THE session SHALL throw `PortBusyError` (or exit 2 from `gpu:session`, which always refuses 9222) without spawning anything.
@@ -14,6 +14,7 @@
  * - BEFORE spawning or touching a profile, `acquireChromeLock` SHALL reap a stale `flock` holder only when the sidecar `/tmp/electron-canvas-chrome-<lockKey>.meta.json` names a dead PID (zombie-aware `/proc` liveness plus field-22 start-time guard) and the live `lockPid`'s `/proc/<pid>/cmdline` contains both `flock` and the lock file; `release()` SHALL close stdin and escalate to `SIGTERM` then `SIGKILL` on `-child.pid` after `2_000 ms` / `500 ms`.
  * - AFTER acquiring the lock, `withChromeSession` SHALL gate every sidecar read/write/remove on `Boolean(lock.metaFile)`, never reap port 9222, `C:\temp\ec-browser-intel` or `C:\temp\agy-webgpu-profile`, reap a dead-owner own-profile orphan via profile-filtered `countProcesses`/`stopProcesses` with zero CDP `Browser.close`, optionally reap a dead-owner sibling default-adapter orphan on shared port 9333 when its sidecar profile and port match, preserve a stale `.meta.json` unless recount is 0 and the port is free, and remove its own `.meta.json` only when the stored PID matches.
  * - `runSession` SHALL install signal handlers before the `llvmpipe` branch and `withChromeSession` before `acquireLock`; `runCommand` SHALL spawn its child in a detached process group and kill `-child.pid` on signal teardown or release escalation.
+ * - WHEN `cdpCall` opens a CDP WebSocket, THE helper SHALL retry pre-`open` handshake `error` or `close` up to `4` total attempts (`[50, 100, 200]` ms backoff, counting `error` + `close` on the same socket as 1 attempt), SHALL perform `0` retries once `open` fires, SHALL preserve post-`open` `onclose -> resolve(null)` for `Browser.close`, and SHALL reject with the last error or `CDP <method> closed before open.` after exhausting attempts.
  * @see ../docs/adr/0012-dawn-headless-webgpu-lifetime-pinning-and-sequential-readbacks.md
  * @see ./headless_chrome_debug.sh
  */
@@ -411,20 +412,62 @@ async function fetchVersion(port) {
   }
 }
 
-function cdpCall(url, method, params = {}) {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(url);
-    ws.onopen = () => ws.send(JSON.stringify({ id: 1, method, params }));
-    ws.onerror = () => reject(new Error(`CDP ${method} failed.`));
-    // Browser.close can drop the socket before it answers.
-    ws.onclose = () => resolve(null);
-    ws.onmessage = (event) => {
-      const message = JSON.parse(event.data);
-      if (message.id !== 1) return;
-      ws.close();
-      resolve(message.result);
-    };
-  });
+const CDP_RETRY_DELAYS_MS = Object.freeze([50, 100, 200]);
+
+/**
+ * Sends one CDP JSON-RPC command over WebSocket with bounded pre-`open` startup retries
+ * (4 total attempts, `[50, 100, 200]` ms backoff, 1-attempt-per-socket `error`+`close` dedup,
+ * 0 post-`open` retries, and preserved post-`open` `onclose -> resolve(null)` for `Browser.close`).
+ */
+export async function cdpCall(url, method, params = {}, opts = {}) {
+  const WS = opts.WebSocketImpl ?? WebSocket;
+  const wait = opts.sleepImpl ?? sleep;
+  const delays = opts.retryDelaysMs ?? CDP_RETRY_DELAYS_MS;
+  const maxAttempts = delays.length + 1;
+  let lastError = null;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    let opened = false;
+    try {
+      return await new Promise((resolve, reject) => {
+        let settled = false;
+        const finishResolve = (value) => {
+          if (settled) return;
+          settled = true;
+          resolve(value);
+        };
+        const finishReject = (err) => {
+          if (settled) return;
+          settled = true;
+          reject(err);
+        };
+        const ws = new WS(url);
+        ws.onopen = () => {
+          opened = true;
+          ws.send(JSON.stringify({ id: 1, method, params }));
+        };
+        ws.onerror = (ev) => {
+          const detail = ev?.message ? `: ${String(ev.message)}` : '';
+          finishReject(new Error(`CDP ${method} failed${detail}.`));
+        };
+        // Post-open Browser.close can drop the socket before it answers; pre-open close is a handshake failure.
+        ws.onclose = () => {
+          if (opened) finishResolve(null);
+          else finishReject(new Error(`CDP ${method} closed before open.`));
+        };
+        ws.onmessage = (event) => {
+          const message = JSON.parse(event.data);
+          if (message.id !== 1) return;
+          ws.close();
+          finishResolve(message.result);
+        };
+      });
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+      if (opened || attempt >= maxAttempts - 1) throw lastError;
+      await wait(delays[attempt]);
+    }
+  }
+  throw lastError ?? new Error(`CDP ${method} closed before open.`);
 }
 
 /** Asks a page in the session which vendor `navigator.gpu` reports. 127.0.0.1 is a secure context. */

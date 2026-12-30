@@ -100,6 +100,19 @@ export function handleSignal(signal: string, exitFn?: (code: number) => void): P
 export function acquireChromeLock(adapter: string, timeoutS?: number, deps?: AcquireChromeLockDeps): Promise<LockHandle>;
 export function parseSessionArgs(argv: readonly string[]): SessionOptions;
 export function chromeArguments(adapter: string, port: number, profile?: string): string[];
+export interface CdpCallOptions {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  WebSocketImpl?: new (url: string) => any;
+  sleepImpl?: (ms: number) => Promise<void>;
+  retryDelaysMs?: readonly number[];
+}
+
+export function cdpCall(
+  url: string,
+  method: string,
+  params?: Record<string, unknown>,
+  opts?: CdpCallOptions,
+): Promise<unknown>;
 export function runPowerShell(script: string, timeoutMs?: number, spawnFn?: (...args: unknown[]) => unknown): Promise<string>;
 export function countChromeProcesses(profile: string): Promise<number>;
 export function stopChromeProcesses(profile: string): Promise<string>;

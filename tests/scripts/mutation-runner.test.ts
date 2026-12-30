@@ -23,6 +23,7 @@ import {
   DEFAULT_CONTROL_TIMEOUT_MS,
   buildMutatedFileContent,
   classify,
+  computeChangedHunkMutantCoverage,
   createVitestConfigResolver,
   isUnder,
   parseArgs,
@@ -147,6 +148,71 @@ describe('classify', () => {
 
   it('INVALID when the GPU lock timed out before Vitest ran', () => {
     expect(classify({ ...base, code: 75, json: null }, control)).toMatchObject({ status: 'INVALID', reason: 'gpu_lock_timeout' });
+  });
+
+  it('C2: attributes finite_assertion vs nonfinite_assertion across all messages (both orders) and honors requireFiniteKill', () => {
+    const finiteMsg = 'AssertionError: expected 1.25 to be close to 2.0';
+    const nanMsg = 'AssertionError: expected NaN to be close to 2.0';
+    const infMsg = 'AssertionError: Expected: 1\nReceived: -Infinity';
+
+    expect(classify({ ...base, failureMessages: [finiteMsg] }, control)).toMatchObject({ status: 'KILLED', killKind: 'finite_assertion' });
+    expect(classify({ ...base, failureMessages: [nanMsg] }, control)).toMatchObject({ status: 'KILLED', killKind: 'nonfinite_assertion' });
+    expect(classify({ ...base, failureMessages: [nanMsg, infMsg] }, control)).toMatchObject({ status: 'KILLED', killKind: 'nonfinite_assertion' });
+
+    // Both-order mixed finite + non-finite always attribute finite_assertion
+    expect(classify({ ...base, failureMessages: [nanMsg, finiteMsg] }, control, { requireFiniteKill: true })).toMatchObject({
+      status: 'KILLED',
+      killKind: 'finite_assertion',
+    });
+    expect(classify({ ...base, failureMessages: [finiteMsg, infMsg] }, control, { requireFiniteKill: true })).toMatchObject({
+      status: 'KILLED',
+      killKind: 'finite_assertion',
+    });
+
+    // All non-finite with requireFiniteKill: true reclassifies as INVALID nonfinite_collateral_kill
+    expect(classify({ ...base, failureMessages: [nanMsg, infMsg] }, control, { requireFiniteKill: true })).toMatchObject({
+      status: 'INVALID',
+      reason: 'nonfinite_collateral_kill',
+      killKind: 'nonfinite_assertion',
+    });
+  });
+
+  it('C2: computeChangedHunkMutantCoverage resolves baseRef from registry or HEAD~1 and measures hunk overlap', () => {
+    const r = makeTmpRepo({
+      files: {
+        'src/m.ts': 'export function f(x: number): number {\n  return x + 1;\n}\nexport function g(y: number): number {\n  return y + 1;\n}\n',
+      },
+    });
+    try {
+      const baseHead = spawnSync('git', ['rev-parse', 'HEAD'], { cwd: r.root, encoding: 'utf8' }).stdout.trim();
+      // Single commit, no HEAD~1 -> null
+      expect(computeChangedHunkMutantCoverage({ root: r.root, phaseId: 'PX-1', mutants: [] })).toBeNull();
+
+      // Commit changes two separate hunks in src/m.ts plus a comment-only change
+      r.write(
+        'src/m.ts',
+        '// comment only\nexport function f(x: number): number {\n  return x + 2;\n}\nexport function g(y: number): number {\n  return y + 2;\n}\n',
+      );
+      r.commit('feat(PX-1): edit two hunks');
+      r.write(
+        '.agent/tmp/model-registry.json',
+        JSON.stringify({ activeDispatches: { worker: { phaseId: 'PX-1', baseHead } } }),
+      );
+      const cov = computeChangedHunkMutantCoverage({
+        root: r.root,
+        phaseId: 'PX-1',
+        mutants: [{ targetFile: 'src/m.ts', originalSnippet: 'return x + 2;' }],
+      });
+      expect(cov).toEqual({ baseRef: baseHead, changedHunks: 2, coveredHunks: 1, fraction: 0.5 });
+
+      // Non-src commit gives changedHunks: 0, fraction: null
+      r.write('README.md', '# hi\n');
+      r.commit('docs: readme');
+      const noSrc = computeChangedHunkMutantCoverage({ root: r.root, phaseId: 'OTHER', mutants: [] });
+      expect(noSrc).toEqual({ baseRef: 'HEAD~1', changedHunks: 0, coveredHunks: 0, fraction: null });
+    } finally {
+      r.cleanup();
+    }
   });
 });
 

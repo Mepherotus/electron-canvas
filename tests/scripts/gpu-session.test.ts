@@ -22,6 +22,7 @@ import {
   PortBusyError,
   WrongAdapterError,
   acquireChromeLock,
+  cdpCall,
   chromeArguments,
   countChromeProcesses,
   getProcessStartTime,
@@ -1005,4 +1006,99 @@ describe('FRIC-03 Chrome lock and orphan self-healing', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   }, 30_000);
+});
+
+describe('C3: cdpCall bounded pre-open WebSocket startup retries', () => {
+  it('retries up to 4 attempts with [50, 100, 200] ms backoff, deduplicates error+close on one socket, preserves post-open close -> null, and does 0 post-open retries', async () => {
+    const delays: number[] = [];
+    const sleepImpl = async (ms: number): Promise<void> => {
+      delays.push(ms);
+    };
+
+    // 1. Two pre-open failures (attempt 0 emits BOTH error+close, attempt 1 emits close), attempt 2 opens & responds
+    let calls = 0;
+    class SucceedOnThirdWS {
+      onopen?: () => void;
+      onerror?: (ev?: { message?: string }) => void;
+      onclose?: () => void;
+      onmessage?: (ev: { data: string }) => void;
+      constructor(_url: string) {
+        const idx = calls++;
+        queueMicrotask(() => {
+          if (idx === 0) {
+            this.onerror?.({ message: 'ECONNREFUSED' });
+            this.onclose?.();
+          } else if (idx === 1) {
+            this.onclose?.();
+          } else {
+            this.onopen?.();
+          }
+        });
+      }
+      send(_data: string): void {
+        queueMicrotask(() => this.onmessage?.({ data: JSON.stringify({ id: 1, result: { ok: true } }) }));
+      }
+      close(): void {}
+    }
+    const res = await cdpCall('ws://127.0.0.1:9333/devtools/browser/1', 'Runtime.evaluate', {}, { WebSocketImpl: SucceedOnThirdWS, sleepImpl });
+    expect(res).toEqual({ ok: true });
+    expect(calls).toBe(3);
+    expect(delays).toEqual([50, 100]);
+
+    // 2. Four pre-open close failures exhaust retries and reject with `CDP <method> closed before open.`
+    delays.length = 0;
+    let closeCalls = 0;
+    class AlwaysCloseBeforeOpenWS {
+      onclose?: () => void;
+      constructor(_url: string) {
+        closeCalls++;
+        queueMicrotask(() => this.onclose?.());
+      }
+    }
+    await expect(
+      cdpCall('ws://127.0.0.1:9333/devtools/browser/1', 'Runtime.evaluate', {}, { WebSocketImpl: AlwaysCloseBeforeOpenWS, sleepImpl }),
+    ).rejects.toThrow('CDP Runtime.evaluate closed before open.');
+    expect(closeCalls).toBe(4);
+    expect(delays).toEqual([50, 100, 200]);
+
+    // 3. Post-open close resolves null (Browser.close semantics) with 0 retries
+    delays.length = 0;
+    let postOpenCloseCalls = 0;
+    class PostOpenCloseWS {
+      onopen?: () => void;
+      onclose?: () => void;
+      constructor(_url: string) {
+        postOpenCloseCalls++;
+        queueMicrotask(() => this.onopen?.());
+      }
+      send(): void {
+        queueMicrotask(() => this.onclose?.());
+      }
+    }
+    await expect(
+      cdpCall('ws://127.0.0.1:9333/devtools/browser/1', 'Browser.close', {}, { WebSocketImpl: PostOpenCloseWS, sleepImpl }),
+    ).resolves.toBeNull();
+    expect(postOpenCloseCalls).toBe(1);
+    expect(delays).toEqual([]);
+
+    // 4. Post-open error rejects immediately with 0 retries
+    delays.length = 0;
+    let postOpenErrCalls = 0;
+    class PostOpenErrorWS {
+      onopen?: () => void;
+      onerror?: (ev?: { message?: string }) => void;
+      constructor(_url: string) {
+        postOpenErrCalls++;
+        queueMicrotask(() => this.onopen?.());
+      }
+      send(): void {
+        queueMicrotask(() => this.onerror?.({ message: 'socket reset' }));
+      }
+    }
+    await expect(
+      cdpCall('ws://127.0.0.1:9333/devtools/browser/1', 'Runtime.evaluate', {}, { WebSocketImpl: PostOpenErrorWS, sleepImpl }),
+    ).rejects.toThrow(/CDP Runtime\.evaluate failed/);
+    expect(postOpenErrCalls).toBe(1);
+    expect(delays).toEqual([]);
+  });
 });

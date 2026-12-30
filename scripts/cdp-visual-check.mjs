@@ -14,6 +14,7 @@
  * - WHEN `--audit-layout` runs at phone `390x844` or coarse-pointer `1024x768`, THE helper SHALL enable CDP touch emulation, verify every visible enabled in-viewport interactive control is at least `47.5 x 47.5 px`, verify the 5-tab `#mobile-tab-bar`, 60vh sheets, overflow menu, and Teacher sheet, and verify touch pinch-zoom plus single-touch probe drag via `Input.dispatchTouchEvent` on `f4-capacitor`.
  * - WHILE the session is active, THE helper SHALL collect `Runtime.exceptionThrown`, `console.error`, and `Log.entryAdded` (`level: 'error'`) events and exit non-zero if any occurred, while listing warnings without failing the run.
  * - WHEN the check finishes or throws after tab creation, THE helper SHALL always close the CDP session and invoke `GET /json/close/<id>` in `finally`.
+ * - WHEN `createDefaultTransport(opts).connectWebSocket` opens a CDP WebSocket, THE helper SHALL retry pre-`open` handshake `error` or `close` up to `4` total attempts (`[50, 100, 200]` ms backoff, counting `error` + `close` on the same socket as 1 attempt) and SHALL perform `0` retries once `open` fires.
  * - WHEN `runCli` is invoked without `--cdp`, THE CLI SHALL launch a headless Chrome session via `withChromeSession({ adapter: parsed.session })` (default `intel`: screenshots are light work, so the RTX stays parked) and, WHEN `--url` is not explicitly given and nothing answers on `http://127.0.0.1:8124/`, SHALL spawn `node scripts/serve.js --local-only` and stop only the PID it spawned in `finally` (and on signals via the shared LIFO cleanup stack).
  * @see ../AGENTS.md
  * @see ../docs/UI-UX-SPEC.md
@@ -2150,10 +2151,18 @@ async function runLayoutAudit(session, options) {
   };
 }
 
+const WS_STARTUP_RETRY_DELAYS_MS = Object.freeze([50, 100, 200]);
+
 /**
  * Creates the default transport backed by Node's built-in `fetch`, `WebSocket`, and `fs`.
  */
-export function createDefaultTransport() {
+export function createDefaultTransport(opts = {}) {
+  const WS = opts.WebSocketImpl ?? WebSocket;
+  const wait = opts.sleepImpl ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+  const retryDelaysMs = opts.retryDelaysMs ?? WS_STARTUP_RETRY_DELAYS_MS;
+  const wsOpenState = WS.OPEN ?? 1;
+  const wsConnectingState = WS.CONNECTING ?? 0;
+
   return {
     async httpRequest(method, url) {
       assertLoopback127(url, 'CDP HTTP URL');
@@ -2173,33 +2182,56 @@ export function createDefaultTransport() {
 
     async connectWebSocket(wsUrl) {
       assertLoopback127(wsUrl, 'webSocketDebuggerUrl', true);
-      const ws = new WebSocket(wsUrl);
+      const maxAttempts = retryDelaysMs.length + 1;
+      let ws = null;
+      let lastError = null;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
+        const candidate = new WS(wsUrl);
+        let opened = false;
+        try {
+          await new Promise((resolve, reject) => {
+            let settled = false;
+            const onOpen = () => {
+              if (settled) return;
+              settled = true;
+              opened = true;
+              cleanup();
+              resolve();
+            };
+            const onError = (ev) => {
+              if (settled) return;
+              settled = true;
+              cleanup();
+              reject(new Error(`WebSocket connection error for ${wsUrl}: ${String(ev?.message ?? 'error')}`));
+            };
+            const onClose = () => {
+              if (settled) return;
+              settled = true;
+              cleanup();
+              reject(new Error(`WebSocket closed before opening for ${wsUrl}`));
+            };
+            const cleanup = () => {
+              candidate.removeEventListener('open', onOpen);
+              candidate.removeEventListener('error', onError);
+              candidate.removeEventListener('close', onClose);
+            };
+            candidate.addEventListener('open', onOpen);
+            candidate.addEventListener('error', onError);
+            candidate.addEventListener('close', onClose);
+          });
+          ws = candidate;
+          break;
+        } catch (err) {
+          lastError = err instanceof Error ? err : new Error(String(err));
+          if (opened || attempt >= maxAttempts - 1) throw lastError;
+          await wait(retryDelaysMs[attempt]);
+        }
+      }
+      if (!ws) throw lastError ?? new Error(`WebSocket closed before opening for ${wsUrl}`);
+
       const listeners = [];
       const pending = new Map();
       let nextId = 1;
-
-      await new Promise((resolve, reject) => {
-        const onOpen = () => {
-          cleanup();
-          resolve();
-        };
-        const onError = (ev) => {
-          cleanup();
-          reject(new Error(`WebSocket connection error for ${wsUrl}: ${String(ev?.message ?? 'error')}`));
-        };
-        const onClose = () => {
-          cleanup();
-          reject(new Error(`WebSocket closed before opening for ${wsUrl}`));
-        };
-        const cleanup = () => {
-          ws.removeEventListener('open', onOpen);
-          ws.removeEventListener('error', onError);
-          ws.removeEventListener('close', onClose);
-        };
-        ws.addEventListener('open', onOpen);
-        ws.addEventListener('error', onError);
-        ws.addEventListener('close', onClose);
-      });
 
       ws.addEventListener('message', (ev) => {
         let msg;
@@ -2240,7 +2272,7 @@ export function createDefaultTransport() {
           listeners.push(listener);
         },
         send(method, params = {}) {
-          if (ws.readyState !== WebSocket.OPEN) {
+          if (ws.readyState !== wsOpenState) {
             return Promise.reject(new Error(`Cannot send ${method}: WebSocket is not open`));
           }
           const id = nextId++;
@@ -2250,7 +2282,7 @@ export function createDefaultTransport() {
           });
         },
         async close() {
-          if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+          if (ws.readyState === wsOpenState || ws.readyState === wsConnectingState) {
             await new Promise((resolve) => {
               ws.addEventListener('close', () => resolve(), { once: true });
               ws.close();

@@ -14,11 +14,21 @@ export interface VitestRunResult {
   gpuSignals: Set<string>;
 }
 
+export type KillKind = 'finite_assertion' | 'nonfinite_assertion';
+
 export interface Classification {
   status: MutantStatus;
   reason: string;
+  killKind?: KillKind;
   excerpt?: string;
   failingAssertion?: string;
+}
+
+export interface ChangedHunkMutantCoverage {
+  baseRef: string;
+  changedHunks: number;
+  coveredHunks: number;
+  fraction: number | null;
 }
 
 export interface ParsedRunnerArgs {
@@ -37,7 +47,17 @@ export interface ControlTimeoutOptions {
   controlTimeoutMs?: number;
 }
 
-export function classify(res: VitestRunResult, control: Pick<VitestRunResult, 'gpuSignals'>): Classification;
+export function classify(
+  res: VitestRunResult,
+  control: Pick<VitestRunResult, 'gpuSignals'>,
+  mutant?: { requireFiniteKill?: boolean } | null,
+): Classification;
+export function computeChangedHunkMutantCoverage(options?: {
+  root?: string;
+  phaseId?: string | null;
+  mutants?: readonly { targetFile?: string; originalSnippet?: string }[];
+  auditsDir?: string;
+}): ChangedHunkMutantCoverage | null;
 export const DEFAULT_CONTROL_TIMEOUT_MS: number;
 export function resolveControlTimeoutMs(rawJson: unknown, opts: ControlTimeoutOptions): number;
 export function resolveMutantTimeoutMs(opts: Pick<ControlTimeoutOptions, 'timeoutMs'>, durationMs: number, pool: number): number;
