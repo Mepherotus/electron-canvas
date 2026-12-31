@@ -1106,4 +1106,4 @@ Format, categories and rules: [README.md](README.md). Copy this template for eve
 - **Workaround:** Invoked `npx tsx scripts/ladder.ts <subcommand> ... --no-clip` directly for all ladder transitions and notes.
 - **Suspected cause:** `worker-contract.md` and `AGENTS.md` show `npm run ladder ... --no-clip` without the npm `--` separator in a few places.
 - **Proposed fix:** `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/worker-contract.md` → Consistently show `npx tsx scripts/ladder.ts <cmd> --no-clip` or `npm run ladder -- <cmd> --no-clip` whenever flags like `--no-clip` are passed.
-- **Status:** open
+- **Status:** adopted → `.agents/plugins/electron-canvas/skills/external-elephant-ladder/references/worker-contract.md` (added npm `--` separator before `--no-clip` ladder commands)
